@@ -1,0 +1,34 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.api.errors import register_error_handlers
+from app.api.health import router as health_router
+from app.config import Settings
+from app.database.session import create_database_engine
+
+API_PREFIX = "/api/v1"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    database = create_database_engine(Settings())
+    app.state.database = database
+    try:
+        yield
+    finally:
+        database.dispose()
+
+
+app = FastAPI(
+    title="悦目助手 API",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url=f"{API_PREFIX}/docs",
+    openapi_url=f"{API_PREFIX}/openapi.json",
+    swagger_ui_oauth2_redirect_url=None,
+    redoc_url=None,
+)
+register_error_handlers(app)
+app.include_router(health_router, prefix=API_PREFIX)

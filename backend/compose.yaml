@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: yumu
+      POSTGRES_USER: yumu
+      POSTGRES_PASSWORD: "${YUMU_DB_PASSWORD:?请在 .env 中设置 YUMU_DB_PASSWORD}"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "yumu", "-d", "yumu"]
+
+  api:
+    build: .
+    environment:
+      YUMU_DB_HOST: db
+      YUMU_DB_PASSWORD: "${YUMU_DB_PASSWORD:?请在 .env 中设置 YUMU_DB_PASSWORD}"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0"]
+    ports:
+      - "127.0.0.1:8000:8000"
+
+volumes:
+  postgres-data:
