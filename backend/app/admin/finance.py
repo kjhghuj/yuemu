@@ -14,6 +14,7 @@ from app.database.models import (
     CostRecord, Order, Project, ProviderAttempt, User, VideoJob, VideoOutput, VideoSegment, WalletTransaction,
 )
 from app.database.session import DatabaseSession
+from app.jobs.policy import GenerationLimits, read_setting, today_model_cost
 
 router = APIRouter()
 Fen = Annotated[int, Field(strict=True, ge=0)]
@@ -135,6 +136,7 @@ class Overview(BaseModel):
     today_consume_fen: int
     today_refund_fen: int
     today_cost_fen: int
+    budget_reached: bool
     today_unreconciled_count: int
     today_gross_profit_fen: int | None
     today_success_rate: float | None
@@ -153,18 +155,16 @@ def overview(database: DatabaseSession) -> Overview:
     ).all())
     jobs = dict(database.execute(select(VideoJob.status, func.count()).group_by(VideoJob.status)).all())
     # 费用归入订单结束日，补录和更正不改变成本归属。
-    closed, delivered, known, director, overhead = database.execute(
+    closed, delivered, known, overhead = database.execute(
         select(func.count(Order.id), func.count().filter(Order.status == "settled"), func.count(CostRecord.order_id),
-               func.sum(CostRecord.director_fen), func.sum(CostRecord.storage_fen + CostRecord.platform_fen))
+               func.sum(CostRecord.storage_fen + CostRecord.platform_fen))
         .outerjoin(CostRecord, CostRecord.order_id == Order.id).where(Order.finished_at >= start)
     ).one()
-    wan = database.scalar(
-        select(func.sum(ProviderAttempt.cost_fen)).join(VideoSegment).join(VideoJob).join(Order)
-        .where(Order.finished_at >= start)
-    )
-    model_cost = (director or 0) + (wan or 0)
+    model_cost = today_model_cost(database)
+    budget = GenerationLimits(**read_setting(database, "limits")).daily_budget_fen
     net = amounts.get("consume", 0) - amounts.get("refund", 0)
     return Overview(
+        budget_reached=budget is not None and model_cost >= budget,
         user_count=database.scalar(select(func.count()).select_from(User)),
         project_count=database.scalar(select(func.count()).select_from(Project)),
         job_count=sum(jobs.values()), output_count=database.scalar(select(func.count()).select_from(VideoOutput)),

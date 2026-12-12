@@ -8,9 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Order, Quote, VideoJob
+from app.jobs.policy import GenerationLimits, read_setting
 
 SCHEDULER_LOCK = 0x79756D75  # PostgreSQL 事务级锁，用于串行判断生成配额。
-SITE_GENERATION_LIMIT = 3
 JOB_LIFETIME = timedelta(hours=24)
 JobStage = Literal["preparing", "director_analysis", "video_generation", "compositing"]
 
@@ -46,10 +46,12 @@ def claim_job(database: Session, lease_duration: timedelta) -> JobLease | None:
                 VideoJob.status == "generating",
             )
             active = database.scalar(select(func.count()).select_from(active_owners.subquery()))
-            if active >= SITE_GENERATION_LIMIT:
+            limits = GenerationLimits(**read_setting(database, "limits"))
+            if active >= limits.site_concurrency:
                 return None
+            full = active_owners.group_by(Order.owner_id).having(func.count() >= limits.user_concurrency)
             job = database.scalar(candidate.where(
-                VideoJob.status == "queued", Order.owner_id.not_in(active_owners),
+                VideoJob.status == "queued", Order.owner_id.not_in(full),
             ))
             if job is None:
                 return None

@@ -258,6 +258,7 @@ class VideoJob(Base):
     lease_token: Mapped[UUID | None]
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     step_failures: Mapped[int] = mapped_column(server_default="0")
+    generation_config: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
 
 
 class WalletTransaction(Base):

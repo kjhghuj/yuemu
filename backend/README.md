@@ -144,6 +144,13 @@ Worker 先保存导演方案和无声参考片，再逐段向 Wan3 提交。已�
 - `GET /orders/{id}` 读取收入、退款、成本和毛利。订单结束后按实际账单向 `PUT /orders/{id}/costs` 提交导演总费用 director_fen、存储和流量 storage_fen、平台手续费 platform_fen 及 attempts 字典。字典必须包含每次 Wan3 调用编号及费用，含失败和重做，免费调用填 0。金额均为整数分，更正时整单替换。未核对前订单成本和毛利为空。
 - `POST /orders/{id}/refund` 提交 reason，对已结算订单全额退回站内余额。冲正单独记账，保留原订单、扣款和成片审核状态。重复请求返回已退款的结果。
 
+## 模型与接单设置
+
+- `GET/PUT /api/v1/admin/models` 管理智谱 GLM 和 SavorHeart Wan3。仅支持已实现的模型与渠道组合。密钥留空保留原配置，查询只返回脱敏结果。默认使用 Worker 环境配置。更新密钥前在 API 和 Worker 中配置相同的 `YUMU_MODEL_ENCRYPTION_KEY`，可用 `cryptography.fernet.Fernet.generate_key()` 生成。数据库仅保存密文和脱敏末位。保管好加密密钥，直接更换会使原配置和在途任务中的密文无法解密。
+- `GET/PUT /api/v1/admin/directors` 管理 SV3.0 导演、提示词、编辑规则、市场和语言。市场和语言列表为空时使用全部选项。停用导演或任一必需的模型将暂停接单。迁移 `0011_generation_config` 为新任务保存提交时的导演要求和后台设置的加密渠道密钥。
+- `GET/PUT /api/v1/admin/limits` 读取或整体保存接单规则。site_concurrency 默认 3，user_concurrency 默认 1，超出配额排队，调低配额不会中断已在运行的任务。paused_resolutions 指定暂停接单的清晰度。
+- daily_budget_fen 默认空，不设金额。达到预算后禁止新报价和新接单，已提交的任务继续处理，幂等重放仍可取回原任务。预算依据北京时间当日结束订单的已核对模型费用，未对账费用和在途任务可能导致实际采购金额超过预算。
+
 ## 数据库迁移
 
 迁移依次创建账号与画布、验证码与会话、素材、价格与报价、钱包与流水、订单、视频任务与租约和成片。`0007_video_segments` 保存导演方案、分段、模型调用和审核记录。画布内容以 JSONB 快照保存，项目记录对应的版本号，保存时在同一个事务里更新项目版本并写入快照。

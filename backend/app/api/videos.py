@@ -11,15 +11,14 @@ from app.auth.session import CurrentUser
 from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
 from app.database.models import Order, Quote, VideoJob, VideoOutput, WalletTransaction
 from app.database.session import DatabaseSession
+from app.jobs.policy import LANGUAGES, MARKETS, generation_options
 from app.jobs.publication import OUTPUT_RETENTION, output_details
 from app.media.intake import MAX_PRODUCT_IMAGES
 
-from app.providers.wan3 import RATIOS, RESOLUTIONS
+from app.providers.wan3 import RATIOS
 from app.storage.oss import AssetStorage
 
 router = APIRouter(prefix="/videos", tags=["视频"])
-MARKETS = {"PH": "菲律宾", "MY": "马来西亚", "TH": "泰国", "VN": "越南", "SG": "新加坡", "": "未指定"}
-LANGUAGES = {"en": "英语", "zh": "中文", "th": "泰语", "vi": "越南语", "ms": "马来语"}
 JOB_DELAY = timedelta(minutes=30)
 
 
@@ -108,11 +107,14 @@ class DownloadResponse(BaseModel):
 
 
 @router.get("/options", operation_id="getVideoOptions")
-def get_video_options() -> VideoOptions:
+def get_video_options(database: DatabaseSession) -> VideoOptions:
+    director, resolutions, _ = generation_options(database)
     return VideoOptions(
-        markets=[VideoOption(value=value, label=label) for value, label in MARKETS.items()],
-        languages=[VideoOption(value=value, label=label) for value, label in LANGUAGES.items()],
-        resolutions=[VideoOption(value=value, label=value.upper()) for value in RESOLUTIONS],
+        markets=[VideoOption(value=value, label=label) for value, label in MARKETS.items()
+                 if not director.markets or value in director.markets],
+        languages=[VideoOption(value=value, label=label) for value, label in LANGUAGES.items()
+                   if not director.languages or value in director.languages],
+        resolutions=[VideoOption(value=value, label=value.upper()) for value in resolutions],
         ratios=RATIOS,
     )
 

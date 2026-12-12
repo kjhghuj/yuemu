@@ -9,6 +9,7 @@ from app.api.errors import ApiError
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Asset, Order, PriceRule, Project, Quote, QuoteAsset, VideoJob, Wallet
 from app.editing.timeline import TimelineError, required_segment_count
+from app.jobs.policy import generation_snapshot
 
 QUOTE_LIFETIME = timedelta(minutes=10)
 
@@ -23,6 +24,7 @@ def create_quote(
     if project is None:
         raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在或已删除。")
 
+    generation_snapshot(database, resolution, market, language)
     duration_ms = _validate_inputs(database, owner_id, asset_ids)
     price = database.get(PriceRule, resolution)
     if price is None:
@@ -85,6 +87,7 @@ def queue_generation(
     database.add(order)
     database.flush()
     job = VideoJob(
+        generation_config=generation_snapshot(database, quote.resolution, quote.market, quote.language),
         order_id=order.id, status="queued", progress=0, total_segments=required_segment_count(quote.duration_ms),
         message="排队中", created_at=now,
     )

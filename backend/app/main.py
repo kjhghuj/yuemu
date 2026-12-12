@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.admin import access, accounts, finance, site, videos
+from app.admin import access, accounts, finance, generation, site, videos
 
 from app.api.assets import router as assets_router
 from app.api.auth import router as auth_router
@@ -48,6 +48,7 @@ app.include_router(site.public, prefix=API_PREFIX)
 app.include_router(access.auth_router, prefix=API_PREFIX)
 access.router.include_router(accounts.router)
 access.router.include_router(finance.router)
+access.router.include_router(generation.router)
 access.router.include_router(videos.router)
 access.router.include_router(site.router)
 app.include_router(access.router, prefix=API_PREFIX)
