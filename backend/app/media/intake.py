@@ -31,6 +31,10 @@ class VideoInfo:
     height: int
     has_audio: bool
     video_index: int
+    video_start_ms: int
+    video_end_ms: int | None
+    video_codec: str | None
+    video_pixel_format: str | None
     audio_index: int | None
     audio_end_ms: int | None
     frame_rate: str | None
@@ -56,7 +60,7 @@ def validate_source_video(path: Path) -> VideoInfo:
             (
                 "ffprobe", "-v", "error", *MOV_INPUT,
                 "-show_entries", "format=start_time,duration:format_tags=major_brand"
-                ":stream=index,codec_type,width,height,duration,start_time,duration_ts,start_pts,time_base,avg_frame_rate,nb_frames"
+                ":stream=index,codec_type,width,height,codec_name,pix_fmt,duration,start_time,duration_ts,start_pts,time_base,avg_frame_rate,nb_frames"
                 ":stream_disposition=default,attached_pic:stream_side_data=rotation",
                 "-of", "json", "-i", str(path),
             ),
@@ -73,6 +77,7 @@ def validate_source_video(path: Path) -> VideoInfo:
             stream for stream in metadata["streams"]
             if stream["codec_type"] in ("video", "audio") and not stream.get("disposition", {}).get("attached_pic")
         ]
+
         def preferred_track(kind: str) -> dict | None:
             return max(
                 (stream for stream in streams if stream["codec_type"] == kind),
@@ -85,7 +90,7 @@ def validate_source_video(path: Path) -> VideoInfo:
             raise MediaValidationError("原片须包含可解码的视频轨。")
         audio = preferred_track("audio")
         audio_index = audio["index"] if audio is not None else None
-        duration_ms, origin, track_ends = _source_clock(container, streams)
+        duration_ms, origin, track_starts, track_ends = _source_clock(container, streams)
         width, height = track["width"], track["height"]
         if not 0 < width or not 0 < height:
             raise MediaValidationError("原片的画面尺寸无效。")
@@ -113,6 +118,10 @@ def validate_source_video(path: Path) -> VideoInfo:
         height=height,
         has_audio=audio is not None,
         video_index=track["index"],
+        video_start_ms=track_starts[track["index"]],
+        video_end_ms=track_ends.get(track["index"]),
+        video_codec=track.get("codec_name"),
+        video_pixel_format=track.get("pix_fmt"),
         audio_index=audio_index,
         audio_end_ms=track_ends.get(audio_index) if audio_index is not None else None,
         frame_rate=track.get("avg_frame_rate"),
@@ -121,7 +130,7 @@ def validate_source_video(path: Path) -> VideoInfo:
     )
 
 
-def _source_clock(container: dict, streams: list[dict]) -> tuple[int, Fraction, dict[int, int]]:
+def _source_clock(container: dict, streams: list[dict]) -> tuple[int, Fraction, dict[int, int], dict[int, int]]:
     def number(raw: str | int | None) -> Fraction | None:
         return None if raw in (None, "N/A") else Fraction(raw)
 
@@ -135,17 +144,21 @@ def _source_clock(container: dict, streams: list[dict]) -> tuple[int, Fraction, 
     if origin is None:
         origin = min((start for start in starts if start is not None), default=Fraction(0))
 
+    start_ms: dict[int, int] = {}
     ends: dict[int, Fraction] = {}
     for track, start in zip(streams, starts):
+        offset = start - origin if start is not None else Fraction(0)
+        start_ms[track["index"]] = math.floor(offset * 1_000 + Fraction(1, 2))
         duration = stream_time(track, "duration_ts", "duration")
         if duration is not None and duration > 0:
-            ends[track["index"]] = (origin if start is None else start) - origin + duration
+            ends[track["index"]] = offset + duration
 
     container_duration = number(container.get("duration"))
-    total = max(container_duration or Fraction(0), *ends.values()) if ends else container_duration or Fraction(0)
+    total = max((container_duration or Fraction(0), *ends.values()))
     if total < 2 or total >= 45:
         raise MediaValidationError("原片时长须至少 2 秒且不足 45 秒。")
-    return math.ceil(total * 1_000), origin, {index: math.ceil(end * 1_000) for index, end in ends.items()}
+    end_ms = {index: math.ceil(end * 1_000) for index, end in ends.items()}
+    return math.ceil(total * 1_000), origin, start_ms, end_ms
 
 
 def validate_product_images(paths: Sequence[Path]) -> tuple[ProductImageInfo, ...]:

@@ -40,6 +40,8 @@ OpenAPI 由实际注册的路由生成。当前提供健康检查和视频生成
 
 `app.media.analysis.analyze_source` 使用原版逐帧镜头检测和 FFmpeg 声音停顿检测，在同一原片时间轴上提取候选剪点。`app.editing.timeline.plan_timeline` 接收这些候选点以及字幕或转写时间点。按原版优先级精确切成一到三段，优先留出编码余量，必要时放宽到每段仍不足 15 秒。不得不切过口播时，结果会列出需要复核的时间点。`app.editing.edit_spec` 校验商品、字幕和口播方案。
 
+`app.media.reference.prepare_wan_reference` 从已校验的原片和分段时间轴制作 Wan3 无声参考片。它会实测输出时长、视频轨、编码、帧数和文件大小，校验通过后才发布到任务目录，并返回 SHA-256。
+
 ## 视频选项与模型协议
 
 `GET /api/v1/videos/options` 返回视频生成支持的市场、语言、分辨率和画幅。智谱导演适配器使用 GLM-5.4 标准 API 接收视频与商品图，并读取 JSON 方案和模型用量。[智谱 GLM-5.4 文档](https://docs.bigmodel.cn/cn/guide/models/glm-5.4)
