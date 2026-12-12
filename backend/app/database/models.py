@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Text
 from sqlalchemy import UniqueConstraint, false, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -121,6 +121,7 @@ class Asset(Base):
     duration_ms: Mapped[int | None]
     status: Mapped[str] = mapped_column(Text)
     reject_reason: Mapped[str | None] = mapped_column(Text)
+    sha256: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -131,3 +132,125 @@ class Asset(Base):
     @property
     def object_key(self) -> str:
         return f"assets/{self.owner_id}/{self.id}"
+
+
+class Wallet(Base):
+    __tablename__ = "wallets"
+    __table_args__ = (CheckConstraint("available_fen >= 0 AND frozen_fen >= 0", name="ck_wallets_balances"),)
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    available_fen: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    frozen_fen: Mapped[int] = mapped_column(BigInteger, server_default="0")
+
+
+class PriceRule(Base):
+    __tablename__ = "price_rules"
+    __table_args__ = (CheckConstraint("unit_price_fen > 0", name="ck_price_rules_unit_price"),)
+
+    resolution: Mapped[str] = mapped_column(Text, primary_key=True)
+    unit_price_fen: Mapped[int] = mapped_column(BigInteger)
+
+
+class Quote(Base):
+    __tablename__ = "quotes"
+    __table_args__ = (
+        CheckConstraint("duration_ms >= 2000 AND duration_ms < 45000", name="ck_quotes_duration"),
+        CheckConstraint("unit_price_fen > 0 AND total_fen > 0", name="ck_quotes_price"),
+        CheckConstraint("expires_at > created_at", name="ck_quotes_expiry"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    project_id: Mapped[UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    market: Mapped[str] = mapped_column(Text)
+    language: Mapped[str] = mapped_column(Text)
+    resolution: Mapped[str] = mapped_column(Text)
+    ratio: Mapped[str] = mapped_column(Text)
+    brief: Mapped[str] = mapped_column(Text)
+    duration_ms: Mapped[int]
+    unit_price_fen: Mapped[int] = mapped_column(BigInteger)
+    total_fen: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def billable_seconds(self) -> int:
+        return (self.duration_ms + 999) // 1_000
+
+
+class QuoteAsset(Base):
+    __tablename__ = "quote_assets"
+    __table_args__ = (
+        UniqueConstraint("quote_id", "asset_id", name="uq_quote_assets_asset"),
+        CheckConstraint("position >= 0", name="ck_quote_assets_position"),
+    )
+
+    quote_id: Mapped[UUID] = mapped_column(ForeignKey("quotes.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[UUID] = mapped_column(ForeignKey("assets.id"), index=True)
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint("quote_id", name="uq_orders_quote"),
+        UniqueConstraint("owner_id", "idempotency_digest", name="uq_orders_owner_request"),
+        CheckConstraint("status IN ('frozen', 'settled', 'released')", name="ck_orders_status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("wallets.user_id"))
+    quote_id: Mapped[UUID] = mapped_column(ForeignKey("quotes.id"))
+    idempotency_digest: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class VideoJob(Base):
+    __tablename__ = "video_jobs"
+    __table_args__ = (
+        UniqueConstraint("order_id", name="uq_video_jobs_order"),
+        CheckConstraint(
+            "status IN ('queued', 'generating', 'review', 'completed', 'failed', 'closed')",
+            name="ck_video_jobs_status",
+        ),
+        CheckConstraint("progress BETWEEN 0 AND 100", name="ck_video_jobs_progress"),
+        CheckConstraint("total_segments BETWEEN 1 AND 3", name="ck_video_jobs_segments"),
+        Index("ix_video_jobs_status_created", "status", "created_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"))
+    status: Mapped[str] = mapped_column(Text)
+    progress: Mapped[int]
+    stage: Mapped[str | None] = mapped_column(Text)
+    current_segment: Mapped[int | None]
+    total_segments: Mapped[int]
+    message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WalletTransaction(Base):
+    __tablename__ = "wallet_transactions"
+    __table_args__ = (
+        UniqueConstraint("order_id", "type", name="uq_wallet_transactions_order_type"),
+        CheckConstraint(
+            "type IN ('recharge', 'freeze', 'consume', 'refund', 'unfreeze')", name="ck_wallet_transactions_type",
+        ),
+        CheckConstraint(
+            "amount_fen > 0 AND available_after_fen >= 0 AND frozen_after_fen >= 0",
+            name="ck_wallet_transactions_amounts",
+        ),
+        Index("ix_wallet_transactions_user_created", "user_id", "created_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("wallets.user_id"))
+    order_id: Mapped[UUID | None] = mapped_column(ForeignKey("orders.id"))
+    type: Mapped[str] = mapped_column(Text)
+    amount_fen: Mapped[int] = mapped_column(BigInteger)
+    available_after_fen: Mapped[int] = mapped_column(BigInteger)
+    frozen_after_fen: Mapped[int] = mapped_column(BigInteger)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

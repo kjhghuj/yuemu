@@ -1,0 +1,128 @@
+import hashlib
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.errors import ApiError
+from app.billing.wallets import lock_wallet, record_movement
+from app.database.models import Asset, Order, PriceRule, Project, Quote, QuoteAsset, VideoJob, Wallet
+from app.editing.timeline import TimelineError, required_segment_count
+
+QUOTE_LIFETIME = timedelta(minutes=10)
+
+
+def create_quote(
+    database: Session, *, owner_id: UUID, project_id: UUID, asset_ids: list[UUID], market: str,
+    language: str, resolution: str, ratio: str, brief: str,
+) -> tuple[Quote, int]:
+    project = database.scalar(select(Project.id).where(
+        Project.id == project_id, Project.owner_id == owner_id,
+    ).with_for_update(read=True, key_share=True))
+    if project is None:
+        raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在或已删除。")
+
+    duration_ms = _validate_inputs(database, owner_id, asset_ids)
+    price = database.get(PriceRule, resolution)
+    if price is None:
+        raise ApiError(422, "VIDEO_PRICE_UNAVAILABLE", "暂不支持这个清晰度。")
+    wallet = database.get(Wallet, owner_id)
+    now = datetime.now(UTC)
+    quote = Quote(
+        owner_id=owner_id, project_id=project_id, market=market, language=language, resolution=resolution,
+        ratio=ratio, brief=brief, duration_ms=duration_ms, unit_price_fen=price.unit_price_fen,
+        created_at=now, expires_at=now + QUOTE_LIFETIME,
+    )
+    quote.total_fen = quote.billable_seconds * quote.unit_price_fen
+    database.add(quote)
+    database.flush()
+    database.add_all(QuoteAsset(quote_id=quote.id, position=index, asset_id=asset_id)
+                     for index, asset_id in enumerate(asset_ids))
+    return quote, wallet.available_fen if wallet is not None else 0
+
+
+def queue_generation(
+    database: Session, *, owner_id: UUID, quote_id: UUID, idempotency_key: str,
+) -> tuple[VideoJob, Order, Quote, bool]:
+    # 同一账号的资金变化和幂等判断都在锁住钱包后完成。
+    wallet = lock_wallet(database, owner_id)
+    digest = hashlib.sha256(idempotency_key.encode()).hexdigest()
+    existing = database.execute(
+        job_details().where(Order.owner_id == owner_id, Order.idempotency_digest == digest)
+    ).one_or_none()
+    if existing is not None:
+        job, order, quote = existing
+        if quote.id != quote_id:
+            raise ApiError(409, "JOB_REQUEST_CONFLICT", "此提交编号已用于其他报价，请重新提交。")
+        return job, order, quote, False
+
+    quote = database.scalar(select(Quote).where(Quote.id == quote_id, Quote.owner_id == owner_id))
+    if quote is None:
+        raise ApiError(404, "QUOTE_NOT_FOUND", "报价不存在，请重新获取报价。")
+    if database.scalar(select(Order.id).where(Order.quote_id == quote_id)) is not None:
+        raise ApiError(409, "QUOTE_USED", "报价已使用，请重新获取报价。")
+
+    now = datetime.now(UTC)
+    if quote.expires_at <= now:
+        raise ApiError(409, "QUOTE_EXPIRED", "报价已过期，请重新获取报价。")
+    # 项目可能在报价后被删除。持有项目行锁直至任务及资金同时写入。
+    if quote.project_id is None or database.scalar(select(Project.id).where(
+        Project.id == quote.project_id, Project.owner_id == owner_id,
+    ).with_for_update(read=True, key_share=True)) is None:
+        raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在或已删除。")
+    asset_ids = list(database.scalars(
+        select(QuoteAsset.asset_id).where(QuoteAsset.quote_id == quote_id).order_by(QuoteAsset.position)
+    ))
+    _validate_inputs(database, owner_id, asset_ids)
+    now = datetime.now(UTC)
+    if quote.expires_at <= now:
+        raise ApiError(409, "QUOTE_EXPIRED", "报价已过期，请重新获取报价。")
+    if wallet.available_fen < quote.total_fen:
+        raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
+
+    order = Order(owner_id=owner_id, quote_id=quote_id, idempotency_digest=digest, status="frozen", created_at=now)
+    database.add(order)
+    database.flush()
+    job = VideoJob(
+        order_id=order.id, status="queued", progress=0, total_segments=required_segment_count(quote.duration_ms),
+        message="排队中", created_at=now,
+    )
+    database.add(job)
+    wallet.available_fen -= quote.total_fen
+    wallet.frozen_fen += quote.total_fen
+    record_movement(database, wallet, kind="freeze", amount=quote.total_fen, now=now,
+                    note="生成任务冻结", order_id=order.id)
+    database.flush()
+    return job, order, quote, True
+
+
+def job_details():
+    return select(VideoJob, Order, Quote).join(Order, Order.id == VideoJob.order_id).join(Quote, Quote.id == Order.quote_id)
+
+
+def _validate_inputs(database: Session, owner_id: UUID, asset_ids: list[UUID]) -> int:
+    assets = {
+        asset.id: asset for asset in database.scalars(
+            select(Asset).where(Asset.id.in_(asset_ids), Asset.owner_id == owner_id, Asset.status == "ready")
+            .order_by(Asset.id).with_for_update(read=True, key_share=True)
+        )
+    }
+    now = datetime.now(UTC)
+    video = assets.get(asset_ids[0])
+    if video is None or video.kind != "video" or video.duration_ms is None or video.expires_at <= now:
+        raise ApiError(422, "VIDEO_ASSET_UNAVAILABLE", "参考视频不可用，请重新上传。")
+    try:
+        required_segment_count(video.duration_ms)
+    except TimelineError as error:
+        raise ApiError(422, "VIDEO_DURATION_INVALID", str(error)) from error
+
+    seen = set()
+    for asset_id in asset_ids[1:]:
+        image = assets.get(asset_id)
+        if image is None or image.kind != "image" or image.sha256 is None or image.expires_at <= now:
+            raise ApiError(422, "IMAGE_ASSET_UNAVAILABLE", "商品图片不可用，请重新上传。")
+        if image.sha256 in seen:
+            raise ApiError(422, "IMAGE_ASSET_DUPLICATE", "商品图片中有重复文件。")
+        seen.add(image.sha256)
+    return video.duration_ms

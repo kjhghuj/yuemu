@@ -1,9 +1,23 @@
-from fastapi import APIRouter
-from pydantic import BaseModel
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Response
+from pydantic import BaseModel, Field, StringConstraints, field_validator
+
+from app.api.errors import ApiError, ErrorResponse
+from app.auth.session import CurrentUser
+from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
+from app.database.models import Order, Quote, VideoJob
+from app.database.session import DatabaseSession
+from app.media.intake import MAX_PRODUCT_IMAGES
 
 from app.providers.wan3 import RATIOS, RESOLUTIONS
 
 router = APIRouter(prefix="/videos", tags=["视频"])
+MARKETS = {"PH": "菲律宾", "MY": "马来西亚", "TH": "泰国", "VN": "越南", "SG": "新加坡", "": "未指定"}
+LANGUAGES = {"en": "英语", "zh": "中文", "th": "泰语", "vi": "越南语", "ms": "马来语"}
+JOB_DELAY = timedelta(minutes=30)
 
 
 class VideoOption(BaseModel):
@@ -18,24 +32,122 @@ class VideoOptions(BaseModel):
     ratios: tuple[str, ...]
 
 
+class VideoQuoteInput(BaseModel):
+    project_id: UUID
+    video_asset_id: UUID
+    image_asset_ids: list[UUID] = Field(min_length=1, max_length=MAX_PRODUCT_IMAGES)
+    market: Literal["PH", "MY", "TH", "VN", "SG", ""]
+    language: Literal["en", "zh", "th", "vi", "ms"]
+    resolution: Literal["480p", "720p", "1080p"]
+    ratio: Literal["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"]
+    brief: Annotated[str, StringConstraints(pattern=r"^[^\x00]*$")]
+
+
+class VideoQuoteResponse(BaseModel):
+    quote_id: UUID
+    duration_ms: int
+    billable_seconds: int
+    unit_price_fen: int
+    total_fen: int
+    available_balance_fen: int
+    can_generate: bool
+    expires_in: int
+
+
+class CreateJobInput(BaseModel):
+    quote_id: UUID
+    idempotency_key: str
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def validate_key(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("请提供提交编号。")
+        return value
+
+
+class VideoJobResponse(BaseModel):
+    job_id: UUID
+    status: Literal["queued", "generating", "completed", "failed", "closed"]
+    progress: int
+    stage: str | None
+    current_segment: int | None
+    total_segments: int
+    message: str | None
+    frozen_fen: int
+    quote_id: UUID
+    project_id: UUID | None
+    created_at: datetime
+    output_id: UUID | None = None
+    duration_ms: int | None = None
+    resolution: str | None = None
+    charged_fen: int | None = None
+    available_balance_fen: int | None = None
+    retention_days: int | None = None
+
+
 @router.get("/options", operation_id="getVideoOptions")
 def get_video_options() -> VideoOptions:
     return VideoOptions(
-        markets=[
-            VideoOption(value="PH", label="菲律宾"),
-            VideoOption(value="MY", label="马来西亚"),
-            VideoOption(value="TH", label="泰国"),
-            VideoOption(value="VN", label="越南"),
-            VideoOption(value="SG", label="新加坡"),
-            VideoOption(value="", label="未指定"),
-        ],
-        languages=[
-            VideoOption(value="en", label="英语"),
-            VideoOption(value="zh", label="中文"),
-            VideoOption(value="th", label="泰语"),
-            VideoOption(value="vi", label="越南语"),
-            VideoOption(value="ms", label="马来语"),
-        ],
+        markets=[VideoOption(value=value, label=label) for value, label in MARKETS.items()],
+        languages=[VideoOption(value=value, label=label) for value, label in LANGUAGES.items()],
         resolutions=[VideoOption(value=value, label=value.upper()) for value in RESOLUTIONS],
         ratios=RATIOS,
+    )
+
+
+@router.post("/quote", operation_id="quoteVideo", responses={
+    401: {"model": ErrorResponse}, 404: {"model": ErrorResponse},
+})
+def quote_video(body: VideoQuoteInput, database: DatabaseSession, user: CurrentUser) -> VideoQuoteResponse:
+    quote, balance = create_quote(
+        database, owner_id=user.id, project_id=body.project_id, asset_ids=[body.video_asset_id, *body.image_asset_ids],
+        market=body.market, language=body.language, resolution=body.resolution, ratio=body.ratio, brief=body.brief,
+    )
+    result = VideoQuoteResponse(
+        quote_id=quote.id, duration_ms=quote.duration_ms, billable_seconds=quote.billable_seconds,
+        unit_price_fen=quote.unit_price_fen, total_fen=quote.total_fen, available_balance_fen=balance,
+        can_generate=balance >= quote.total_fen, expires_in=int(QUOTE_LIFETIME.total_seconds()),
+    )
+    database.commit()
+    return result
+
+
+@router.post("/jobs", operation_id="createVideoJob", status_code=201, responses={
+    200: {"model": VideoJobResponse}, 401: {"model": ErrorResponse}, 404: {"model": ErrorResponse},
+    409: {"model": ErrorResponse},
+})
+def create_video_job(
+    body: CreateJobInput, response: Response, database: DatabaseSession, user: CurrentUser,
+) -> VideoJobResponse:
+    job, order, quote, created = queue_generation(
+        database, owner_id=user.id, quote_id=body.quote_id, idempotency_key=body.idempotency_key,
+    )
+    result = _job_response(job, order, quote)
+    database.commit()
+    if not created:
+        response.status_code = 200
+    return result
+
+
+@router.get("/jobs/{job_id}", operation_id="getVideoJob", responses={
+    401: {"model": ErrorResponse}, 404: {"model": ErrorResponse},
+})
+def get_video_job(job_id: UUID, response: Response, database: DatabaseSession, user: CurrentUser) -> VideoJobResponse:
+    details = database.execute(job_details().where(VideoJob.id == job_id, Order.owner_id == user.id)).one_or_none()
+    if details is None:
+        raise ApiError(404, "VIDEO_JOB_NOT_FOUND", "视频任务不存在。")
+    response.headers["Cache-Control"] = "no-store"
+    return _job_response(*details)
+
+
+def _job_response(job: VideoJob, order: Order, quote: Quote) -> VideoJobResponse:
+    status = "generating" if job.status == "review" else job.status
+    message = job.message
+    if status in ("queued", "generating") and datetime.now(UTC) - job.created_at > JOB_DELAY:
+        message = f"生成延迟。{message}" if message else "生成延迟，请稍候。"
+    return VideoJobResponse(
+        job_id=job.id, status=status, progress=job.progress, stage=job.stage, current_segment=job.current_segment,
+        total_segments=job.total_segments, message=message, frozen_fen=quote.total_fen if order.status == "frozen" else 0,
+        quote_id=quote.id, project_id=quote.project_id, created_at=job.created_at,
     )

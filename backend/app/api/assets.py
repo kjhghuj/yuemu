@@ -123,6 +123,7 @@ def _check_uploaded_asset(asset: Asset, storage: AssetStorage) -> None:
             else:
                 image, = validate_product_images((path,))
                 asset.width, asset.height, asset.content_type = image.width, image.height, IMAGE_TYPES[image.format]
+                asset.sha256 = image.sha256
         except MediaValidationError as error:
             asset.status = "rejected"
             asset.reject_reason = str(error)
