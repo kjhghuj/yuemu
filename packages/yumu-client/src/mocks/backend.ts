@@ -252,6 +252,8 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         async getVideoOptions() {
             return { markets: VIDEO_MARKETS, languages: VIDEO_LANGUAGES, resolutions: VIDEO_RESOLUTIONS, ratios: VIDEO_RATIOS };
         },
+        async directorChat() { throw new ApiError(503, "演示模式没有接入 AI 导演。"); },
+        async directorPreview() { throw new ApiError(503, "演示模式没有接入 AI 导演。"); },
         async quoteVideo(request) {
             await ready;
             const user = await currentUser();

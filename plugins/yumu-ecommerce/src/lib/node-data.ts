@@ -1,6 +1,6 @@
 // 节点业务数据统一放在 metadata.yumu 下，随画布文档保存；刷新或换设备后依据其中的编号向后端取回内容。
 import type { CanvasNodeContext, CanvasNodeMetadata, ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
-import { DEFAULT_VIDEO_OPTIONS } from "@infinite-canvas/yumu-client";
+import { DEFAULT_VIDEO_OPTIONS, type DirectorPreview, type DirectorTurn } from "@infinite-canvas/yumu-client";
 
 export type ReferenceVideoData = {
     assetId?: string;
@@ -20,17 +20,26 @@ export type ProductImage = { lid?: string; assetId?: string; previewUrl?: string
 export type ProductImagesData = { images: ProductImage[] };
 
 export type HistoryVersion = { jobId: string; outputId: string; createdAt: string };
+export type DirectorSession = {
+    context: string;
+    messages: DirectorTurn[];
+    brief: string;
+    preview?: DirectorPreview;
+};
 export type GeneratorData = {
     market: string;
     language: string;
     resolution: string;
     ratio: string;
     brief: string;
+    director?: DirectorSession;
+    approvedPreviewId?: string | null;
     /** 进行中或最近一次任务的编号，刷新后据此继续查询任务状态。 */
     jobId?: string | null;
     /** 提交中保留的幂等键：网络异常后重试不会重复建立任务、重复扣费。 */
     pendingKey?: string | null;
     pendingQuoteId?: string | null;
+    pendingPreviewId?: string | null;
     /** 已完成的历史版本，按生成顺序排列。 */
     history: HistoryVersion[];
 };

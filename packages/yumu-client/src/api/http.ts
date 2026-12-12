@@ -1,5 +1,6 @@
 // 后端接口统一入口：所有请求带 /api/v1 前缀，已登录时附带令牌。
 import type { YumuAdminApi } from "./admin";
+import type { DirectorPreview, DirectorTurn } from "./types";
 import type {
     Asset, Project, RechargeProduct, SiteSettings, Transaction, User, VideoJob, VideoOptions, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet,
 } from "./types";
@@ -27,7 +28,9 @@ export type YumuApi = {
     listAssets(): Promise<Asset[]>;
     getVideoOptions(): Promise<VideoOptions>;
     quoteVideo(request: VideoQuoteRequest): Promise<VideoQuote>;
-    createJob(quoteId: string, idempotencyKey: string): Promise<VideoJob>;
+    directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[] }): Promise<{ reply: string; brief: string }>;
+    directorPreview(body: VideoQuoteRequest): Promise<DirectorPreview>;
+    createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
     listOutputs(): Promise<VideoOutput[]>;
     outputDownloadUrl(id: string): Promise<string>;
@@ -117,7 +120,11 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         listAssets: () => request("GET", "/assets"),
         getVideoOptions: () => request("GET", "/videos/options"),
         quoteVideo: (body) => request("POST", "/videos/quote", body),
-        createJob: (quoteId, idempotencyKey) => request("POST", "/videos/jobs", { quote_id: quoteId, idempotency_key: idempotencyKey }),
+        directorChat: (body) => request("POST", "/videos/director/chat", body),
+        directorPreview: (body) => request("POST", "/videos/director/preview", body),
+        createJob: (quoteId, idempotencyKey, previewId) => request("POST", "/videos/jobs", {
+            quote_id: quoteId, idempotency_key: idempotencyKey, preview_id: previewId,
+        }),
         getJob: (id) => request("GET", `/videos/jobs/${param(id)}`),
         listOutputs: () => request("GET", "/videos/outputs"),
         outputDownloadUrl: async (id) => (await request<{ url: string }>("GET", `/videos/outputs/${param(id)}/download`)).url,

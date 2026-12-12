@@ -45,6 +45,13 @@ export type VideoQuoteRequest = {
     brief: string;
 };
 
+export type DirectorTurn = { role: "user" | "assistant"; text: string };
+export type DirectorPreview = {
+    preview_id: string | null;
+    warnings: string[];
+    segments: { ordinal: number; start_ms: number; end_ms: number; prompt: string | null; issue: string | null }[];
+};
+
 export type VideoQuote = {
     quote_id: string;
     duration_ms: number;

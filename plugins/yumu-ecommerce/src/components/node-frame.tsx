@@ -17,7 +17,8 @@ export function NodeFrame({ ctx, icon, label, status, children }: FrameProps) {
             <div className="flex h-10 shrink-0 cursor-move items-center gap-2 pl-3 pr-2" title="拖动移动节点">
                 <span className="grid size-5 shrink-0 place-items-center" style={{ color: theme.node.muted }}>{icon}</span>
                 <span className="font-medium">{label}</span>
-                <span className="ml-auto flex min-w-0 items-center gap-1 text-[11px]" style={{ color: theme.node.muted }}>{status}</span>
+                <span className="ml-auto flex min-w-0 items-center gap-1 text-[11px]" style={{ color: theme.node.muted }}
+                    onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>{status}</span>
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3" onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
                 {children}

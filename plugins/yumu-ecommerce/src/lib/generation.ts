@@ -1,6 +1,6 @@
 import { nanoid } from "nanoid";
 import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
-import { ApiError, api, useWalletStore, type VideoJob, type VideoQuote } from "@infinite-canvas/yumu-client";
+import { ApiError, api, useWalletStore, type VideoJob, type VideoQuote, type VideoQuoteRequest } from "@infinite-canvas/yumu-client";
 import { optionsOf, read, saveNode, type GeneratorData, type ProductImagesData, type ReferenceVideoData } from "./node-data";
 import { TYPES } from "./types";
 
@@ -21,11 +21,11 @@ export function readInputs(ctx: CanvasNodeContext, generatorId = ctx.node.id): I
     return inputs;
 }
 
-export function fetchQuote(ctx: CanvasNodeContext, generatorId = ctx.node.id): Promise<VideoQuote> {
+export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.id): VideoQuoteRequest {
     const generator = ctx.getNode(generatorId) ?? ctx.node;
     const inputs = readInputs(ctx, generatorId);
     const { market, language, resolution, ratio } = optionsOf(generator);
-    return api.quoteVideo({
+    return {
         project_id: ctx.getSnapshot().projectId,
         video_asset_id: inputs.videoAssetId ?? "",
         image_asset_ids: inputs.imageAssetIds,
@@ -34,7 +34,15 @@ export function fetchQuote(ctx: CanvasNodeContext, generatorId = ctx.node.id): P
         resolution,
         ratio,
         brief: (read<GeneratorData>(generator).brief ?? "").trim(),
-    });
+    };
+}
+
+export function directorContext(input: VideoQuoteRequest) {
+    return JSON.stringify([input.project_id, input.video_asset_id, input.image_asset_ids, input.market, input.language, input.resolution, input.ratio]);
+}
+
+export function fetchQuote(ctx: CanvasNodeContext, generatorId = ctx.node.id): Promise<VideoQuote> {
+    return api.quoteVideo(generationInput(ctx, generatorId));
 }
 
 const submissions = new Map<string, Promise<VideoJob>>();
@@ -52,19 +60,26 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
     const pending = read<GeneratorData>(ctx.getNode(nodeId));
     let key = pending.pendingKey;
     let quoteId = pending.pendingQuoteId;
+    let previewId = pending.pendingPreviewId;
     if (!key || !quoteId) {
+        previewId = pending.approvedPreviewId;
+        const input = generationInput(ctx, nodeId);
+        if (previewId && (!pending.director || pending.director.context !== directorContext(input) || pending.director.brief !== input.brief
+            || pending.director.preview?.preview_id !== previewId)) {
+            throw new Error("素材或参数已变化，请打开导演对话重新确认。");
+        }
         const selected = quote ?? await fetchQuote(ctx, nodeId);
         if (!selected.can_generate) throw new ApiError(422, "余额不足，请先充值");
         key = nanoid();
         quoteId = selected.quote_id;
-        await saveNode<GeneratorData>(ctx, nodeId, { pendingKey: key, pendingQuoteId: quoteId });
+        await saveNode<GeneratorData>(ctx, nodeId, { pendingKey: key, pendingQuoteId: quoteId, pendingPreviewId: previewId ?? null });
     }
     // 先确认云端画布保存成功，响应丢失时才能用原报价和原提交编号续查。
     await ctx.plugin.canvas().flush();
-    const clear = { pendingKey: null, pendingQuoteId: null };
+    const clear = { pendingKey: null, pendingQuoteId: null, pendingPreviewId: null };
     let job: VideoJob;
     try {
-        job = await api.createJob(quoteId, key);
+        job = await api.createJob(quoteId, key, previewId);
     } catch (error) {
         if (error instanceof ApiError && [404, 409, 422].includes(error.status)) {
             await saveNode<GeneratorData>(ctx, nodeId, clear);

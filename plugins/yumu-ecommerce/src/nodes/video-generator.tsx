@@ -4,7 +4,8 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import type { CanvasDocumentOp, CanvasNodeContentProps, CanvasNodeContext, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
 import { api, DEFAULT_VIDEO_OPTIONS, formatFen, JOB_ACTIVE, useWalletStore, type VideoJob, type VideoOptions, type VideoQuote } from "@infinite-canvas/yumu-client";
-import { fetchQuote, inputsReady, readInputs, startJob, type Inputs } from "../lib/generation";
+import { directorContext, fetchQuote, generationInput, inputsReady, readInputs, startJob, type Inputs } from "../lib/generation";
+import { DirectorDialog } from "../components/director-dialog";
 import { useJob } from "../lib/jobs";
 import { buildNode, connect } from "../lib/node-build";
 import { errorMessage, optionsOf, read, save, type GeneratorData, type ResultData } from "../lib/node-data";
@@ -126,15 +127,24 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
 
     const { theme } = ctx;
     const price = quote.signature === signature && brief === data.brief ? quote.value : null;
+    const approved = data.approvedPreviewId;
+    const changed = approved && (!data.director || data.director.preview?.preview_id !== approved || data.director.brief !== brief?.trim()
+        || !ready || data.director.context !== directorContext(generationInput(ctx)));
     const optionError = options === null ? "无法获取生成选项" : options && !options.resolutions.length
         ? "当前暂停接单" : options && !supported ? "请重新选择可用的生成参数" : null;
     return (
-        <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="SV 电商视频" status={active && job ? <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span> : undefined}>
+        <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="SV 电商视频" status={active && job
+            ? <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span>
+            : <DirectorDialog ctx={ctx} disabled={!ready || pending || submitting || !supported} />}>
             <Options theme={theme} label="市场" value={market} options={options?.markets ?? []} columns={3} onChange={(market) => patch({ market })} />
             <Options theme={theme} label="语言" value={language} options={options?.languages ?? []} columns={5} onChange={(language) => patch({ language })} />
             <Options theme={theme} label="清晰度" value={resolution} options={options?.resolutions ?? []} columns={3} onChange={(resolution) => patch({ resolution })} />
             <Options theme={theme} label="画幅" value={ratio} options={(options?.ratios ?? []).map((ratio) => ({ value: ratio, label: ratio }))} columns={3} onChange={(ratio) => patch({ ratio })} />
-            <Textarea
+            {approved ? (
+                <p role="status" className={changed ? "text-destructive" : "text-muted-foreground"}>
+                    {changed ? "方案已变化，请在导演对话中重新确认或恢复自动分镜。" : `已采用导演方案 · ${data.director?.preview?.segments.length} 段，按预览原文生成`}
+                </p>
+            ) : <Textarea
                 value={brief}
                 rows={2}
                 aria-label="补充要求"
@@ -142,7 +152,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                 className="min-h-0 resize-none border-0 bg-transparent px-2 text-xs shadow-none"
                 onChange={(event) => setBrief(event.target.value)}
                 onBlur={() => { if (brief !== data.brief) patch({ brief }); }}
-            />
+            />}
             {active ? null : pending ? (
                 <p role="status" className="text-muted-foreground">正在确认上次提交。重试将沿用原报价和参数。</p>
             ) : optionError ? (
@@ -184,9 +194,9 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                     ) : null}
                     {!job && pollError ? <p role="alert" className="text-destructive">任务记录不存在或已过期，请重新生成。</p> : null}
                     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
-                    <Button type="button" className={`w-full ${primaryAction}`} disabled={submitting || (!pending && (!ready || !supported || !price?.can_generate))} onClick={() => void generate()}>
+                    <Button type="button" className={`w-full ${primaryAction}`} disabled={submitting || (!pending && (!!changed || !ready || !supported || !price?.can_generate))} onClick={() => void generate()}>
                         {submitting ? <Spinner /> : <Sparkles />}
-                        {submitting ? "正在提交…" : pending ? "重试上次提交" : price ? `一键生成视频 · ${formatFen(price.total_fen)}` : "一键生成视频"}
+                        {submitting ? "正在提交…" : pending ? "重试上次提交" : price ? `${approved ? "按方案生成" : "一键生成视频"} · ${formatFen(price.total_fen)}` : "一键生成视频"}
                     </Button>
                 </>
             )}
