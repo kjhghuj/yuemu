@@ -18,8 +18,8 @@ class ErrorResponse(BaseModel):
 class ApiError(FastAPIHTTPException):
     detail: ErrorDetail
 
-    def __init__(self, status_code: int, code: str, message: str):
-        super().__init__(status_code, ErrorDetail(code=code, message=message))
+    def __init__(self, status_code: int, code: str, message: str, *, headers: dict[str, str] | None = None):
+        super().__init__(status_code, ErrorDetail(code=code, message=message), headers=headers)
 
 
 def register_error_handlers(app: FastAPI) -> None:

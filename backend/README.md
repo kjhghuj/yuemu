@@ -66,6 +66,10 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 商业渠道验收需用对应服务的测试账户和业务测试素材，分别核对真实导演结果、Wan3 三档清晰度的生成与下载，以及各次调用的账单。
 
+## 账号会话
+
+服务端通过 Bearer 会话识别用户。`GET /api/v1/auth/me` 读取当前用户，`POST /api/v1/auth/logout` 注销当前会话。过期、已注销和被禁用的账号会话不再获得访问权限。
+
 ## 数据库迁移
 
 初始迁移创建 `users`、`projects` 和 `project_versions`，第二个迁移为验证码发放和服务端登录会话增加 `email_codes`、`email_code_sources` 和 `user_sessions`。画布内容以 JSONB 快照保存，项目记录对应的版本号。后续保存接口在同一个事务里更新项目版本并写入快照。
