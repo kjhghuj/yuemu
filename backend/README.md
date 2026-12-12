@@ -44,6 +44,8 @@ OpenAPI 由实际注册的路由生成。当前提供健康检查和视频生成
 
 原声时间码可通过 `app.media.transcript.read_srt` 读取人工字幕，或由 `transcribe_source` 在独立进程内用本地模型转写。ASR 沿用原片时钟对齐选中的音轨，提取句尾和停顿，并标记低置信度条目。选用 ASR 时安装 `.[asr]`，并传入已准备好的多语种 CTranslate2 模型目录。也可以传入单独准备的 ASR 环境的 Python 路径。 [Faster Whisper 本地模型说明](https://github.com/SYSTRAN/faster-whisper#model-download)
 
+导演复核窗口采用原版 12 fps 低码率无声代理，可经 `app.media.reference.prepare_director_proxy` 生成。复核窗口可以保留完整动作和前后上下文，分段参考片继续按 Wan3 的实际时长规则校验。
+
 导演剪点规划通过 `app.director.outline.plan_director_outline` 执行。它根据无声复核窗口、商品图和可核实的原声时间码确认动作落点，再从已知候选点中选出剪点。不合规或跨口播的建议回退到服务端备选方案，并记录原因和已有的调用用量。
 
 ## 视频选项与模型协议
