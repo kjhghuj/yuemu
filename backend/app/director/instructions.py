@@ -69,7 +69,8 @@ def _subtitles_pending(cues, reviews, operator, previous):
 
 def _explicit_subtitle_mode(*texts):
     for value in filter(None, texts):
-        if re.search(r'(?:不要|无需|不需要|禁止|不添加|不加|取消)(?:任何|新的?|生成|英文|画面){0,3}字幕|no (?:new )?(?:subtitles|captions)', value, re.I):
+        if re.search(r'(?:不要|无需|不需要|禁止|不添加|不加|取消)(?:任何|新的?|生成|英文|画面){0,3}'
+                     r'(?:(?:口播|配音|旁白|画外音)\s*[和与或、及]\s*)?字幕|no (?:new )?(?:subtitles|captions)', value, re.I):
             return 'none'
         if re.search(r'(?:英文|英语|新)字幕|字幕[^。！？\n]{0,45}(?:译|翻|润色|改为)|(?:替换|添加|叠加|烧录)字幕|(?:translate|replace|add|burn)[^.!?\n]{0,30}(?:subtitles|captions)', value, re.I):
             return 'replace'
@@ -86,7 +87,8 @@ def _explicit_voice(value):
     value = re.sub(r'(?:原片的?|原有的?|原|旧)\s*(?:口播|配音|画外音|旁白)', '', value, flags=re.I)
     negative = (r'全片静音|整段静音|(?:无配音|无口播)(?!素材|文件|参考)|'
                 r'(?:不要|无需|不需要|不加|不添加|不生成|禁止|关闭|取消|去掉|去除)'
-                r'\s*(?:任何|新增|新的?|英文|英语|生成|添加){0,3}\s*' + term + rf'(?:\s*(?:和|与|或|、)?\s*{term})*' +
+                r'\s*(?:任何|新增|新的?|英文|英语|生成|添加){0,3}\s*(?:字幕\s*[和与或、及]\s*)?'
+                + term + rf'(?:\s*(?:和|与|或|、)?\s*{term})*' +
                 r'|\b(?:no|without) (?:new )?(?:voice[- ]?over|narration)\b')
     matched = list(re.finditer(rf'(?P<off>{negative})|{term}', value, re.I))
     return matched[-1].lastgroup != 'off' if matched else None

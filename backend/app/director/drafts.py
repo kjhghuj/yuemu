@@ -174,7 +174,7 @@ def build_wan_prompt(draft: SegmentDraft, settings: DirectorSettings) -> str:
     spec = draft.edit_spec
     subtitle = spec["subtitle"]
     if spec["draft_pending"] or subtitle["pending"]:
-        raise DraftNeedsReview("片段草案或字幕仍待复核。")
+        raise DraftNeedsReview(" ".join(draft.warnings) or "片段草案或字幕仍待复核。")
     duration_ms = draft.segment.end_ms - draft.segment.start_ms
     requested_ms = draft.segment.generation_seconds * 1000
     shot_text = "\n".join(
