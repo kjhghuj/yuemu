@@ -1,5 +1,6 @@
 import logging
 import signal
+import traceback
 from datetime import timedelta
 from threading import Event, Thread
 
@@ -63,7 +64,9 @@ def _run_step(database: Session, lease: JobLease, services: GenerationServices) 
         # 提交回执丢失时由下一个租约重读已提交的记录。
         raise
     except Exception as error:
-        logger.error("任务 %s 处理失败，异常类型 %s。", lease.job_id, type(error).__name__)
+        # 记录抛错位置，不记录可能包含签名地址、素材或密钥的异常正文。
+        frame = traceback.extract_tb(error.__traceback__)[-1]
+        logger.error("任务 %s 处理失败，%s，%s:%s。", lease.job_id, type(error).__name__, frame.name, frame.lineno)
         retry_job(
             database, lease, delay=timedelta(seconds=services.settings.poll_seconds),
             max_attempts=services.settings.step_attempts, message="视频处理失败，已全额解冻。",
