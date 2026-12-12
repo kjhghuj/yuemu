@@ -1,9 +1,13 @@
 import json
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+from uuid import uuid4
 
 import httpx
+from pydantic import SecretStr
 
+from app.api.director_settings import ChannelInput, list_models
 from app.providers.director_channel import ChannelError, DirectorChannel, normalize_endpoint, public_address
 from app.providers.glm import DirectorRejected, DirectorResponseError, request_director_json
 from app.providers.wan3 import Wan3Client, Wan3SubmissionUnknown
@@ -86,6 +90,17 @@ class Wan3ProtocolTest(unittest.TestCase):
 
 
 class GlmProtocolTest(unittest.TestCase):
+    def test_custom_model_discovery_does_not_require_worker_credentials(self):
+        body = ChannelInput(endpoint="https://models.example/v1", api_key=SecretStr("personal-key"))
+        database = Mock()
+        database.get.return_value = None
+        user = SimpleNamespace(id=uuid4())
+        with patch.dict("os.environ", {"YUMU_WORKER_REQUEST_TIMEOUT_SECONDS": "30"}, clear=True), patch.object(
+            DirectorChannel, "list_models", return_value=["vision-pro"],
+        ) as fetch_models:
+            self.assertEqual(list_models(body, database, user), ["vision-pro"])
+        self.assertEqual(fetch_models.call_args.args[0].connect, 30)
+
     def test_custom_channel_lists_models_and_posts_to_the_same_secure_endpoint(self):
         endpoint = normalize_endpoint("https://models.example/custom/v1/chat/completions/")
         channel = DirectorChannel(endpoint, "private-key", "vision-pro")
@@ -103,7 +118,7 @@ class GlmProtocolTest(unittest.TestCase):
             return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": "{}"}}]})
 
         factory = httpx.Client
-        with factory() as client, patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", ("8.8.8.8", 443))]), patch(
+        with factory(trust_env=False) as client, patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", ("8.8.8.8", 443))]), patch(
             "app.providers.director_channel.httpx.Client",
             side_effect=lambda **kwargs: factory(transport=httpx.MockTransport(handle), **kwargs),
         ):

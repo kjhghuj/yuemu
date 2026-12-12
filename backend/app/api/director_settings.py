@@ -9,7 +9,7 @@ from app.auth.session import CurrentUser
 from app.database.models import DirectorChannelSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import model_cipher
-from app.jobs.settings import WorkerSettings
+from app.jobs.settings import ModelRequestSettings
 from app.providers.director_channel import (
     DEFAULT_ENDPOINT, ChannelError, DirectorChannel, normalize_endpoint, public_address,
 )
@@ -62,7 +62,7 @@ def list_models(body: ChannelInput, database: DatabaseSession, user: CurrentUser
     channel = _connection(body, database.get(DirectorChannelSetting, user.id))
     database.commit()
     try:
-        return channel.list_models(httpx.Timeout(WorkerSettings().request_timeout_seconds))
+        return channel.list_models(httpx.Timeout(ModelRequestSettings().request_timeout_seconds))
     except ValidationError:
         raise ApiError(503, "DIRECTOR_UNAVAILABLE", "导演服务尚未配置。") from None
     except ChannelError as error:

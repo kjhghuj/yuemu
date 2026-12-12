@@ -4,15 +4,18 @@ from pydantic import Field, PositiveInt, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class WorkerSettings(BaseSettings):
+class ModelRequestSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="YUMU_WORKER_", hide_input_in_errors=True, env_ignore_empty=True)
 
+    request_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
+
+
+class WorkerSettings(ModelRequestSettings):
     glm_api_key: SecretStr = Field(min_length=1)
     wan_api_key: SecretStr = Field(min_length=1)
     lease_seconds: PositiveInt
     heartbeat_seconds: PositiveInt
     poll_seconds: PositiveInt
-    request_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
     step_attempts: PositiveInt
     wan_attempts: PositiveInt
     asr_model_dir: Path | None = None
