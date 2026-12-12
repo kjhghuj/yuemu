@@ -1,0 +1,132 @@
+import json
+import unittest
+
+import httpx
+
+from app.providers.glm import DirectorResponseError, request_director_json
+from app.providers.wan3 import Wan3Client, Wan3SubmissionUnknown
+
+
+class Wan3ProtocolTest(unittest.TestCase):
+    def test_submit_poll_and_download_from_the_original_task(self):
+        calls = []
+
+        def handle(request):
+            calls.append((request.method, request.url.path))
+            self.assertEqual(request.url.host, "api.savorheart.com")
+            self.assertEqual(request.headers["Authorization"], "Bearer test-key")
+            if request.method == "POST":
+                self.assertEqual(
+                    json.loads(request.content),
+                    {
+                        "model": "wan-3.0-value2",
+                        "prompt": "保留商品外观和原片动作",
+                        "seconds": 11,
+                        "resolution": "720p",
+                        "aspect_ratio": "9:16",
+                        "images": ["data:image/jpeg;base64,aGVsbG8=", "data:image/jpeg;base64,d29ybGQ="],
+                        "videos": ["https://media.example/reference.mp4?signature=example"],
+                    },
+                )
+                return httpx.Response(200, json={"id": "video-001"})
+            if request.url.path.endswith("/content"):
+                return httpx.Response(200, content=b"video bytes")
+            return httpx.Response(200, json={"status": "completed", "progress": "100"})
+
+        with httpx.Client(transport=httpx.MockTransport(handle)) as transport:
+            wan = Wan3Client(transport, "test-key")
+            task_id = wan.submit(
+                prompt="保留商品外观和原片动作",
+                seconds=11,
+                resolution="720p",
+                ratio="9:16",
+                images=("data:image/jpeg;base64,aGVsbG8=", "data:image/jpeg;base64,d29ybGQ="),
+                silent_video_url="https://media.example/reference.mp4?signature=example",
+            )
+            result = wan.get_status(task_id)
+            self.assertEqual((result.status, result.progress), ("completed", 100.0))
+            with wan.open_output(task_id) as output:
+                self.assertEqual(output.read(), b"video bytes")
+
+        self.assertEqual(
+            calls,
+            [
+                ("POST", "/v1/videos"),
+                ("GET", "/v1/videos/video-001"),
+                ("GET", "/v1/videos/video-001/content"),
+            ],
+        )
+
+    def test_ambiguous_submission_is_never_replayed(self):
+        for failure in ("network", "task_id", "redirect"):
+            with self.subTest(failure=failure):
+                calls = []
+
+                def handle(request):
+                    calls.append(request.method)
+                    if failure == "network":
+                        raise httpx.ReadTimeout("uncertain", request=request)
+                    if failure == "redirect":
+                        return httpx.Response(307, headers={"Location": "https://redirect.example/videos"})
+                    return httpx.Response(200, json={"id": "../unexpected"})
+
+                with httpx.Client(transport=httpx.MockTransport(handle), follow_redirects=True) as transport:
+                    with self.assertRaises(Wan3SubmissionUnknown):
+                        Wan3Client(transport, "test-key").submit(
+                            prompt="保留原片动作",
+                            seconds=3,
+                            resolution="480p",
+                            ratio="16:9",
+                            images=("data:image/jpeg;base64,aGVsbG8=",),
+                            silent_video_url="https://media.example/reference.mp4",
+                        )
+                self.assertEqual(calls, ["POST"])
+
+
+class GlmProtocolTest(unittest.TestCase):
+    def test_standard_api_sends_video_followed_by_images_and_reads_json_usage(self):
+        def handle(request):
+            self.assertEqual(str(request.url), "https://open.bigmodel.cn/api/paas/v4/chat/completions")
+            self.assertEqual(request.headers["Authorization"], "Bearer test-key")
+            payload = json.loads(request.content)
+            self.assertEqual(payload["model"], "glm-5.4")
+            self.assertEqual(payload["response_format"], {"type": "json_object"})
+            self.assertEqual(payload["messages"][1]["content"][:2], [
+                {"type": "video_url", "video_url": {"url": "https://media.example/source.mp4"}},
+                {"type": "image_url", "image_url": {"url": "https://media.example/product.jpg"}},
+            ])
+            return httpx.Response(200, json={
+                "id": "chat-001",
+                "choices": [{"finish_reason": "stop", "message": {"content": '{"shots": []}'}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 4},
+            })
+
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            response = self.request(client)
+        self.assertEqual(response.document, {"shots": []})
+        self.assertEqual(response.request_id, "chat-001")
+        self.assertEqual(response.usage, {"prompt_tokens": 12, "completion_tokens": 4})
+
+    def test_truncated_or_non_object_plan_is_rejected(self):
+        cases = (("length", "{}"), ("stop", "[]"), ("stop", '{"incomplete"'))
+        for reason, content in cases:
+            with self.subTest(reason=reason, content=content):
+                def handle(_):
+                    return httpx.Response(200, json={
+                        "choices": [{"finish_reason": reason, "message": {"content": content}}]
+                    })
+
+                with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+                    with self.assertRaises(DirectorResponseError):
+                        self.request(client)
+
+    @staticmethod
+    def request(client):
+        return request_director_json(
+            client,
+            "test-key",
+            system_prompt="你是电商视频导演",
+            instruction="规划结构化编辑方案",
+            video_url="https://media.example/source.mp4",
+            image_urls=("https://media.example/product.jpg",),
+        )

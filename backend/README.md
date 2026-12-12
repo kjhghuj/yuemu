@@ -32,13 +32,27 @@ uvicorn app.main:app --reload
 {"detail":{"code":"DATABASE_UNAVAILABLE","message":"数据库暂时不可用。"}}
 ```
 
-OpenAPI 由实际注册的路由生成。当前提供健康检查，业务路由随各模块落地后进入同一份接口文档。
+OpenAPI 由实际注册的路由生成。当前提供健康检查和视频生成选项，业务路由随各模块落地后进入同一份接口文档。
 
 ## SV3.0 媒体与剪辑基础
 
 在已安装 FFmpeg、FFprobe 的环境中，`app.media.intake` 可校验本地素材文件并读取原片实际时长。输入大小、商品图张数和图像尺寸按后端计划校验。视频按原版规则读取容器和音视频流的完整时间轴。
 
 `app.editing.timeline.plan_timeline` 接收已分析的镜头、声音停顿和字幕或转写时间点。按原版优先级精确切成一到三段，优先留出编码余量，必要时放宽到每段仍不足 15 秒。不得不切过口播时，结果会列出需要复核的时间点。`app.editing.edit_spec` 校验商品、字幕和口播方案。
+
+## 视频选项与模型协议
+
+`GET /api/v1/videos/options` 返回视频生成支持的市场、语言、分辨率和画幅。智谱导演适配器使用 GLM-5.4 标准 API 接收视频与商品图，并读取 JSON 方案和模型用量。[智谱 GLM-5.4 文档](https://docs.bigmodel.cn/cn/guide/models/glm-5.4)
+
+Wan3 适配器沿用 SV3.0 的 SavorHeart 请求字段，凭同一供应商任务号查询和读取结果。提交后未能确认任务号时交由任务调度核查。
+
+在 `backend/` 目录可运行离线协议测试。
+
+```sh
+python -m unittest discover -s tests -p test_provider_protocols.py
+```
+
+商业渠道验收需用对应服务的测试账户和业务测试素材，分别核对真实导演结果、Wan3 三档清晰度的生成与下载，以及各次调用的账单。
 
 ## 数据库迁移
 

@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
+from app.api.videos import router as videos_router
 from app.config import Settings
 from app.database.session import create_database_engine
 
@@ -32,3 +33,4 @@ app = FastAPI(
 )
 register_error_handlers(app)
 app.include_router(health_router, prefix=API_PREFIX)
+app.include_router(videos_router, prefix=API_PREFIX)
