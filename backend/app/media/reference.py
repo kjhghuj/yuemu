@@ -26,6 +26,7 @@ class WanReference:
     duration_ms: int
     size_bytes: int
     sha256: str
+    video_info: VideoInfo
 
 
 def prepare_wan_reference(source: Path, source_info: VideoInfo, segment: Segment, destination: Path) -> WanReference:
@@ -60,7 +61,7 @@ def prepare_wan_reference(source: Path, source_info: VideoInfo, segment: Segment
         with stage.open("rb") as file:
             digest = hashlib.file_digest(file, "sha256").hexdigest()
         os.link(stage, destination)
-    return WanReference(destination, encoded.duration_ms, size, digest)
+    return WanReference(destination, encoded.duration_ms, size, digest, encoded)
 
 
 def prepare_director_proxy(

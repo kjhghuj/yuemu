@@ -1,0 +1,137 @@
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory, mkdtemp
+from urllib.parse import urlsplit
+
+import httpx
+
+from app.director.drafts import DirectorSettings, SegmentDraft, build_wan_prompt, draft_wan_segment
+from app.director.outline import DirectorOutline, ReviewClip, plan_director_outline, review_spans
+from app.media.analysis import SourceCues, analyze_source
+from app.media.intake import MediaValidationError, VideoInfo, validate_product_images, validate_source_video
+from app.media.reference import WanReference, prepare_director_proxy, prepare_wan_reference
+from app.media.transcript import Transcript, read_srt, transcribe_source
+from app.providers.glm import DirectorContentFiltered, DirectorResponseError
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedSegment:
+    ordinal: int
+    reference: WanReference
+    draft: SegmentDraft | None
+    wan_prompt: str | None
+    review_message: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedVideoPlan:
+    source: VideoInfo
+    evidence: SourceCues
+    transcript: Transcript
+    outline: DirectorOutline
+    segments: tuple[PreparedSegment, ...]
+    warnings: tuple[str, ...]
+
+
+def prepare_video_plan(
+    client: httpx.Client,
+    api_key: str,
+    *,
+    source: Path,
+    product_paths: Sequence[Path],
+    product_image_urls: Sequence[str],
+    workdir: Path,
+    settings: DirectorSettings,
+    publish_review_video: Callable[[Path], str],
+    subtitle_path: Path | None = None,
+    asr_model_dir: Path | None = None,
+    asr_python: Path | None = None,
+) -> PreparedVideoPlan:
+    """Run local media analysis and director planning. References stay in the task directory."""
+    info = validate_source_video(source)
+    validate_product_images(product_paths)
+    if len(product_paths) != len(product_image_urls):
+        raise ValueError("导演商品图地址须与已校验的商品图顺序一致。")
+    product_image_urls = tuple(_media_url(address, "商品图") for address in product_image_urls)
+
+    warnings: list[str] = []
+    transcript = Transcript(())
+    if subtitle_path is not None:
+        transcript = read_srt(subtitle_path, info.duration_ms)
+    elif info.has_audio:
+        if asr_model_dir is None:
+            warnings.append("当前任务未配置离线转写，仅使用画面和静音候选点。")
+        else:
+            try:
+                transcript = transcribe_source(source, info, model_dir=asr_model_dir, python_executable=asr_python)
+            except MediaValidationError:
+                warnings.append("离线转写失败，仅使用画面和静音候选点。")
+
+    evidence = analyze_source(source, info)
+    if not evidence.frame_detection:
+        warnings.append("逐帧复核未完成，已使用抽样镜头候选点。")
+
+    workdir = workdir.resolve(strict=True)
+    with TemporaryDirectory(prefix="director-review-", dir=workdir) as directory:
+        proxies = Path(directory)
+        clips = [
+            ReviewClip(start, end, _publish_proxy(
+                publish_review_video, source, info, start, end, proxies / f"window-{index}.mp4",
+            ))
+            for index, (start, end) in enumerate(review_spans(info.duration_ms), 1)
+        ]
+        outline = plan_director_outline(
+            client, api_key, duration_ms=info.duration_ms, evidence=evidence,
+            utterances=transcript.cues, clips=clips, product_image_urls=product_image_urls,
+            market=settings.market, language=settings.language, brief=settings.instruction or settings.brief,
+        )
+
+        references = Path(mkdtemp(prefix="wan-references-", dir=workdir))
+        segments: list[PreparedSegment] = []
+        previous: SegmentDraft | None = None
+        speech_crossings = set(outline.timeline.speech_crossings_ms)
+        for ordinal, segment in enumerate(outline.timeline.segments, 1):
+            reference = prepare_wan_reference(source, info, segment, references / f"segment-{ordinal}.mp4")
+            clip_url = _publish_proxy(
+                publish_review_video, reference.path, reference.video_info, 0, reference.duration_ms,
+                proxies / f"draft-{ordinal}.mp4",
+            )
+            draft = None
+            prompt = None
+            message = None
+            try:
+                draft = draft_wan_segment(
+                    client, api_key, outline=outline, ordinal=ordinal, settings=settings,
+                    silent_clip_url=clip_url, product_image_urls=product_image_urls,
+                    utterances=transcript.cues, previous=previous,
+                )
+                if not draft.edit_spec["draft_pending"]:
+                    previous = draft
+                if segment.start_ms in speech_crossings or segment.end_ms in speech_crossings:
+                    message = "剪点落在原片口播中，请复核剪点。"
+                else:
+                    prompt = build_wan_prompt(draft, settings)
+            except DirectorContentFiltered:
+                raise
+            except DirectorResponseError:
+                message = "导演未返回可用的逐段草案，请复核该片段。"
+            except ValueError as error:
+                message = str(error)
+
+            segments.append(PreparedSegment(ordinal, reference, draft, prompt, message))
+    return PreparedVideoPlan(info, evidence, transcript, outline, tuple(segments), tuple(warnings))
+
+
+def _publish_proxy(
+    publish: Callable[[Path], str], source: Path, info: VideoInfo, start: int, end: int, destination: Path,
+) -> str:
+    path = prepare_director_proxy(source, info, start, end, destination)
+    return _media_url(publish(path), "复核片")
+
+
+def _media_url(address: str, label: str) -> str:
+    url = urlsplit(address)
+    if url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None:
+        raise ValueError(f"导演{label}须通过有效的 HTTPS 地址读取。")
+    return address
