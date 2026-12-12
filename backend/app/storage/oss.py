@@ -61,6 +61,9 @@ class OssStorage:
             raise _storage_unavailable() from error
 
     def download_upload(self, key: str, path: Path, size: int) -> None:
+        self.download_object(key, path, size, pending_upload=True)
+
+    def download_object(self, key: str, path: Path, size: int, *, pending_upload: bool = False) -> None:
         try:
             result = self.client.get_object(oss.GetObjectRequest(bucket=self.bucket, key=key))
             with result.body as body, path.open("wb") as file:
@@ -76,7 +79,7 @@ class OssStorage:
                     raise _storage_unavailable()
         except OperationError as error:
             cause = error.unwrap()
-            if isinstance(cause, ServiceError) and cause.code == "NoSuchKey":
+            if pending_upload and isinstance(cause, ServiceError) and cause.code == "NoSuchKey":
                 raise ApiError(409, "ASSET_UPLOAD_MISSING", "素材尚未上传完成。") from error
             raise _storage_unavailable() from error
         except (BaseError, OSError) as error:

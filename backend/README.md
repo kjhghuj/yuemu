@@ -96,7 +96,17 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 `POST /api/v1/videos/jobs` 提交报价和 `idempotency_key`。服务端重新检查报价、素材和余额，在同一事务里创建订单与排队任务、冻结余额并记录流水。同一账号用同一个提交编号重试时返回原任务，每份报价只可创建一笔订单。`GET /api/v1/videos/jobs/{id}` 查询持久化进度，`GET /api/v1/wallet` 和 `GET /api/v1/wallet/transactions` 返回账号余额与流水。
 
-## 任务租约
+## 视频 Worker
+
+填写数据库、OSS 和 `YUMU_WORKER_*` 环境变量，在 `backend/` 下运行 `docker compose --profile worker up --build`。仅启动 API 时，任务会留在队列中。独立运行时先执行 `alembic upgrade head`，将配置导入进程环境，再运行 `python -m app.jobs.worker`。收到 SIGINT 或 SIGTERM 后，Worker 在当前步骤结束后退出。
+
+- `LEASE_SECONDS` 是租约时长，`HEARTBEAT_SECONDS` 是续租间隔且须小于租约时长。`POLL_SECONDS` 控制空闲轮询、模型续查和故障重试间隔。`REQUEST_TIMEOUT_SECONDS` 用于模型 HTTP 请求。以上均以秒计，使用完整的 `YUMU_WORKER_` 前缀。
+- `STEP_ATTEMPTS` 限定每段导演草案的尝试次数和处理步骤连续失败次数。`WAN_ATTEMPTS` 限定每段视频的生成次数。两者均包含首次执行。草案仍不可用时转人工核查，生成或处理最终失败时全额解冻。
+- 可选的 `YUMU_WORKER_ASR_MODEL_DIR` 指向 Worker 可读的本地多语种模型目录。启用时需安装 `pip install -e ".[asr]"` 的可选依赖，默认容器未包含该依赖和模型。需要口播却缺少有效转写时进入核查。
+
+Worker 先保存导演方案和无声参考片，再逐段向 Wan3 提交。已有任务号时继续查询，提交结果未知时转核查。媒体校验通过后，导演结合商品图、画面、字幕、口播及裁切时间审核分段。审核服务故障沿用原任务号重试。合片仅使用已保存的分段。处理中间对象存放在私有 OSS 的 `job-work/` 前缀下。
+
+### 任务租约
 
 任务执行基础位于 `app.jobs.queue`。领取时以 PostgreSQL 锁串行判断全站三项、单账号一项的配额。Worker 用当前租约更新状态或续期，租约过期后可被重领，旧租约随即失效。`close_overdue_job` 关闭超过 24 小时的开放任务并原子解冻余额。实际处理和定时调用由 Worker 进程驱动。
 
@@ -108,6 +118,6 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 ## 数据库迁移
 
-迁移依次创建账号与画布、验证码与会话、素材、价格与报价、钱包与流水、订单、视频任务与租约和成片。画布内容以 JSONB 快照保存，项目记录对应的版本号，保存时在同一个事务里更新项目版本并写入快照。
+迁移依次创建账号与画布、验证码与会话、素材、价格与报价、钱包与流水、订单、视频任务与租约和成片。`0007_video_segments` 保存导演方案、分段、模型调用和审核记录。画布内容以 JSONB 快照保存，项目记录对应的版本号，保存时在同一个事务里更新项目版本并写入快照。
 
 模型变更使用 Alembic 追加迁移，应用启动只管理数据库连接。Compose 本地入口负责先应用迁移再启动 API。

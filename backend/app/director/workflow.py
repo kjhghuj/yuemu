@@ -44,11 +44,14 @@ def prepare_video_plan(
     workdir: Path,
     settings: DirectorSettings,
     publish_review_video: Callable[[Path], str],
+    draft_attempts: int,
     subtitle_path: Path | None = None,
     asr_model_dir: Path | None = None,
     asr_python: Path | None = None,
 ) -> PreparedVideoPlan:
     """Run local media analysis and director planning. References stay in the task directory."""
+    if draft_attempts < 1:
+        raise ValueError("导演草案尝试次数须大于零。")
     info = validate_source_video(source)
     validate_product_images(product_paths)
     if len(product_paths) != len(product_image_urls):
@@ -100,24 +103,31 @@ def prepare_video_plan(
             draft = None
             prompt = None
             message = None
-            try:
-                draft = draft_wan_segment(
-                    client, api_key, outline=outline, ordinal=ordinal, settings=settings,
-                    silent_clip_url=clip_url, product_image_urls=product_image_urls,
-                    utterances=transcript.cues, previous=previous,
-                )
+            for _ in range(draft_attempts):
+                try:
+                    draft = draft_wan_segment(
+                        client, api_key, outline=outline, ordinal=ordinal, settings=settings,
+                        silent_clip_url=clip_url, product_image_urls=product_image_urls,
+                        utterances=transcript.cues, previous=previous,
+                    )
+                    message = None
+                    break
+                except DirectorContentFiltered:
+                    raise
+                except DirectorResponseError:
+                    message = "导演未返回可用的逐段草案，请复核该片段。"
+                except ValueError as error:
+                    message = str(error)
+            if draft is not None:
                 if not draft.edit_spec["draft_pending"]:
                     previous = draft
                 if segment.start_ms in speech_crossings or segment.end_ms in speech_crossings:
                     message = "剪点落在原片口播中，请复核剪点。"
                 else:
-                    prompt = build_wan_prompt(draft, settings)
-            except DirectorContentFiltered:
-                raise
-            except DirectorResponseError:
-                message = "导演未返回可用的逐段草案，请复核该片段。"
-            except ValueError as error:
-                message = str(error)
+                    try:
+                        prompt = build_wan_prompt(draft, settings)
+                    except ValueError as error:
+                        message = str(error)
 
             segments.append(PreparedSegment(ordinal, reference, draft, prompt, message))
     return PreparedVideoPlan(info, evidence, transcript, outline, tuple(segments), tuple(warnings))

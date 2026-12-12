@@ -72,7 +72,7 @@ def renew_lease(database: Session, lease: JobLease, lease_duration: timedelta) -
 
 def save_checkpoint(
     database: Session, lease: JobLease, *, stage: JobStage, progress: int, message: str,
-    current_segment: int | None = None, next_run_at: datetime | None = None,
+    current_segment: int | None = None, next_run_at: datetime | None = None, reset_failures: bool = False,
 ) -> None:
     with database.begin():
         job, _ = lock_leased_job(database, lease)
@@ -82,6 +82,8 @@ def save_checkpoint(
         job.progress = max(job.progress, progress)
         job.message = message
         job.current_segment = current_segment
+        if reset_failures:
+            job.step_failures = 0
         if next_run_at is not None:
             job.available_at = next_run_at
             clear_lease(job)
@@ -90,15 +92,33 @@ def save_checkpoint(
 def hold_for_review(database: Session, lease: JobLease, *, message: str) -> None:
     with database.begin():
         job, _ = lock_leased_job(database, lease)
-        job.status = "review"
-        job.message = message
-        clear_lease(job)
+        mark_review(job, message)
+
+
+def mark_review(job: VideoJob, message: str) -> None:
+    job.status = "review"
+    job.message = message
+    clear_lease(job)
 
 
 def fail_job(database: Session, lease: JobLease, *, message: str) -> None:
     with database.begin():
         job, now = lock_leased_job(database, lease)
         _release_order(database, job, now, status="failed", message=message)
+
+
+def retry_job(
+    database: Session, lease: JobLease, *, delay: timedelta, max_attempts: int, message: str,
+) -> None:
+    with database.begin():
+        job, now = lock_leased_job(database, lease)
+        job.step_failures += 1
+        if job.step_failures >= max_attempts:
+            _release_order(database, job, now, status="failed", message=message)
+        else:
+            job.available_at = now + delay
+            job.message = "处理暂时中断，等待继续。"
+            clear_lease(job)
 
 
 def close_overdue_job(database: Session) -> UUID | None:
@@ -117,7 +137,7 @@ def close_overdue_job(database: Session) -> UUID | None:
 
 
 def lock_leased_job(database: Session, lease: JobLease) -> tuple[VideoJob, datetime]:
-    job = database.scalar(select(VideoJob).where(VideoJob.id == lease.job_id).with_for_update())
+    job = database.get(VideoJob, lease.job_id, with_for_update=True, populate_existing=True)
     now = _clock(database)
     if (
         job is None or job.status != "generating" or job.lease_token != lease.token

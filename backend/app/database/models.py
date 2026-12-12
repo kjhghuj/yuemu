@@ -235,6 +235,7 @@ class VideoJob(Base):
     available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     lease_token: Mapped[UUID | None]
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    step_failures: Mapped[int] = mapped_column(server_default="0")
 
 
 class WalletTransaction(Base):
@@ -284,3 +285,61 @@ class VideoOutput(Base):
     @property
     def cover_key(self) -> str:
         return f"outputs/{self.id}/cover.jpg"
+
+
+class DirectorPlan(Base):
+    __tablename__ = "director_plans"
+
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("video_jobs.id"), primary_key=True)
+    outline: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class VideoSegment(Base):
+    __tablename__ = "video_segments"
+    __table_args__ = (
+        UniqueConstraint("job_id", "ordinal", name="uq_video_segments_job_ordinal"),
+        CheckConstraint(
+            "ordinal BETWEEN 1 AND 3 AND start_ms >= 0 AND end_ms - start_ms BETWEEN 2000 AND 14999",
+            name="ck_video_segments_span",
+        ),
+        CheckConstraint("(result_key IS NULL) = (result_size IS NULL)", name="ck_video_segments_result"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("video_jobs.id"))
+    ordinal: Mapped[int]
+    start_ms: Mapped[int]
+    end_ms: Mapped[int]
+    reference_key: Mapped[str] = mapped_column(Text)
+    prompt: Mapped[str | None] = mapped_column(Text)
+    voiceover: Mapped[str | None] = mapped_column(Text)
+    edit_spec: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    result_key: Mapped[str | None] = mapped_column(Text)
+    result_size: Mapped[int | None]
+    tail_confirmed: Mapped[bool] = mapped_column(Boolean, server_default=false())
+
+
+class ProviderAttempt(Base):
+    __tablename__ = "provider_attempts"
+    __table_args__ = (
+        UniqueConstraint("segment_id", "number", name="uq_provider_attempts_segment_number"),
+        UniqueConstraint("provider", "task_id", name="uq_provider_attempts_remote_task"),
+        CheckConstraint("number > 0", name="ck_provider_attempts_number"),
+        CheckConstraint(
+            "status IN ('submitting', 'submitted', 'completed', 'failed', 'unknown')",
+            name="ck_provider_attempts_status",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    segment_id: Mapped[UUID] = mapped_column(ForeignKey("video_segments.id"))
+    number: Mapped[int]
+    provider: Mapped[str] = mapped_column(Text)
+    task_id: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    request: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    review: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    duration_ms: Mapped[int | None]
+    message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
