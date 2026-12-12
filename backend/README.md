@@ -38,7 +38,7 @@ OpenAPI 由实际注册的路由生成。当前提供健康检查和视频生成
 
 在已安装 FFmpeg、FFprobe 的环境中，`app.media.intake` 可校验本地素材文件并读取原片实际时长。输入大小、商品图张数和图像尺寸按后端计划校验。视频按原版规则读取容器和音视频流的完整时间轴。
 
-`app.editing.timeline.plan_timeline` 接收已分析的镜头、声音停顿和字幕或转写时间点。按原版优先级精确切成一到三段，优先留出编码余量，必要时放宽到每段仍不足 15 秒。不得不切过口播时，结果会列出需要复核的时间点。`app.editing.edit_spec` 校验商品、字幕和口播方案。
+`app.media.analysis.analyze_source` 使用原版逐帧镜头检测和 FFmpeg 声音停顿检测，在同一原片时间轴上提取候选剪点。`app.editing.timeline.plan_timeline` 接收这些候选点以及字幕或转写时间点。按原版优先级精确切成一到三段，优先留出编码余量，必要时放宽到每段仍不足 15 秒。不得不切过口播时，结果会列出需要复核的时间点。`app.editing.edit_spec` 校验商品、字幕和口播方案。
 
 ## 视频选项与模型协议
 

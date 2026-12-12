@@ -30,6 +30,12 @@ class VideoInfo:
     width: int
     height: int
     has_audio: bool
+    video_index: int
+    audio_index: int | None
+    audio_end_ms: int | None
+    frame_rate: str | None
+    video_frames: int | None
+    origin_seconds: Fraction
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +56,7 @@ def validate_source_video(path: Path) -> VideoInfo:
             (
                 "ffprobe", "-v", "error", *MOV_INPUT,
                 "-show_entries", "format=start_time,duration:format_tags=major_brand"
-                ":stream=index,codec_type,width,height,duration,start_time,duration_ts,start_pts,time_base"
+                ":stream=index,codec_type,width,height,duration,start_time,duration_ts,start_pts,time_base,avg_frame_rate,nb_frames"
                 ":stream_disposition=default,attached_pic:stream_side_data=rotation",
                 "-of", "json", "-i", str(path),
             ),
@@ -67,11 +73,19 @@ def validate_source_video(path: Path) -> VideoInfo:
             stream for stream in metadata["streams"]
             if stream["codec_type"] in ("video", "audio") and not stream.get("disposition", {}).get("attached_pic")
         ]
-        track = max(
-            (stream for stream in streams if stream["codec_type"] == "video"),
-            key=lambda stream: (stream.get("disposition", {}).get("default", 0), -stream["index"]),
-        )
-        duration_ms = _source_duration_ms(container, streams)
+        def preferred_track(kind: str) -> dict | None:
+            return max(
+                (stream for stream in streams if stream["codec_type"] == kind),
+                key=lambda stream: (stream.get("disposition", {}).get("default", 0), -stream["index"]),
+                default=None,
+            )
+
+        track = preferred_track("video")
+        if track is None:
+            raise MediaValidationError("原片须包含可解码的视频轨。")
+        audio = preferred_track("audio")
+        audio_index = audio["index"] if audio is not None else None
+        duration_ms, origin, track_ends = _source_clock(container, streams)
         width, height = track["width"], track["height"]
         if not 0 < width or not 0 < height:
             raise MediaValidationError("原片的画面尺寸无效。")
@@ -97,11 +111,17 @@ def validate_source_video(path: Path) -> VideoInfo:
         duration_ms=duration_ms,
         width=width,
         height=height,
-        has_audio=any(stream["codec_type"] == "audio" for stream in streams),
+        has_audio=audio is not None,
+        video_index=track["index"],
+        audio_index=audio_index,
+        audio_end_ms=track_ends.get(audio_index) if audio_index is not None else None,
+        frame_rate=track.get("avg_frame_rate"),
+        video_frames=int(track["nb_frames"]) if str(track.get("nb_frames", "")).isdigit() else None,
+        origin_seconds=origin,
     )
 
 
-def _source_duration_ms(container: dict, streams: list[dict]) -> int:
+def _source_clock(container: dict, streams: list[dict]) -> tuple[int, Fraction, dict[int, int]]:
     def number(raw: str | int | None) -> Fraction | None:
         return None if raw in (None, "N/A") else Fraction(raw)
 
@@ -115,16 +135,17 @@ def _source_duration_ms(container: dict, streams: list[dict]) -> int:
     if origin is None:
         origin = min((start for start in starts if start is not None), default=Fraction(0))
 
-    ends = [number(container.get("duration"))]
+    ends: dict[int, Fraction] = {}
     for track, start in zip(streams, starts):
         duration = stream_time(track, "duration_ts", "duration")
         if duration is not None and duration > 0:
-            ends.append((origin if start is None else start) - origin + duration)
+            ends[track["index"]] = (origin if start is None else start) - origin + duration
 
-    total = max((end for end in ends if end is not None), default=Fraction(0))
+    container_duration = number(container.get("duration"))
+    total = max(container_duration or Fraction(0), *ends.values()) if ends else container_duration or Fraction(0)
     if total < 2 or total >= 45:
         raise MediaValidationError("原片时长须至少 2 秒且不足 45 秒。")
-    return math.ceil(total * 1_000)
+    return math.ceil(total * 1_000), origin, {index: math.ceil(end * 1_000) for index, end in ends.items()}
 
 
 def validate_product_images(paths: Sequence[Path]) -> tuple[ProductImageInfo, ...]:
