@@ -8,7 +8,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from app.editing.timeline import MIN_SEGMENT_MS, SEGMENT_LIMIT_MS, Segment
-from app.media.intake import MOV_INPUT, MediaValidationError, VideoInfo, validate_encoded_video
+from app.media.intake import (
+    MOV_INPUT, TRACK_TOLERANCE_MS, MediaValidationError, VideoInfo, validate_encoded_video, video_artifact_path,
+)
 
 REFERENCE_FPS = 30
 MIN_REFERENCE_SIDE = 240
@@ -17,7 +19,6 @@ MAX_REFERENCE_BYTES = 10_000_000
 PROXY_FPS = 12
 MAX_PROXY_SIDE = 480
 MAX_PROXY_BYTES = 5 * 1_024 * 1_024
-TRACK_TOLERANCE_MS = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +35,7 @@ def prepare_wan_reference(source: Path, source_info: VideoInfo, segment: Segment
     start, end = segment.start_ms, segment.end_ms
     if type(start) is not int or type(end) is not int or not MIN_SEGMENT_MS <= end - start < SEGMENT_LIMIT_MS:
         raise MediaValidationError("参考片时长须至少 2 秒、严格小于 15 秒。")
-    destination = _artifact_path(destination)
+    destination = video_artifact_path(destination)
     frame_filter = (
         f"{_contain_picture(MAX_REFERENCE_SIDE)},"
         f"scale='min(max(iw,{MIN_REFERENCE_SIDE}),{MAX_REFERENCE_SIDE})':"
@@ -68,7 +69,7 @@ def prepare_director_proxy(
     source: Path, source_info: VideoInfo, start_ms: int, end_ms: int, destination: Path
 ) -> Path:
     """Create the original low-bitrate, picture-only proxy for visual review."""
-    destination = _artifact_path(destination)
+    destination = video_artifact_path(destination)
     encoder = ("-preset", "veryfast", "-crf", "30", "-maxrate", "550k", "-bufsize", "550k")
     with TemporaryDirectory(prefix="yumu-director-proxy-", dir=destination.parent) as directory:
         stage = Path(directory) / "proxy.mp4"
@@ -78,15 +79,6 @@ def prepare_director_proxy(
         if not 0 < stage.stat().st_size <= MAX_PROXY_BYTES or max(encoded.width, encoded.height) > MAX_PROXY_SIDE:
             raise MediaValidationError("导演无声复核片未通过尺寸或文件大小校验。")
         os.link(stage, destination)
-    return destination
-
-
-def _artifact_path(destination: Path) -> Path:
-    destination = destination.parent.resolve(strict=True) / destination.name
-    if destination.exists() or destination.is_symlink():
-        raise FileExistsError(destination)
-    if destination.suffix.lower() != ".mp4":
-        raise MediaValidationError("处理后的视频文件须为 MP4。")
     return destination
 
 

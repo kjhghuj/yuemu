@@ -18,6 +18,7 @@ MIN_IMAGE_SIDE = 300
 MAX_IMAGE_SIDE = 6_000
 MAX_PRODUCT_IMAGES = 6
 MOV_INPUT = ("-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0")
+TRACK_TOLERANCE_MS = 3
 
 
 class MediaValidationError(ValueError):
@@ -36,6 +37,8 @@ class VideoInfo:
     video_codec: str | None
     video_pixel_format: str | None
     audio_index: int | None
+    audio_codec: str | None
+    audio_start_ms: int | None
     audio_end_ms: int | None
     frame_rate: str | None
     video_frames: int | None
@@ -56,6 +59,15 @@ def validate_source_video(path: Path) -> VideoInfo:
 
 def validate_encoded_video(path: Path) -> VideoInfo:
     return _validate_video(path, source=False)
+
+
+def video_artifact_path(destination: Path) -> Path:
+    destination = destination.parent.resolve(strict=True) / destination.name
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    if destination.suffix.lower() != ".mp4":
+        raise MediaValidationError("处理后的视频文件须为 MP4。")
+    return destination
 
 
 def _validate_video(path: Path, *, source: bool) -> VideoInfo:
@@ -98,7 +110,7 @@ def _validate_video(path: Path, *, source: bool) -> VideoInfo:
             raise MediaValidationError("原片须包含可解码的视频轨。")
         audio = preferred_track("audio")
         audio_index = audio["index"] if audio is not None else None
-        duration_ms, origin, track_starts, track_ends = _source_clock(container, streams)
+        duration_ms, origin, track_starts, track_ends = _source_clock(container, streams, source=source)
         width, height = track["width"], track["height"]
         if not 0 < width or not 0 < height:
             raise MediaValidationError("原片的画面尺寸无效。")
@@ -132,6 +144,8 @@ def _validate_video(path: Path, *, source: bool) -> VideoInfo:
         video_codec=track.get("codec_name"),
         video_pixel_format=track.get("pix_fmt"),
         audio_index=audio_index,
+        audio_codec=audio.get("codec_name") if audio is not None else None,
+        audio_start_ms=track_starts.get(audio_index),
         audio_end_ms=track_ends.get(audio_index) if audio_index is not None else None,
         frame_rate=track.get("avg_frame_rate"),
         video_frames=int(track["nb_frames"]) if str(track.get("nb_frames", "")).isdigit() else None,
@@ -139,7 +153,9 @@ def _validate_video(path: Path, *, source: bool) -> VideoInfo:
     )
 
 
-def _source_clock(container: dict, streams: list[dict]) -> tuple[int, Fraction, dict[int, int], dict[int, int]]:
+def _source_clock(
+    container: dict, streams: list[dict], *, source: bool,
+) -> tuple[int, Fraction, dict[int, int], dict[int, int]]:
     def number(raw: str | int | None) -> Fraction | None:
         return None if raw in (None, "N/A") else Fraction(raw)
 
@@ -164,8 +180,10 @@ def _source_clock(container: dict, streams: list[dict]) -> tuple[int, Fraction, 
 
     container_duration = number(container.get("duration"))
     total = max((container_duration or Fraction(0), *ends.values()))
-    if total < 2 or total >= 45:
+    if source and not 2 <= total < 45:
         raise MediaValidationError("原片时长须至少 2 秒且不足 45 秒。")
+    if not 2 <= total <= 45:
+        raise MediaValidationError("视频时长超出处理范围。")
     end_ms = {index: math.ceil(end * 1_000) for index, end in ends.items()}
     return math.ceil(total * 1_000), origin, start_ms, end_ms
 
