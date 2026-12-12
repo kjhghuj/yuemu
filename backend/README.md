@@ -100,7 +100,7 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 `0008_redemption` 初始化 10 元、50 元和 100 元三档商品。登录后调用 `GET /api/v1/wallet/products`，只会返回 `recharge_products.purchase_url` 已配置的商品。初始列表为空，需填写对应的链动小铺 HTTPS 购买链接。
 
-使用独立的随机密钥设置 `YUMU_REDEMPTION_SECRET`，至少 32 个字符。发码和核销必须使用同一密钥，直接更换将导致未兑换库存失效。内部发码服务仅在创建批次时返回明文，数据库保存 HMAC-SHA256 摘要。管理后台的发码和导出入口待接入二次验证。
+使用独立的随机密钥设置 `YUMU_REDEMPTION_SECRET`，至少 32 个字符。发码和核销必须使用同一密钥，直接更换将导致未兑换库存失效。仅在创建批次时返回明文，数据库保存 HMAC-SHA256 摘要。
 
 `POST /api/v1/wallet/redeem` 接收 `{"code":"兑换码"}`。服务端在同一事务内锁定可兑换的库存记录、增加可用余额、写入充值流水并关联核销记录。成功返回 `available_fen` 和 `frozen_fen`。无效、已用或停用的码统一返回 409，缺少有效密钥时返回 503。
 
@@ -123,6 +123,16 @@ Worker 先保存导演方案和无声参考片，再逐段向 Wan3 提交。已�
 `app.jobs.publication.publish_delivery` 复核已合成的 MP4，生成封面并写入私有 OSS。视频和封面的对象大小、类型及校验值需与上传结果一致。确认对象可读取并且租约有效后，服务端在同一事务中登记成片、结算订单和记录扣款流水。
 
 `GET /api/v1/videos/outputs` 返回账号成片历史，`GET /api/v1/videos/outputs/{id}/download` 按需签发预览或下载地址。成片和封面保留 30 天，到期后历史保留，接口停止签发预览和下载地址。
+
+## 管理后台
+
+迁移到 `0009_admin` 后，在受信任环境中将已注册账号的 `users.is_admin` 设为真。为每个管理员独立生成验证器密钥（可用 `pyotp.random_base32()`），安全交给本人绑定验证器。配置 `YUMU_ADMIN_TOTP_SECRETS` 为管理员 UUID 到密钥的 JSON 对象。另需填写验证有效秒数 `YUMU_ADMIN_VERIFIED_SECONDS`、连续错误上限 `YUMU_ADMIN_MAX_ATTEMPTS` 和锁定秒数 `YUMU_ADMIN_LOCK_SECONDS`。缺少配置时后台关闭。
+
+邮箱登录后用同一 Bearer 会话向 `POST /api/v1/admin/verify` 提交 `{"code":"六位动态码"}`。204 表示当前会话验证成功，最晚随会话过期。每个动态码只能使用一次，错误累计按账号锁定管理权限。其他后台接口统一位于 `/api/v1/admin` 下。
+
+- `/users` 查询余额和账号状态，停用时注销该用户全部会话。`/recharges` 和 `/logs` 查询充值与操作记录。
+- `POST /codes` 提交面额 `price_fen` 和数量 `count`，每批 1 至 500 张。前端须直接使用本次响应导出明文，刷新后无法恢复。`GET /codes` 可按 `batch_id` 和 `status` 筛选，code 字段仅展示库存编号。`POST /codes/disable` 提交 `ids`，仅停用未使用的码。
+- `GET/PUT /prices` 管理清晰度单价，已生成的报价保持原价。`GET/PUT /site` 管理站点和购买链接，公开接口 `GET /api/v1/site` 仅显示 Logo、公告和客服。
 
 ## 数据库迁移
 

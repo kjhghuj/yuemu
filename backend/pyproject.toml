@@ -16,6 +16,7 @@ dependencies = [
     "psycopg[binary]>=3.2,<4",
     "pydantic[email]>=2.7,<3",
     "pydantic-settings>=2.7,<3",
+    "pyotp>=2.9,<3",
     "sqlalchemy>=2.0,<2.1",
     "srt>=3.5,<4",
     "uvicorn>=0.34,<1",
