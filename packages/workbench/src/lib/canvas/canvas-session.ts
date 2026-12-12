@@ -3,7 +3,7 @@ import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { applyOps, canvasDocumentOpSchema, type CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
-import type { CanvasGraph } from "@infinite-canvas/shared/canvas/schema/canvas";
+import { viewportSchema, type CanvasGraph } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { readonlySnapshot } from "@infinite-canvas/plugin-sdk/readonly-snapshot";
 import type { CanvasChangeSource, CanvasSelection, CanvasSnapshot, CanvasViewport, CanvasSessionEvents, CanvasTransactionOptions, CanvasSession as PublicCanvasSession } from "@infinite-canvas/plugin-sdk";
@@ -14,7 +14,6 @@ type History = { past: CanvasGraph[]; future: CanvasGraph[] };
 type TransactionOptions = CanvasTransactionOptions & { source: CanvasChangeSource };
 type SessionOptions = { project: Pick<CanvasProject, "id" | "nodes" | "connections" | "viewport">; store: Pick<CanvasStore, "openProject" | "updateProject" | "flush" | "subscribeSaves">; signal?: AbortSignal };
 const selectionSchema = z.object({ nodeIds: z.array(z.string()), connectionId: z.string().nullable() }).strict();
-const viewportSchema = z.object({ x: z.number().finite(), y: z.number().finite(), k: z.number().finite().positive() }).strict();
 
 /** 网页的实时图权威；存储只接收已提交快照，预览与图历史分开。 */
 export class CanvasSession implements PublicCanvasSession {

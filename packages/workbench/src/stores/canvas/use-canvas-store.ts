@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { nanoid } from "nanoid";
 import type { StorageAdapter, StorageCollection } from "@infinite-canvas/shared/storage";
-import { canvasDocumentSchema, type CanvasDocument, type PluginProjectDomainRecord } from "@infinite-canvas/shared/canvas/schema/canvas";
+import { canvasDocumentSchema, viewportSchema, type CanvasDocument, type PluginProjectDomainRecord } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { serializeCanvasDocument, StorageError } from "@infinite-canvas/shared/storage-data";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { readonlySnapshot } from "@infinite-canvas/plugin-sdk/readonly-snapshot";
@@ -273,7 +273,10 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
         if (!canvasDocumentSchema.safeParse(document).success) throw new StorageError("STORAGE_INVALID");
         const local = await preferences.getItem<typeof initialPreferences>(document.id);
         const restored = { ...document, ...initialPreferences, ...local } as CanvasProject;
-        if (projects.persistViewport && document.viewport) restored.viewport = document.viewport as ViewportTransform;
+        if (projects.persistViewport) {
+            const viewport = viewportSchema.safeParse(document.viewport);
+            if (viewport.success) restored.viewport = viewport.data;
+        }
         return restored;
     }
     async function readDeletions() {

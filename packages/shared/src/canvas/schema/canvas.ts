@@ -118,6 +118,7 @@ export const pluginStandaloneWorkSchema = z.object({
     workId: z.string().min(1), owner: z.string().min(1), packageName: z.string().min(1).optional(), title: z.string().min(1), pluginDomains: pluginDomainsSchema,
 }).strict();
 export type PluginStandaloneWork = z.infer<typeof pluginStandaloneWorkSchema>;
+export const viewportSchema = z.object({ x: z.number().finite(), y: z.number().finite(), k: z.number().finite().positive() }).strict();
 export const canvasDocumentSchema = canvasGraphSchema.extend({
     schemaVersion: z.literal(1), id: z.string(), title: z.string(), createdAt: z.string(), updatedAt: z.string(),
     pluginDomains: pluginDomainsSchema.optional(),
