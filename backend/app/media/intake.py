@@ -1,0 +1,157 @@
+import hashlib
+import json
+import math
+import subprocess
+from collections.abc import Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+from pathlib import Path
+
+from PIL import Image
+
+from app.editing.timeline import TimelineError, required_segment_count
+
+MIB = 1024 * 1024
+MAX_VIDEO_BYTES = 512 * MIB
+MAX_IMAGE_BYTES = 30 * MIB
+MIN_IMAGE_SIDE = 300
+MAX_IMAGE_SIDE = 6_000
+MAX_PRODUCT_IMAGES = 6
+MOV_INPUT = ("-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0")
+
+
+class MediaValidationError(ValueError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class VideoInfo:
+    duration_ms: int
+    width: int
+    height: int
+    has_audio: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ProductImageInfo:
+    format: str
+    width: int
+    height: int
+    sha256: str
+
+
+def validate_source_video(path: Path) -> VideoInfo:
+    path = path.resolve(strict=True)
+    if not 0 < path.stat().st_size <= MAX_VIDEO_BYTES:
+        raise MediaValidationError("原片不能为空，且不能超过 512 MiB。")
+
+    try:
+        result = subprocess.run(
+            (
+                "ffprobe", "-v", "error", *MOV_INPUT,
+                "-show_entries", "format=start_time,duration:format_tags=major_brand"
+                ":stream=index,codec_type,width,height,duration,start_time,duration_ts,start_pts,time_base"
+                ":stream_disposition=default,attached_pic:stream_side_data=rotation",
+                "-of", "json", "-i", str(path),
+            ),
+            capture_output=True,
+            check=True,
+        )
+        metadata = json.loads(result.stdout)
+        container = metadata["format"]
+        brand = container.get("tags", {}).get("major_brand", "").strip().lower()
+        if brand.startswith(("3gp", "3g2")) or brand in {"mjp2", "mj2s", "avif", "avis", "heic", "mif1"}:
+            raise MediaValidationError("原片须为 MP4 或 MOV 视频。")
+
+        streams = [
+            stream for stream in metadata["streams"]
+            if stream["codec_type"] in ("video", "audio") and not stream.get("disposition", {}).get("attached_pic")
+        ]
+        track = max(
+            (stream for stream in streams if stream["codec_type"] == "video"),
+            key=lambda stream: (stream.get("disposition", {}).get("default", 0), -stream["index"]),
+        )
+        duration_ms = _source_duration_ms(container, streams)
+        width, height = track["width"], track["height"]
+        if not 0 < width or not 0 < height:
+            raise MediaValidationError("原片的画面尺寸无效。")
+        if any(int(side.get("rotation", 0)) % 180 for side in track.get("side_data_list", ())):
+            width, height = height, width
+        required_segment_count(duration_ms)
+        subprocess.run(
+            (
+                "ffmpeg", "-nostdin", "-v", "error", "-xerror", *MOV_INPUT,
+                "-i", str(path), "-map", f"0:{track['index']}", "-map", "0:a?", "-f", "null", "-",
+            ),
+            capture_output=True,
+            check=True,
+        )
+    except MediaValidationError:
+        raise
+    except TimelineError as error:
+        raise MediaValidationError(str(error)) from error
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError, ZeroDivisionError) as error:
+        raise MediaValidationError("原片须为可解码的 MP4 或 MOV 视频。") from error
+
+    return VideoInfo(
+        duration_ms=duration_ms,
+        width=width,
+        height=height,
+        has_audio=any(stream["codec_type"] == "audio" for stream in streams),
+    )
+
+
+def _source_duration_ms(container: dict, streams: list[dict]) -> int:
+    def number(raw: str | int | None) -> Fraction | None:
+        return None if raw in (None, "N/A") else Fraction(raw)
+
+    def stream_time(track: dict, ticks_key: str, seconds_key: str) -> Fraction | None:
+        ticks = number(track.get(ticks_key))
+        time_base = number(track.get("time_base"))
+        return ticks * time_base if ticks is not None and time_base is not None else number(track.get(seconds_key))
+
+    starts = [stream_time(track, "start_pts", "start_time") for track in streams]
+    origin = number(container.get("start_time"))
+    if origin is None:
+        origin = min((start for start in starts if start is not None), default=Fraction(0))
+
+    ends = [number(container.get("duration"))]
+    for track, start in zip(streams, starts):
+        duration = stream_time(track, "duration_ts", "duration")
+        if duration is not None and duration > 0:
+            ends.append((origin if start is None else start) - origin + duration)
+
+    total = max((end for end in ends if end is not None), default=Fraction(0))
+    if total < 2 or total >= 45:
+        raise MediaValidationError("原片时长须至少 2 秒且不足 45 秒。")
+    return math.ceil(total * 1_000)
+
+
+def validate_product_images(paths: Sequence[Path]) -> tuple[ProductImageInfo, ...]:
+    if not 1 <= len(paths) <= MAX_PRODUCT_IMAGES:
+        raise MediaValidationError("请上传 1 到 6 张商品图片。")
+
+    images: list[ProductImageInfo] = []
+    digests: set[str] = set()
+    for path in paths:
+        if not 0 < path.stat().st_size <= MAX_IMAGE_BYTES:
+            raise MediaValidationError("商品图片不能为空，单张不能超过 30 MiB。")
+        try:
+            with Image.open(path, formats=("JPEG", "PNG", "WEBP")) as image:
+                width, height = image.size
+                if not all(MIN_IMAGE_SIDE <= side <= MAX_IMAGE_SIDE for side in image.size):
+                    raise MediaValidationError("商品图片每边须为 300 到 6000 像素。")
+                if 5 * width < 2 * height or 5 * height < 2 * width:
+                    raise MediaValidationError("商品图片宽高比须为 0.4 到 2.5。")
+                image.load()
+                image_format = image.format
+        except (OSError, SyntaxError, Image.DecompressionBombError) as error:
+            raise MediaValidationError("商品图片须为可解码的 JPG、PNG 或 WebP。") from error
+
+        with path.open("rb") as file:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+        if digest in digests:
+            raise MediaValidationError("商品图片中有重复文件。")
+        digests.add(digest)
+        images.append(ProductImageInfo(image_format, width, height, digest))
+    return tuple(images)
