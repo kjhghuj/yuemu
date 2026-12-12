@@ -6,6 +6,7 @@ import type { CanvasDocumentOp, CanvasNodeContentProps, CanvasNodeContext, Canva
 import { api, DEFAULT_VIDEO_OPTIONS, formatFen, JOB_ACTIVE, useWalletStore, type VideoJob, type VideoOptions, type VideoQuote } from "@infinite-canvas/yumu-client";
 import { directorContext, fetchQuote, generationInput, inputsReady, readInputs, startJob, type Inputs } from "../lib/generation";
 import { DirectorDialog } from "../components/director-dialog";
+import { DirectorSettings } from "../components/director-settings";
 import { useJob } from "../lib/jobs";
 import { buildNode, connect } from "../lib/node-build";
 import { errorMessage, optionsOf, read, save, type GeneratorData, type ResultData } from "../lib/node-data";
@@ -57,6 +58,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const [version, setVersion] = useState(0);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+    const [settingsNotice, setSettingsNotice] = useState("");
     const [brief, setBrief] = useState(data.brief);
     const { job, error: pollError } = useJob(data.jobId);
     const { market, language, resolution, ratio } = optionsOf(ctx.node);
@@ -125,6 +127,17 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
         }
     };
 
+    function onSettingsSaved(changed: boolean) {
+        const director = read<GeneratorData>(ctx.getNode(ctx.node.id)).director;
+        setSettingsNotice("导演设置已保存。");
+        if (changed && director?.preview) {
+            // 保留已采用的编号，让节点要求重新预览，而不是静默改为自动分镜。
+            void save<GeneratorData>(ctx, { director: { ...director, preview: undefined } }).catch(() => {
+                setSettingsNotice("导演设置已保存，但未能清除旧预览，请重新预览后再生成。");
+            });
+        }
+    }
+
     const { theme } = ctx;
     const price = quote.signature === signature && brief === data.brief ? quote.value : null;
     const approved = data.approvedPreviewId;
@@ -135,7 +148,11 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     return (
         <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="SV 电商视频" status={active && job
             ? <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span>
-            : <DirectorDialog ctx={ctx} disabled={!ready || pending || submitting || !supported} />}>
+            : <>
+                <DirectorDialog ctx={ctx} disabled={!ready || pending || submitting || !supported} onSettingsSaved={onSettingsSaved} />
+                <DirectorSettings disabled={pending || submitting} onSaved={(_, changed) => onSettingsSaved(changed)} />
+            </>}>
+            {settingsNotice && <p role="status" className="text-muted-foreground">{settingsNotice}</p>}
             <Options theme={theme} label="市场" value={market} options={options?.markets ?? []} columns={3} onChange={(market) => patch({ market })} />
             <Options theme={theme} label="语言" value={language} options={options?.languages ?? []} columns={5} onChange={(language) => patch({ language })} />
             <Options theme={theme} label="清晰度" value={resolution} options={options?.resolutions ?? []} columns={3} onChange={(resolution) => patch({ resolution })} />

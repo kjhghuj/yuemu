@@ -8,19 +8,37 @@ import { api, type DirectorTurn } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput } from "../lib/generation";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
 import { Spinner } from "./asset-picker";
+import { DirectorSettings } from "./director-settings";
 
-export function DirectorDialog({ ctx, disabled }: { ctx: CanvasNodeContext; disabled: boolean }) {
+export function DirectorDialog({ ctx, disabled, onSettingsSaved }: {
+    ctx: CanvasNodeContext;
+    disabled: boolean;
+    onSettingsSaved: (changed: boolean) => void;
+}) {
     const [open, setOpen] = useState(false);
+    const [model, setModel] = useState("");
     const [text, setText] = useState("");
     const [draft, setDraft] = useState<DirectorSession>({ context: "", messages: [], brief: "" });
     const [busy, setBusy] = useState<"chat" | "preview" | "apply" | null>(null);
     const [error, setError] = useState("");
     const history = useRef<HTMLDivElement>(null);
     const input = useRef<HTMLTextAreaElement>(null);
+    const settingsVersion = useRef(0);
     const data = read<GeneratorData>(ctx.node);
     const approved = data.approvedPreviewId;
     const preview = draft.preview;
     const { theme } = ctx;
+
+    useEffect(() => {
+        if (!open) return;
+        let active = true;
+        const version = settingsVersion.current;
+        setModel("");
+        void api.directorChannel.load().then((channels) => {
+            if (active && version === settingsVersion.current) setModel(channels?.[0]?.groups[0]?.models[0]?.name ?? "");
+        }).catch(() => undefined);
+        return () => { active = false; };
+    }, [open]);
 
     useEffect(() => {
         if (open && history.current) history.current.scrollTop = history.current.scrollHeight;
@@ -34,6 +52,8 @@ export function DirectorDialog({ ctx, disabled }: { ctx: CanvasNodeContext; disa
             if (draft.context !== context) {
                 setDraft(saved?.context === context ? saved : { context, messages: [], brief: request.brief });
                 setText("");
+            } else if (draft.preview && !saved?.preview) {
+                setDraft((value) => ({ ...value, preview: undefined }));
             }
             setError("");
         }
@@ -90,8 +110,20 @@ export function DirectorDialog({ ctx, disabled }: { ctx: CanvasNodeContext; disa
                 onKeyDown={(event) => event.stopPropagation()}
             >
                 <header className="border-b px-5 py-4 pr-14">
-                    <DialogTitle className="flex items-center gap-2"><Clapperboard className="size-5" />SV 电商导演</DialogTitle>
-                    <DialogDescription className="mt-1 text-xs">发送和预览会调用智谱，可能产生费用。采用方案后，仍需在画布点击生成才会调用 Wan3。</DialogDescription>
+                    <div className="flex items-center gap-2">
+                        <DialogTitle className="flex shrink-0 items-center gap-2"><Clapperboard className="size-5" />SV 电商导演</DialogTitle>
+                        <DirectorSettings disabled={!!busy} onSaved={(next, changed) => {
+                            settingsVersion.current++;
+                            setModel(next);
+                            if (changed) {
+                                setDraft((value) => ({ ...value, preview: undefined }));
+                                setError("");
+                            }
+                            onSettingsSaved(changed);
+                        }} />
+                        <span role="status" className="min-w-0 truncate text-xs text-muted-foreground" title={model}>{model ? `当前模型：${model}` : ""}</span>
+                    </div>
+                    <DialogDescription className="mt-1 text-xs">发送和预览会调用导演模型，可能产生费用。采用方案后，仍需在画布点击生成才会调用 Wan3。</DialogDescription>
                 </header>
                 <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[5fr_6fr] md:overflow-hidden">
                     <section className="flex min-h-80 min-w-0 flex-col border-b md:min-h-0 md:border-r md:border-b-0">
