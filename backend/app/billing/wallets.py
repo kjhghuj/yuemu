@@ -16,8 +16,10 @@ def lock_wallet(database: Session, user_id: UUID) -> Wallet:
 def record_movement(
     database: Session, wallet: Wallet, *, kind: str, amount: int, now: datetime,
     note: str, order_id: UUID | None = None,
-) -> None:
-    database.add(WalletTransaction(
+) -> WalletTransaction:
+    transaction = WalletTransaction(
         user_id=wallet.user_id, order_id=order_id, type=kind, amount_fen=amount,
         available_after_fen=wallet.available_fen, frozen_after_fen=wallet.frozen_fen, note=note, created_at=now,
-    ))
+    )
+    database.add(transaction)
+    return transaction

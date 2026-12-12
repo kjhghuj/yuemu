@@ -96,6 +96,14 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 `POST /api/v1/videos/jobs` 提交报价和 `idempotency_key`。服务端重新检查报价、素材和余额，在同一事务里创建订单与排队任务、冻结余额并记录流水。同一账号用同一个提交编号重试时返回原任务，每份报价只可创建一笔订单。`GET /api/v1/videos/jobs/{id}` 查询持久化进度，`GET /api/v1/wallet` 和 `GET /api/v1/wallet/transactions` 返回账号余额与流水。
 
+## 充值商品与兑换
+
+`0008_redemption` 初始化 10 元、50 元和 100 元三档商品。登录后调用 `GET /api/v1/wallet/products`，只会返回 `recharge_products.purchase_url` 已配置的商品。初始列表为空，需填写对应的链动小铺 HTTPS 购买链接。
+
+使用独立的随机密钥设置 `YUMU_REDEMPTION_SECRET`，至少 32 个字符。发码和核销必须使用同一密钥，直接更换将导致未兑换库存失效。内部发码服务仅在创建批次时返回明文，数据库保存 HMAC-SHA256 摘要。管理后台的发码和导出入口待接入二次验证。
+
+`POST /api/v1/wallet/redeem` 接收 `{"code":"兑换码"}`。服务端在同一事务内锁定可兑换的库存记录、增加可用余额、写入充值流水并关联核销记录。成功返回 `available_fen` 和 `frozen_fen`。无效、已用或停用的码统一返回 409，缺少有效密钥时返回 503。
+
 ## 视频 Worker
 
 填写数据库、OSS 和 `YUMU_WORKER_*` 环境变量，在 `backend/` 下运行 `docker compose --profile worker up --build`。仅启动 API 时，任务会留在队列中。独立运行时先执行 `alembic upgrade head`，将配置导入进程环境，再运行 `python -m app.jobs.worker`。收到 SIGINT 或 SIGTERM 后，Worker 在当前步骤结束后退出。

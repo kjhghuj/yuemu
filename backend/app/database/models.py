@@ -263,6 +263,43 @@ class WalletTransaction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class RechargeProduct(Base):
+    __tablename__ = "recharge_products"
+    __table_args__ = (
+        CheckConstraint("price_fen IN (1000, 5000, 10000)", name="ck_recharge_products_price"),
+        CheckConstraint("purchase_url LIKE 'https://%'", name="ck_recharge_products_url"),
+    )
+
+    price_fen: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    purchase_url: Mapped[str | None] = mapped_column(Text)
+
+
+class RedemptionBatch(Base):
+    __tablename__ = "redemption_batches"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    price_fen: Mapped[int] = mapped_column(ForeignKey("recharge_products.price_fen"))
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RedemptionCode(Base):
+    __tablename__ = "redemption_codes"
+    __table_args__ = (
+        UniqueConstraint("code_digest", name="uq_redemption_codes_digest"),
+        UniqueConstraint("transaction_id", name="uq_redemption_codes_transaction"),
+        CheckConstraint("length(code_digest) = 64", name="ck_redemption_codes_digest"),
+        CheckConstraint("disabled_at IS NULL OR transaction_id IS NULL", name="ck_redemption_codes_state"),
+        Index("ix_redemption_codes_batch", "batch_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    batch_id: Mapped[UUID] = mapped_column(ForeignKey("redemption_batches.id"))
+    code_digest: Mapped[str] = mapped_column(Text)
+    transaction_id: Mapped[UUID | None] = mapped_column(ForeignKey("wallet_transactions.id"))
+    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class VideoOutput(Base):
     __tablename__ = "video_outputs"
     __table_args__ = (
