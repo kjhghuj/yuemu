@@ -5,7 +5,7 @@ import type { CanvasDocument } from "@infinite-canvas/shared/canvas/schema/canva
 export type User = { id: string; email: string; nickname: string; avatar_url: string | null; is_admin: boolean };
 
 /** 云端项目；document 为画布文档，服务端未返回时按空画布处理。 */
-export type Project = { id: string; title: string; document: CanvasDocument | null; created_at: string; updated_at: string };
+export type Project = { id: string; title: string; version: number; document: CanvasDocument | null; created_at: string; updated_at: string };
 
 export type Asset = {
     id: string;

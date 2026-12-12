@@ -19,6 +19,11 @@ const toDocument = ({ id, title, created_at, updated_at, document }: Project): C
 
 export function createYumuStorage(): StorageAdapter {
     const local = createBrowserStorage();
+    const versions = new Map<string, number>();
+    function remember(project: Project) {
+        versions.set(project.id, Math.max(project.version, versions.get(project.id) ?? 0));
+        return project;
+    }
     // 登录失效时回到登录页，其余错误交给画布显示保存失败。
     async function guard<T>(run: () => Promise<T>): Promise<T> {
         try {
@@ -33,27 +38,33 @@ export function createYumuStorage(): StorageAdapter {
     // 项目在服务端已不存在时同样视为删除成功。
     async function remove(key: string) {
         await guard(() => api.deleteProject(key).catch((error: unknown) => { if (!(error instanceof ApiError && error.status === 404)) throw error; }));
+        versions.delete(key);
     }
     return {
         ...local,
         projects: {
+            persistViewport: true,
             async createProject(title) {
-                const project = await guard(() => api.createProject({ title }));
+                const project = remember(await guard(() => api.createProject({ title })));
                 return { id: project.id, title: project.title, createdAt: project.created_at, updatedAt: project.updated_at };
             },
             async iterate<T, R>(iterator: (value: T, key: string, index: number) => R) {
                 if (!signedIn()) return;
-                for (const [index, project] of (await guard(() => api.listProjects())).entries()) await iterator(toDocument(project) as T, project.id, index);
+                for (const [index, project] of (await guard(() => api.listProjects())).entries()) {
+                    await iterator(toDocument(remember(project)) as T, project.id, index);
+                }
             },
             async getItem<T>(key: string): Promise<T | null> {
                 if (!signedIn()) return null;
                 const project = await guard(() => api.getProject(key));
-                return (project ? toDocument(project) : null) as T | null;
+                return (project ? toDocument(remember(project)) : null) as T | null;
             },
             async setItem(key, value) {
                 const parsed = canvasDocumentSchema.safeParse(value);
                 if (!parsed.success || parsed.data.id !== key) throw new StorageError("STORAGE_INVALID");
-                await guard(() => api.updateProject(key, { title: parsed.data.title, document: parsed.data }));
+                const version = versions.get(key);
+                if (!version) throw new StorageError("STORAGE_INVALID");
+                remember(await guard(() => api.updateProject(key, { version, title: parsed.data.title, document: parsed.data })));
                 return value;
             },
             removeItem: remove,

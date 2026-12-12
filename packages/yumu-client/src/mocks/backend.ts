@@ -191,7 +191,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             await ready;
             const user = await currentUser();
             const time = now();
-            const project: MockProject = { id: `p_${nanoid(12)}`, owner: user.id, title: input.title, document: input.document ?? null, created_at: time, updated_at: time };
+            const project: MockProject = { id: `p_${nanoid(12)}`, version: 1, owner: user.id, title: input.title, document: input.document ?? null, created_at: time, updated_at: time };
             state.projects[project.id] = project;
             save();
             return project;
@@ -206,6 +206,8 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             const user = await currentUser();
             const project = state.projects[id];
             if (!project || project.owner !== user.id) fail(404, "项目不存在或已被删除");
+            if (project.version !== input.version) fail(409, "画布已有更新，请重新读取最新版本后再保存。");
+            project.version++;
             if (input.title !== undefined) project.title = input.title;
             if (input.document !== undefined) project.document = input.document;
             project.updated_at = now();

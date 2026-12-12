@@ -8,7 +8,7 @@ export type { YumuAdminApi } from "./admin";
 
 export let api: YumuApi;
 export let admin: YumuAdminApi;
-/** 未配置后端地址时使用模拟接口，页面据此展示演示提示。 */
+/** 仅显式选择 mock 时展示演示提示。 */
 export let mockMode = false;
 
 export function initializeYumu(options: { api: YumuApi; admin: YumuAdminApi; mock: boolean }) {

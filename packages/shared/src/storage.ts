@@ -37,6 +37,8 @@ export interface StorageAdapter {
         save(next: WebPluginVideoReceipt, previous?: VideoTaskIdentity, blob?: Blob): Promise<WebPluginVideoReceipt>;
     };
     readonly projects: StorageCollection & {
+        /** 云端项目可选择把视口跟随画布文档一起保存。 */
+        persistViewport?: boolean;
         /** 先由服务端建立项目并分配编号；没有时由客户端生成编号，首次保存时建立。 */
         createProject?(title: string): Promise<Pick<CanvasDocument, "id" | "title" | "createdAt" | "updatedAt"> & Partial<Pick<CanvasDocument, "nodes" | "connections">>>;
         deleteProject?(key: string, deletion: ProjectDeletion): Promise<StorageRecord<CanvasDocument>>;

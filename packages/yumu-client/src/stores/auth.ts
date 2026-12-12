@@ -1,9 +1,9 @@
 // 登录状态：令牌保存在本机，刷新后向后端确认；接口调用统一从 getToken 读取令牌。
 import { create } from "zustand";
-import { api, ApiError, type User } from "../api";
+import { api, ApiError, mockMode, type User } from "../api";
 
-const tokenKey = "yumu-token";
-export const getToken = () => localStorage.getItem(tokenKey);
+const tokenKey = () => mockMode ? "yumu-mock-token" : "yumu-token";
+export const getToken = () => localStorage.getItem(tokenKey());
 
 type AuthState = {
     user: User | null;
@@ -26,7 +26,7 @@ export const useAuthStore = create<AuthState>((set) => ({
                 set({ user });
             } catch (error) {
                 // 只有后端明确拒绝令牌时才清除；网络异常保留令牌，下次打开时重试。
-                if (error instanceof ApiError && error.status === 401) localStorage.removeItem(tokenKey);
+                if (error instanceof ApiError && error.status === 401) localStorage.removeItem(tokenKey());
                 else console.error("[yumu] 恢复登录失败", error);
             }
         }
@@ -34,7 +34,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     },
     async login(email, code) {
         const { token, user } = await api.login(email, code);
-        localStorage.setItem(tokenKey, token);
+        localStorage.setItem(tokenKey(), token);
         set({ user });
     },
     async logout() {
@@ -43,11 +43,11 @@ export const useAuthStore = create<AuthState>((set) => ({
         } catch (error) {
             console.error("[yumu] 退出登录失败", error);
         }
-        localStorage.removeItem(tokenKey);
+        localStorage.removeItem(tokenKey());
         set({ user: null });
     },
     expire() {
-        localStorage.removeItem(tokenKey);
+        localStorage.removeItem(tokenKey());
         set({ user: null });
     },
 }));

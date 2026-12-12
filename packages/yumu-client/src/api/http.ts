@@ -20,7 +20,7 @@ export type YumuApi = {
     listProjects(): Promise<Project[]>;
     createProject(input: { title: string; document?: Project["document"] }): Promise<Project>;
     getProject(id: string): Promise<Project | null>;
-    updateProject(id: string, input: { title?: string; document: Project["document"] }): Promise<Project>;
+    updateProject(id: string, input: { version: number; title?: string; document: Project["document"] }): Promise<Project>;
     deleteProject(id: string): Promise<void>;
     /** 申请直传地址、上传文件、确认上传三步的合并入口；尺寸与时长由调用方探测后随 meta 提交。 */
     uploadAsset(meta: { filename: string; content_type: string; size: number; width?: number; height?: number; duration_ms?: number }, file: Blob, signal?: AbortSignal, onProgress?: (fraction: number) => void): Promise<Asset>;

@@ -50,9 +50,9 @@ export const initialPreferences = { viewport: { x: 0, y: 0, k: 1 }, backgroundMo
 type ProjectWrite = { project: CanvasProject | null; revision: number; commit?: CanvasSaveCommit; deletedAt?: string };
 type PreferenceValue = typeof initialPreferences | CanvasDeletedProject[];
 
-function documentOf(project: CanvasProject) {
+function documentOf(project: CanvasProject, persistViewport?: boolean) {
     const { viewport, backgroundMode, showImageInfo, ...document } = project;
-    return document;
+    return persistViewport ? { ...document, viewport } : document;
 }
 
 function changeTombstone(markers: CanvasDeletedProject[], id: string, next?: CanvasDeletedProject) {
@@ -125,7 +125,7 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
         clearTimeout(timers.get(id));
         timers.delete(id);
         if (failed.get(id) === snapshot) failed.delete(id);
-        let document = snapshot.project === null ? null : documentOf(snapshot.project);
+        let document = snapshot.project === null ? null : documentOf(snapshot.project, projects.persistViewport);
         const write = Promise.resolve().then(async () => {
             try {
                 if (document !== null) {
@@ -272,7 +272,9 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
     async function restore(document: CanvasDocument) {
         if (!canvasDocumentSchema.safeParse(document).success) throw new StorageError("STORAGE_INVALID");
         const local = await preferences.getItem<typeof initialPreferences>(document.id);
-        return { ...document, ...initialPreferences, ...local } as CanvasProject;
+        const restored = { ...document, ...initialPreferences, ...local } as CanvasProject;
+        if (projects.persistViewport && document.viewport) restored.viewport = document.viewport as ViewportTransform;
+        return restored;
     }
     async function readDeletions() {
         return projects.tombstones ? (await projects.tombstones()).map(({ key, deletedAt }) => ({ id: key, deletedAt })) : await preferences.getItem<CanvasDeletedProject[]>("deletedProjects") ?? [];
@@ -514,7 +516,10 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
             const current = get().openProject(id);
             if (!current) return;
             const project = { ...current, ...patch };
-            const changed = Object.entries(patch).some(([key, value]) => !["viewport", "backgroundMode", "showImageInfo"].includes(key) && current[key] !== value);
+            const viewportChanged = projects.persistViewport && patch.viewport && (
+                patch.viewport.x !== current.viewport.x || patch.viewport.y !== current.viewport.y || patch.viewport.k !== current.viewport.k
+            );
+            const changed = viewportChanged || Object.entries(patch).some(([key, value]) => !["viewport", "backgroundMode", "showImageInfo"].includes(key) && current[key] !== value);
             if (changed) project.updatedAt = new Date().toISOString();
             // 先接收本次写入，再发布给同步订阅者；其重入的修改应排在本次之后。
             if (changed) schedule(id, project, patch.nodes !== undefined || patch.connections !== undefined ? commit : commits.get(id), undefined, false);

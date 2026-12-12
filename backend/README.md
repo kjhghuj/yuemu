@@ -16,6 +16,12 @@ Compose 使用 PostgreSQL 17。数据库就绪后，服务先执行 Alembic 迁�
 - [Swagger UI](http://127.0.0.1:8000/api/v1/docs)
 - [OpenAPI JSON](http://127.0.0.1:8000/api/v1/openapi.json)
 
+## 前后端联调
+
+在仓库根目录分别运行 `pnpm dev:admin` 和 `pnpm dev:web`，通过 [前台](http://127.0.0.1:3000/) 和 [管理后台](http://127.0.0.1:3000/admin/) 访问。两个开发入口默认把 `/api/v1` 转发到本机 8000 端口。生产部署也需将该路径代理至 API。
+
+自定义 `VITE_YUMU_API_BASE` 时需包含 `/api/v1` 前缀。仅显式设为 `mock` 时使用浏览器演示数据，API 断线时保留云端模式。真实登录、上传和生成需要分别配置邮件、OSS 和 Worker。
+
 也可以在独立 Python 环境中使用现有 PostgreSQL 实例。设置环境变量 `YUMU_DB_PASSWORD`，按需通过 `YUMU_DB_HOST`、`YUMU_DB_PORT`、`YUMU_DB_USER`、`YUMU_DB_NAME` 覆盖默认连接 `127.0.0.1:5432`、账号 `yumu`、数据库 `yumu`。
 
 ```sh

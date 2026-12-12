@@ -34,8 +34,8 @@ export async function startYumuWeb() {
     await loadChannelConfig();
     initializeModels(closedModels);
 
-    const base = import.meta.env.VITE_YUMU_API_BASE?.trim();
-    initializeYumu(base ? { ...createHttpApi(base, getToken), mock: false } : { ...createMockApi(getToken), mock: true });
+    const base = import.meta.env.VITE_YUMU_API_BASE?.trim() || "/api/v1";
+    initializeYumu(base === "mock" ? { ...createMockApi(getToken), mock: true } : { ...createHttpApi(base, getToken), mock: false });
 
     const bundled = [
         { name: "@infinite-canvas/web", version: __APP_VERSION__, infiniteCanvas: { id: "yumu-shell", name: "悦目助手", client: "client.js" } },
