@@ -10,10 +10,12 @@ export let api: YumuApi;
 export let admin: YumuAdminApi;
 /** 仅显式选择 mock 时展示演示提示。 */
 export let mockMode = false;
+export let tokenKey: string;
 
-export function initializeYumu(options: { api: YumuApi; admin: YumuAdminApi; mock: boolean }) {
+export function initializeYumu(options: { api: YumuApi; admin: YumuAdminApi; mock: boolean; adminMode?: boolean }) {
     if (api) throw new Error("YUMU_ALREADY_INITIALIZED");
     api = options.api;
     admin = options.admin;
     mockMode = options.mock;
+    tokenKey = `yumu${options.adminMode ? "-admin" : ""}${mockMode ? "-mock" : ""}-token`;
 }

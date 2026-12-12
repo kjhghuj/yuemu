@@ -7,7 +7,7 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Label } from "@infinite-canvas/plugin-sdk/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { ApiError, api, formatFen, mockMode, useWalletStore, type RechargeProduct } from "@infinite-canvas/yumu-client";
+import { ApiError, api, formatFen, getToken, mockMode, useWalletStore, type RechargeProduct } from "@infinite-canvas/yumu-client";
 import { PageHeader } from "../../components/page-header";
 import { TransactionTable } from "../../components/transaction-table";
 import { ErrorView, LoadingView } from "../../components/state-views";
@@ -38,7 +38,10 @@ export default function RechargePage() {
         setBusy(true);
         setError("");
         try {
-            useWalletStore.getState().apply(await api.redeem(code));
+            const token = getToken();
+            const wallet = await api.redeem(code);
+            if (getToken() !== token) return;
+            useWalletStore.getState().apply(wallet);
             setCode("");
             reload();
             toast.success("兑换成功，余额已更新", workbenchMessageOptions.success);

@@ -24,12 +24,11 @@ export function createYumuStorage(): StorageAdapter {
         versions.set(project.id, Math.max(project.version, versions.get(project.id) ?? 0));
         return project;
     }
-    // 登录失效时回到登录页，其余错误交给画布显示保存失败。
+    // 登录状态由 HTTP 层处理，存储错误交给画布显示。
     async function guard<T>(run: () => Promise<T>): Promise<T> {
         try {
             return await run();
         } catch (error) {
-            if (error instanceof ApiError && error.status === 401) useAuthStore.getState().expire();
             throw error instanceof StorageError ? error : new CloudStorageError();
         }
     }
