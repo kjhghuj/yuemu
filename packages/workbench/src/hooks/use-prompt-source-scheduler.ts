@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { localMediaOpen } from "@workbench/lib/canvas/local-media";
 import { refreshDueSources } from "@workbench/services/api/prompts";
 import { usePromptSourceStore } from "@workbench/stores/use-prompt-source-store";
 
@@ -12,7 +13,8 @@ export function usePromptSourceScheduler() {
     const intervalMinutes = usePromptSourceStore((state) => state.schedule.intervalMinutes);
 
     useEffect(() => {
-        if (!intervalMinutes) return;
+        // 本地媒体关闭时不再提供提示词库，也就不去刷新上游的提示词来源。
+        if (!intervalMinutes || !localMediaOpen()) return;
         let running = false;
         const tick = async () => {
             if (running) return;

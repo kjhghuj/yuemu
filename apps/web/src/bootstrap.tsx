@@ -4,22 +4,28 @@ import "@infinite-canvas/workbench/styles/app.css";
 import { RouterProvider } from "react-router-dom";
 
 import { AppProviders } from "@infinite-canvas/workbench/components/layout/app-providers";
-
-import { initAnalytics } from "@/lib/analytics";
+import { useAuthStore } from "@infinite-canvas/yumu-client";
+import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { router } from "./router";
 
-import { NavigationContext } from "@infinite-canvas/workbench/constant/navigation-tools";
-import { navigationTools } from "./navigation";
-
-initAnalytics();
 document.body.style.fontFamily = '"SF Pro Display","SF Pro Text","PingFang SC","Microsoft YaHei","Helvetica Neue",sans-serif';
+
+// 画布项目属于当前账号：切换或退出账号时清空内存里的项目，登录后重新读取云端项目。
+let projectOwner: string | undefined;
+function syncProjects(owner: string | undefined) {
+    if (owner === projectOwner) return;
+    projectOwner = owner;
+    const store = useCanvasStore.getState();
+    store.reset();
+    if (owner) void store.load();
+}
+syncProjects(useAuthStore.getState().user?.id);
+useAuthStore.subscribe((state) => syncProjects(state.user?.id));
 
 createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-        <NavigationContext.Provider value={navigationTools}>
-            <AppProviders>
-                <RouterProvider router={router} />
-            </AppProviders>
-        </NavigationContext.Provider>
+        <AppProviders>
+            <RouterProvider router={router} />
+        </AppProviders>
     </React.StrictMode>,
 );

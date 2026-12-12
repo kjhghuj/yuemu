@@ -1,10 +1,14 @@
-import { readPluginClientFiles, readPluginPackage, PluginError, type InstalledPlugin, type PluginInstall } from "@infinite-canvas/shared/plugins";
+import { readPluginClientFiles, readPluginPackage, PluginError, type InstalledPlugin, type PluginInstall, type PluginPackage } from "@infinite-canvas/shared/plugins";
 import { plugins } from "@workbench/services/plugins/runtime";
 import { storage } from "@workbench/services/storage/runtime";
 import { usePluginStore } from "@workbench/stores/use-plugin-store";
-import { activatePlugin, deactivatePlugin, setPluginStatus } from "./runtime";
+import { activatePlugin, deactivatePlugin, setPluginStatus, type BundledPlugin, type PluginSource } from "./runtime";
 import { developmentFilesBase } from "./client-files";
 import { APP_VERSION } from "@workbench/constant/env";
+
+// 随应用打包的官方插件：登记模块加载器后，与其他已安装插件一样按启用状态启动。
+const bundled = new Map<string, () => Promise<BundledPlugin>>();
+export const registerBundledPlugin = (pkg: PluginPackage, load: () => Promise<BundledPlugin>) => { bundled.set(pkg.infiniteCanvas.id, load); };
 
 const development = new Map<string, InstalledPlugin>();
 // 已交给运行时的插件及其版本；启用的插件启动即加载，版本或文件变化就重新加载。
@@ -33,8 +37,10 @@ export async function readPluginAsset(record: InstalledPlugin, kind: "icon" | "r
     return response.text();
 }
 
-export async function readPluginSource(record: InstalledPlugin, signal?: AbortSignal) {
+export async function readPluginSource(record: InstalledPlugin, signal?: AbortSignal): Promise<PluginSource> {
     signal?.throwIfAborted();
+    const load = bundled.get(idOf(record));
+    if (load) return load();
     if (record.clientFiles && record.clientFiles.files.length > 1) return record;
     if (!record.local) return plugins.source(idOf(record), record.package.version, record.clientFiles?.generation);
     const url = developmentFilesBase(record, "source") + record.package.infiniteCanvas.client.split("/").map(encodeURIComponent).join("/");

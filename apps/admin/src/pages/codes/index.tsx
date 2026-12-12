@@ -1,0 +1,185 @@
+import { useCallback, useMemo, useState } from "react";
+import { Download, Plus } from "lucide-react";
+import { Badge } from "@infinite-canvas/plugin-sdk/ui/badge";
+import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import {
+    AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@infinite-canvas/plugin-sdk/ui/alert-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
+import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
+import { Label } from "@infinite-canvas/plugin-sdk/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@infinite-canvas/plugin-sdk/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
+import { admin, formatFen, formatTime, type RedeemCode } from "@infinite-canvas/yumu-client";
+import { AdminPage, ListState, Panel, useAdminAction, useAdminList } from "../../components/admin-ui";
+
+const filters = [
+    { value: "", label: "全部" },
+    { value: "active", label: "未使用" },
+    { value: "used", label: "已使用" },
+    { value: "disabled", label: "已停用" },
+] as const satisfies readonly { value: "" | RedeemCode["status"]; label: string }[];
+const STATUS: Record<RedeemCode["status"], { label: string; variant: "secondary" | "outline" | "destructive" }> = {
+    active: { label: "未使用", variant: "secondary" },
+    used: { label: "已使用", variant: "outline" },
+    disabled: { label: "已停用", variant: "destructive" },
+};
+const cell = "whitespace-nowrap";
+
+/** 导出为带 BOM 的 CSV，Excel 直接打开不乱码。 */
+function exportCodes(codes: RedeemCode[]) {
+    const line = (values: (string | number)[]) => values.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(",");
+    const rows = [["兑换码", "面额（元）", "状态", "批次", "使用时间"].map(String), ...codes.map((code) => [code.code, code.price_fen / 100, STATUS[code.status].label, code.batch_id, code.used_at ? formatTime(code.used_at) : ""])];
+    const url = URL.createObjectURL(new Blob([`\ufeff${rows.map(line).join("\n")}`], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    const now = new Date();
+    link.download = `悦目助手兑换码-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+}
+
+export default function CodesPage() {
+    const [status, setStatus] = useState<"" | RedeemCode["status"]>("");
+    const [search, setSearch] = useState("");
+    const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+    const [creating, setCreating] = useState(false);
+    const [confirming, setConfirming] = useState(false);
+    const [price, setPrice] = useState("");
+    const [count, setCount] = useState("10");
+    const { data, failed, reload } = useAdminList(useCallback(() => admin.listCodes(status), [status]));
+    const { busy, run } = useAdminAction();
+    const keyword = search.trim().toLowerCase();
+    const rows = useMemo(() => data?.filter((code) => !keyword || code.code.toLowerCase().includes(keyword) || code.batch_id.includes(keyword)), [data, keyword]);
+    // 只能停用未使用的兑换码，已使用的保留记录。
+    const chosen = rows?.filter((code) => code.status === "active" && selected.has(code.id)) ?? [];
+    const priceFen = Math.round(Number(price) * 100);
+    const amount = Number(count);
+    const valid = priceFen > 0 && Number.isInteger(amount) && amount >= 1;
+    const disable = (codes: RedeemCode[], after?: () => void) => run(() => admin.disableCodes(codes.map((code) => code.id)), `已停用 ${codes.length} 个兑换码`, after);
+
+    return (
+        <>
+            <AdminPage title="兑换码管理" description="批量生成充值兑换码并导出售卖；未使用的兑换码可以停用，停用后无法再兑换。" />
+            <div className="flex flex-wrap items-center gap-3">
+                <Tabs value={status} onValueChange={(value) => setStatus(value as typeof status)}>
+                    <TabsList>
+                        {filters.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
+                    </TabsList>
+                </Tabs>
+                <Input className="w-full sm:w-64" placeholder="搜索兑换码或批次" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="搜索兑换码" />
+                <Button variant="outline" disabled={!rows?.length} onClick={() => rows && exportCodes(rows)}>
+                    <Download />导出
+                </Button>
+                <Button onClick={() => setCreating(true)}><Plus />批量生成</Button>
+            </div>
+            {chosen.length ? (
+                <p className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                    已选择 {chosen.length} 个未使用的兑换码
+                    <Button variant="destructive" size="sm" disabled={busy} onClick={() => setConfirming(true)}>停用选中</Button>
+                    <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>取消选择</Button>
+                </p>
+            ) : null}
+            <Panel className="mt-4">
+                <ListState data={rows} failed={failed} onRetry={reload}>
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead className="w-10" aria-label="选择" />
+                                <TableHead className={cell}>兑换码</TableHead>
+                                <TableHead className={cell}>面额</TableHead>
+                                <TableHead className={cell}>状态</TableHead>
+                                <TableHead className={cell}>生成时间</TableHead>
+                                <TableHead className={cell}>使用时间</TableHead>
+                                <TableHead className={`${cell} text-right`}>操作</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {rows?.map((code) => (
+                                <TableRow key={code.id}>
+                                    <TableCell>
+                                        <input
+                                            type="checkbox"
+                                            aria-label={`选择 ${code.code}`}
+                                            className="size-4 accent-primary disabled:invisible"
+                                            disabled={code.status !== "active"}
+                                            checked={selected.has(code.id)}
+                                            onChange={(event) => setSelected((current) => {
+                                                const next = new Set(current);
+                                                if (event.target.checked) next.add(code.id);
+                                                else next.delete(code.id);
+                                                return next;
+                                            })}
+                                        />
+                                    </TableCell>
+                                    <TableCell className={`${cell} font-mono text-xs`}>{code.code}</TableCell>
+                                    <TableCell className={`${cell} tabular-nums`}>{formatFen(code.price_fen)}</TableCell>
+                                    <TableCell className={cell}><Badge variant={STATUS[code.status].variant}>{STATUS[code.status].label}</Badge></TableCell>
+                                    <TableCell className={`${cell} text-muted-foreground`}>{formatTime(code.created_at)}</TableCell>
+                                    <TableCell className={`${cell} text-muted-foreground`}>{code.used_at ? formatTime(code.used_at) : "—"}</TableCell>
+                                    <TableCell className={`${cell} text-right`}>
+                                        {code.status === "active" ? (
+                                            <Button variant="outline" size="sm" disabled={busy} onClick={() => void disable([code], reload)}>停用</Button>
+                                        ) : null}
+                                    </TableCell>
+                                </TableRow>
+                            ))}
+                        </TableBody>
+                    </Table>
+                </ListState>
+            </Panel>
+            <Dialog open={creating} onOpenChange={(open) => { if (!open) setCreating(false); }}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>批量生成兑换码</DialogTitle>
+                        <DialogDescription>同一批生成的兑换码共用一个批次号，生成后可以直接导出，单次数量上限以后端返回为准。</DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4">
+                        <div className="grid gap-2">
+                            <Label htmlFor="code-price">面额（元）</Label>
+                            <Input id="code-price" type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="50" value={price} onChange={(event) => setPrice(event.target.value)} />
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="code-count">数量</Label>
+                            <Input id="code-count" type="number" inputMode="numeric" min="1" step="1" value={count} onChange={(event) => setCount(event.target.value)} />
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setCreating(false)}>取消</Button>
+                        <Button
+                            disabled={busy || !valid}
+                            onClick={() => void run(async () => {
+                                const created = await admin.createCodes(priceFen, amount);
+                                setSelected(new Set(created.map((code) => code.id)));
+                                setStatus("");
+                            }, `已生成 ${amount} 个兑换码`, () => { setCreating(false); reload(); })}
+                        >
+                            生成
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+            <AlertDialog open={confirming} onOpenChange={setConfirming}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>停用 {chosen.length} 个兑换码？</AlertDialogTitle>
+                        <AlertDialogDescription>停用后这些兑换码无法再兑换，已经使用的兑换码不受影响。</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>取消</AlertDialogCancel>
+                        <AlertDialogAction
+                            variant="destructive"
+                            disabled={busy}
+                            onClick={(event) => {
+                                event.preventDefault();
+                                void disable(chosen, () => { setConfirming(false); setSelected(new Set()); reload(); });
+                            }}
+                        >
+                            确认停用
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </>
+    );
+}

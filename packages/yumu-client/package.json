@@ -1,0 +1,25 @@
+{
+  "name": "@infinite-canvas/yumu-client",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "悦目助手客户端：后端接口、模拟接口、云端存储与业务状态",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@infinite-canvas/shared": "workspace:*",
+    "@infinite-canvas/workbench": "workspace:*",
+    "localforage": "^1.10.0",
+    "nanoid": "^5.1.11",
+    "zustand": "^5.0.12"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "typescript": "^5"
+  }
+}

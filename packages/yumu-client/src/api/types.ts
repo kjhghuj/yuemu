@@ -1,0 +1,105 @@
+// 悦目助手后端接口类型。
+// 接口文档只约定了各端点路径和视频报价、任务状态的字段；其余响应结构由前端先行约定，联调时统一在本文件对齐。
+import type { CanvasDocument } from "@infinite-canvas/shared/canvas/schema/canvas";
+
+export type User = { id: string; email: string; nickname: string; avatar_url: string | null; is_admin: boolean };
+
+/** 云端项目；document 为画布文档，服务端未返回时按空画布处理。 */
+export type Project = { id: string; title: string; document: CanvasDocument | null; created_at: string; updated_at: string };
+
+export type Asset = {
+    id: string;
+    kind: "video" | "image";
+    filename: string;
+    content_type: string;
+    size: number;
+    width: number;
+    height: number;
+    duration_ms: number | null;
+    /** ready 可用；checking 媒体校验中；rejected 校验未通过，原因见 reject_reason。 */
+    status: "ready" | "checking" | "rejected";
+    reject_reason: string | null;
+    /** 带有效期的签名访问地址，每次读取列表都会刷新。 */
+    url: string;
+    created_at: string;
+    expires_at: string;
+};
+
+export type VideoQuoteRequest = {
+    project_id: string;
+    video_asset_id: string;
+    image_asset_ids: string[];
+    /** 投放市场代码，未指定时为空字符串。 */
+    market: string;
+    language: string;
+    resolution: string;
+    ratio: string;
+    brief: string;
+};
+
+export type VideoQuote = {
+    quote_id: string;
+    duration_ms: number;
+    billable_seconds: number;
+    unit_price_fen: number;
+    total_fen: number;
+    available_balance_fen: number;
+    can_generate: boolean;
+    expires_in: number;
+};
+
+/** 任务状态：queued 排队、generating 生成中为进行中，其余为终态；closed 为超时关闭并解冻。 */
+export type VideoJob = {
+    job_id: string;
+    status: "queued" | "generating" | "completed" | "failed" | "closed";
+    progress: number;
+    /** 当前处理步骤代码，具体说明见 message。 */
+    stage: string | null;
+    current_segment: number | null;
+    total_segments: number | null;
+    message: string | null;
+    frozen_fen: number | null;
+    quote_id: string | null;
+    project_id: string | null;
+    created_at: string;
+    output_id: string | null;
+    duration_ms: number | null;
+    resolution: string | null;
+    charged_fen: number | null;
+    available_balance_fen: number | null;
+    retention_days: number | null;
+};
+
+export type VideoOutput = {
+    output_id: string;
+    job_id: string;
+    project_id: string | null;
+    cover_url: string | null;
+    duration_ms: number;
+    resolution: string;
+    ratio: string;
+    charged_fen: number;
+    created_at: string;
+    expires_at: string;
+    retention_days: number;
+};
+
+export type Wallet = { available_fen: number; frozen_fen: number };
+
+/** amount_fen 为正数：freeze 从可用余额转入冻结，unfreeze 退回可用余额，consume 在生成成功后从冻结金额正式扣款，refund 为结算后的退款入账。 */
+export type Transaction = {
+    id: string;
+    type: "recharge" | "consume" | "freeze" | "refund" | "unfreeze";
+    amount_fen: number;
+    balance_after_fen: number;
+    created_at: string;
+    note: string | null;
+    job_id: string | null;
+};
+
+export type RechargeProduct = { id: string; name: string; price_fen: number; purchase_url: string };
+
+/** 兑换码：active 未使用，used 已兑换，disabled 已停用。 */
+export type RedeemCode = { id: string; code: string; price_fen: number; batch_id: string; status: "active" | "used" | "disabled"; used_by: string | null; used_at: string | null; created_at: string };
+
+export type SiteSettings = { logo_url: string | null; announcement: string | null; support_contact: string | null };

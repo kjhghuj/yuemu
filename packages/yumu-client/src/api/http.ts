@@ -1,0 +1,169 @@
+// 后端接口统一入口：所有请求带 /api/v1 前缀，已登录时附带令牌。
+import type { YumuAdminApi } from "./admin";
+import type {
+    Asset, Project, RechargeProduct, SiteSettings, Transaction, User, VideoJob, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet,
+} from "./types";
+
+/** 后端返回的业务错误；message 是可直接展示的说明。 */
+export class ApiError extends Error {
+    constructor(readonly status: number, message: string, readonly code = "") {
+        super(message);
+        this.name = "ApiError";
+    }
+}
+
+export type YumuApi = {
+    sendCode(email: string): Promise<void>;
+    login(email: string, code: string): Promise<{ token: string; user: User }>;
+    me(): Promise<User>;
+    logout(): Promise<void>;
+    listProjects(): Promise<Project[]>;
+    createProject(input: { title: string; document?: Project["document"] }): Promise<Project>;
+    getProject(id: string): Promise<Project | null>;
+    updateProject(id: string, input: { title?: string; document: Project["document"] }): Promise<Project>;
+    deleteProject(id: string): Promise<void>;
+    /** 申请直传地址、上传文件、确认上传三步的合并入口；尺寸与时长由调用方探测后随 meta 提交。 */
+    uploadAsset(meta: { filename: string; content_type: string; size: number; width?: number; height?: number; duration_ms?: number }, file: Blob, signal?: AbortSignal, onProgress?: (fraction: number) => void): Promise<Asset>;
+    listAssets(): Promise<Asset[]>;
+    quoteVideo(request: VideoQuoteRequest): Promise<VideoQuote>;
+    createJob(quoteId: string, idempotencyKey: string): Promise<VideoJob>;
+    getJob(id: string): Promise<VideoJob>;
+    listOutputs(): Promise<VideoOutput[]>;
+    outputDownloadUrl(id: string): Promise<string>;
+    getWallet(): Promise<Wallet>;
+    listTransactions(): Promise<Transaction[]>;
+    redeem(code: string): Promise<Wallet>;
+    listProducts(): Promise<RechargeProduct[]>;
+    getSiteSettings(): Promise<SiteSettings>;
+};
+
+const statusMessages: Record<number, string> = {
+    400: "请求有误，请检查后重试。",
+    401: "登录已失效，请重新登录。",
+    403: "没有权限执行这项操作。",
+    404: "内容不存在或已被删除。",
+    409: "操作与当前状态冲突，请刷新后重试。",
+    422: "提交的内容不符合要求。",
+    429: "操作太频繁，请稍后再试。",
+};
+
+/** 直传使用 XHR，以便向上层报告上传进度。 */
+function putFile(url: string, file: Blob, headers: Record<string, string> | undefined, signal: AbortSignal | undefined, onProgress: ((fraction: number) => void) | undefined) {
+    return new Promise<void>((resolve, reject) => {
+        const upload = new XMLHttpRequest();
+        const failed = () => reject(new ApiError(upload.status || 0, "素材上传失败，请检查网络后重试。", "UPLOAD_FAILED"));
+        upload.open("PUT", url);
+        for (const [key, value] of Object.entries(headers ?? {})) upload.setRequestHeader(key, value);
+        upload.upload.onprogress = (event) => {
+            if (event.lengthComputable) onProgress?.(event.loaded / event.total);
+        };
+        upload.onload = () => (upload.status >= 200 && upload.status < 300 ? resolve() : failed());
+        upload.onerror = failed;
+        upload.onabort = () => reject(new DOMException("Aborted", "AbortError"));
+        signal?.addEventListener("abort", () => upload.abort(), { once: true });
+        if (signal?.aborted) upload.abort();
+        else upload.send(file);
+    });
+}
+
+export function createHttpApi(baseUrl: string, getToken: () => string | null): { api: YumuApi; admin: YumuAdminApi } {
+    const base = baseUrl.replace(/\/+$/, "");
+
+    async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+        const token = getToken();
+        const response = await fetch(base + path, {
+            method,
+            signal,
+            credentials: "include",
+            headers: {
+                ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        if (!response.ok) throw await toApiError(response);
+        return response.status === 204 ? (undefined as T) : response.json();
+    }
+    const param = (value: string) => encodeURIComponent(value);
+
+    const api: YumuApi = {
+        sendCode: (email) => request("POST", "/auth/send-code", { email }),
+        login: (email, code) => request("POST", "/auth/login", { email, code }),
+        me: () => request("GET", "/auth/me"),
+        logout: () => request("POST", "/auth/logout"),
+        listProjects: () => request("GET", "/projects"),
+        createProject: (input) => request("POST", "/projects", input),
+        getProject: async (id) => {
+            try {
+                return await request<Project>("GET", `/projects/${param(id)}`);
+            } catch (error) {
+                if (error instanceof ApiError && error.status === 404) return null;
+                throw error;
+            }
+        },
+        updateProject: (id, input) => request("PUT", `/projects/${param(id)}`, input),
+        deleteProject: (id) => request("DELETE", `/projects/${param(id)}`),
+        async uploadAsset(meta, file, signal, onProgress) {
+            const { asset_id, upload_url, headers } = await request<{ asset_id: string; upload_url: string; headers?: Record<string, string> }>("POST", "/assets/upload-url", meta, signal);
+            // 云存储签名直传；存储服务需允许来自本站的跨域 PUT。
+            await putFile(upload_url, file, headers, signal, onProgress);
+            return request("POST", "/assets/complete", { asset_id }, signal);
+        },
+        listAssets: () => request("GET", "/assets"),
+        quoteVideo: (body) => request("POST", "/videos/quote", body),
+        createJob: (quoteId, idempotencyKey) => request("POST", "/videos/jobs", { quote_id: quoteId, idempotency_key: idempotencyKey }),
+        getJob: (id) => request("GET", `/videos/jobs/${param(id)}`),
+        listOutputs: () => request("GET", "/videos/outputs"),
+        outputDownloadUrl: async (id) => (await request<{ url: string }>("GET", `/videos/outputs/${param(id)}/download`)).url,
+        getWallet: () => request("GET", "/wallet"),
+        listTransactions: () => request("GET", "/wallet/transactions"),
+        redeem: (code) => request("POST", "/wallet/redeem", { code: code.trim() }),
+        listProducts: () => request("GET", "/wallet/products"),
+        getSiteSettings: () => request("GET", "/site"),
+    };
+
+    const admin: YumuAdminApi = {
+        overview: () => request("GET", "/admin/overview"),
+        listUsers: () => request("GET", "/admin/users"),
+        setUserDisabled: (id, disabled) => request("POST", `/admin/users/${param(id)}/disabled`, { disabled }),
+        listRecharges: () => request("GET", "/admin/recharges"),
+        listCodes: (status) => request("GET", `/admin/codes${status ? `?status=${param(status)}` : ""}`),
+        createCodes: (priceFen, count) => request("POST", "/admin/codes", { price_fen: priceFen, count }),
+        disableCodes: (ids) => request("POST", "/admin/codes/disable", { ids }),
+        listJobs: () => request("GET", "/admin/videos/jobs"),
+        listOutputs: () => request("GET", "/admin/videos/outputs"),
+        outputUrl: async (id) => (await request<{ url: string }>("GET", `/admin/videos/outputs/${param(id)}/url`)).url,
+        reviewOutput: (id, approved) => request("POST", `/admin/videos/outputs/${param(id)}/review`, { approved }),
+        listPrices: () => request("GET", "/admin/prices"),
+        savePrices: (prices) => request("PUT", "/admin/prices", { prices }),
+        listModels: () => request("GET", "/admin/models"),
+        saveModels: (models) => request("PUT", "/admin/models", { models }),
+        listDirectors: () => request("GET", "/admin/directors"),
+        saveDirectors: (directors) => request("PUT", "/admin/directors", { directors }),
+        getSite: () => request("GET", "/admin/site"),
+        saveSite: (settings) => request("PUT", "/admin/site", settings),
+        listLogs: () => request("GET", "/admin/logs"),
+    };
+    return { api, admin };
+}
+
+/** 优先展示后端 detail 中的文字说明（字符串或 {code, message}），没有时按状态码提示。 */
+async function toApiError(response: Response) {
+    let message = "";
+    let code = "";
+    try {
+        const data: unknown = await response.json();
+        const detail = typeof data === "object" && data ? (data as { detail?: unknown; code?: unknown }).detail : undefined;
+        if (typeof detail === "string") message = detail;
+        else if (detail && typeof detail === "object" && "message" in detail) {
+            const value = detail as { code?: unknown; message?: unknown };
+            message = String(value.message ?? "");
+            code = typeof value.code === "string" ? value.code : "";
+        } else if (typeof data === "object" && data && "code" in data) {
+            code = typeof (data as { code?: unknown }).code === "string" ? (data as { code: string }).code : "";
+        }
+    } catch {
+        // 非 JSON 响应，按状态码提示。
+    }
+    return new ApiError(response.status, message || statusMessages[response.status] || "服务暂时不可用，请稍后重试。", code);
+}

@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-    readonly VITE_ANALYTICS_GA4_ID?: string;
-    readonly VITE_ANALYTICS_BAIDU_ID?: string;
+    /** 悦目助手后端地址，不含 /api/v1；留空时使用浏览器内的模拟接口演示完整流程。 */
+    readonly VITE_YUMU_API_BASE?: string;
 }

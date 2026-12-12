@@ -16,7 +16,6 @@ import { CanvasNodeType, type CanvasNodeData, type Position } from "@infinite-ca
 import type { CanvasNodeAppearance, CanvasNodeContext, CanvasPluginHost } from "@infinite-canvas/plugin-sdk";
 
 type ResizeCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
-const selectionColor = "var(--canvas-node-activeStroke, #2f80ff)";
 
 type CanvasNodeProps = {
     data: CanvasNodeData;
@@ -78,6 +77,8 @@ export const CanvasNode = React.memo(function CanvasNode({
     onContextMenu,
 }: CanvasNodeProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    // 选中的节点沿用主题里的选中描边，与节点内控件的选中态保持同一个颜色。
+    const selectionColor = theme.node.activeStroke;
 
     const [hovered, setHovered] = useState(false);
     const registryVersion = useNodeRegistryVersion((state) => state.version);

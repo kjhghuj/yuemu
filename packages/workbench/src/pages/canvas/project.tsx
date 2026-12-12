@@ -54,6 +54,7 @@ import { useCanvasProjectExport } from "@workbench/pages/canvas/hooks/use-canvas
 import { useCanvasProjectMenu } from "@workbench/pages/canvas/hooks/use-canvas-project-menu";
 import { registerCanvasMediaImport } from "@workbench/lib/canvas/media-import";
 import { registerCanvasAssetInsert } from "@workbench/lib/canvas/asset-insert";
+import { localMediaOpen } from "@workbench/lib/canvas/local-media";
 import { registerCanvasNodeActions } from "@workbench/lib/canvas/node-actions";
 import { registerCanvasNodeMenus } from "@workbench/lib/canvas/node-menus";
 import { registerCanvasNodeCreation } from "@workbench/lib/canvas/node-creation";
@@ -214,8 +215,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const { stopConfirmation, setRunningNodeId, isGenerating, generationRequestsRef } = useNodeGeneration(session, { setDialogNodeId, capturePanel, setReferencePickerNodeId, setExpandedBatchNodeIds });
     const imageEditors = useImageNodeEdits(session, setDialogNodeId);
     useImageNodeActions(session);
-    useLayoutEffect(() => registerCanvasMediaImport(session, generationRequestsRef.current), [session, generationRequestsRef]);
-    useLayoutEffect(() => registerCanvasAssetInsert(session), [session]);
+    useLayoutEffect(() => localMediaOpen() ? registerCanvasMediaImport(session, generationRequestsRef.current) : undefined, [session, generationRequestsRef]);
+    useLayoutEffect(() => localMediaOpen() ? registerCanvasAssetInsert(session) : undefined, [session]);
     useLayoutEffect(() => registerCanvasNodeActions(session, (nodeIds) => {
         setToolbarNodeId(nodeIds.length === 1 ? nodeIds[0] : null);
         setDialogNodeId(null);
@@ -1044,6 +1045,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const handleDrop = useCallback(
         (event: ReactDragEvent<HTMLDivElement>) => {
             event.preventDefault();
+            // 本地媒体节点关闭时，拖入文件不在画布上创建节点。
+            if (!localMediaOpen()) return;
             const files = Array.from(event.dataTransfer.files).filter(
                 (item) => item.type.startsWith("image/") || item.type.startsWith("video/") || isAudioFile(item),
             );

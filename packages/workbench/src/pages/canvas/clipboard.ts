@@ -3,6 +3,7 @@ import type { Position } from "@infinite-canvas/plugin-sdk";
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import type { CanvasSession } from "@workbench/lib/canvas/canvas-session";
+import { localMediaOpen } from "@workbench/lib/canvas/local-media";
 import { executeCommand } from "@workbench/lib/plugins/commands";
 import { registerChangedCanvasAssets } from "@workbench/lib/canvas/register-canvas-asset";
 
@@ -10,7 +11,7 @@ export async function pasteSystemClipboard(session: CanvasSession, scope: ScopeB
     const signal = AbortSignal.any([session.signal, scope.signal]);
     signal.throwIfAborted();
     if (scope.projectId !== session.projectId) throw new PluginError("PLUGIN_PROJECT_CHANGED");
-    if (!navigator.clipboard) return null;
+    if (!localMediaOpen() || !navigator.clipboard) return null;
     const targetPosition = { ...position };
     const options = { session, scope, signal, source: { kind: "ui" as const } };
     const items = await navigator.clipboard.read();

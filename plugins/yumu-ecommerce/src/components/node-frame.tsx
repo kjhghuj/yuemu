@@ -1,0 +1,50 @@
+import type { ReactNode } from "react";
+import type { CanvasNodeContext, CanvasTheme } from "@infinite-canvas/plugin-sdk";
+import type { VideoJob } from "@infinite-canvas/yumu-client";
+import { JOB_STAGES } from "@infinite-canvas/yumu-client";
+import { Spinner } from "./asset-picker";
+
+type FrameProps = { ctx: CanvasNodeContext; icon: ReactNode; label: string; status?: ReactNode; children: ReactNode };
+
+/** 品牌按钮只用于「生成」：纯色蓝紫配白字；电光渐变留给进度条与品牌标识，上面不放文字。按钮不可用时保持控件默认的置灰外观。 */
+export const primaryAction = "enabled:bg-brand enabled:text-on-brand enabled:hover:bg-brand/90";
+
+/** 节点统一外观：顶部标题栏用于拖动节点与提示状态，内容区的操作不触发节点拖动。 */
+export function NodeFrame({ ctx, icon, label, status, children }: FrameProps) {
+    const { theme } = ctx;
+    return (
+        <div className="flex h-full w-full flex-col overflow-hidden rounded-[inherit] text-xs" style={{ color: theme.node.text }}>
+            <div className="flex h-10 shrink-0 cursor-move items-center gap-2 pl-3 pr-2" title="拖动移动节点">
+                <span className="grid size-5 shrink-0 place-items-center" style={{ color: theme.node.muted }}>{icon}</span>
+                <span className="font-medium">{label}</span>
+                <span className="ml-auto flex min-w-0 items-center gap-1 text-[11px]" style={{ color: theme.node.muted }}>{status}</span>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3" onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
+                {children}
+            </div>
+        </div>
+    );
+}
+
+/** 进度全部来自后端任务状态：阶段、分段与百分比，前端不做模拟。 */
+export function JobProgress({ job, error, theme }: { job?: VideoJob; error?: string; theme: CanvasTheme }) {
+    const stage = job?.stage ? JOB_STAGES[job.stage] ?? job.stage : "";
+    const title = error ? "暂时无法获取任务状态" : !job ? "正在查询任务…" : job.status === "queued" ? "排队中" : stage;
+    const note = error ?? job?.message ?? (job ? "生成在后台进行，可以离开页面，稍后在历史作品中查看。" : " ");
+    return (
+        <div className="flex flex-col gap-2 rounded-xl border p-3" style={{ borderColor: theme.node.stroke, background: theme.node.panel }} role="status">
+            <div className="flex items-center gap-2">
+                {error ? null : <Spinner />}
+                <span className="font-medium">{title}</span>
+                {job && job.total_segments ? <span className="ml-auto shrink-0" style={{ color: theme.node.muted }}>第 {job.current_segment ?? 0} / {job.total_segments} 段</span> : null}
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full" style={{ background: theme.node.stroke }}>
+                <div className="h-full rounded-full bg-gradient-to-r from-brand to-electric transition-[width] duration-500 ease-linear" style={{ width: `${Math.min(100, Math.max(0, job?.progress ?? 0))}%` }} />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate" style={{ color: error ? "var(--destructive)" : theme.node.muted }}>{note}</span>
+                {job ? <span className="shrink-0 tabular-nums" style={{ color: theme.node.muted }}>{Math.min(100, Math.max(0, job.progress))}%</span> : null}
+            </div>
+        </div>
+    );
+}

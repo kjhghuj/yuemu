@@ -29,6 +29,8 @@ export type CanvasStore = {
     saveStatus: Record<string, SaveStatus>;
     reloads: Record<string, number>;
     load: () => Promise<void>;
+    /** 退出或切换账号：丢弃当前全部内存状态，之后重新 load。 */
+    reset: () => void;
     flush: (id?: string) => Promise<void>;
     subscribeSaves: (listener: (receipt: CanvasSaveReceipt) => void) => () => void;
     reloadProject: (id: string) => Promise<void>;
@@ -74,6 +76,8 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
     let sequence = 0;
     let fullRead = 0;
     let loading: Promise<void> | undefined;
+    // reset 之前发起的读取结果不再写回状态。
+    let loadEpoch = 0;
     const latest = new Map<string, number>();
     const discarding = new Map<string, Promise<void>>();
     const externalChanges = new Set<string>();
@@ -335,6 +339,7 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
         load() {
             if (loading) return loading;
             const read = ++sequence;
+            const epoch = loadEpoch;
             fullRead = read;
             const protectedIds = new Set([...dirty.keys(), ...pending.keys(), ...dirtyPreferences.keys(), ...pendingPreferences.keys(), ...deletionTargets, ...pendingDeletions.keys(), ...discarding.keys(), ...Object.keys(get().projectDeletions)]);
             const keep = (id: string) => protectedIds.has(id) || stale(id, read) || pendingLocal(id);
@@ -361,11 +366,23 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
                 });
                 for (const project of state.projects) if (!keep(project.id) && !loadedIds.has(project.id)) saved.set(project.id, "null");
                 for (const document of documents) if (loadedIds.has(document.id)) saved.set(document.id, JSON.stringify(document));
-                set({ projects: visible.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), deletedProjects, projectDeletions, saveStatus, hydrated: true, loadError: "" });
+                if (epoch !== loadEpoch) return;
+                set({ projects: visible.sort((a, b) => b.updatedAt.localeCompare(b.updatedAt)), deletedProjects, projectDeletions, saveStatus, hydrated: true, loadError: "" });
             })().catch(() => {
-                set({ loadError: "画布暂时无法读取，请确认保存位置可用后重试。" });
+                if (epoch === loadEpoch) set({ loadError: "画布暂时无法读取，请确认保存位置可用后重试。" });
             }).finally(() => { loading = undefined; });
             return loading;
+        },
+        reset() {
+            // 调用方先 flush 再重置；这里丢弃上一个账号的全部内存状态与未完成的写入。
+            loadEpoch++;
+            deletionEpoch++;
+            loading = undefined;
+            for (const timer of timers.values()) clearTimeout(timer);
+            for (const map of [timers, dirty, pending, pendingPreferences, dirtyPreferences, failed, failedPreferences, pendingDeletions, discarding, latest, revisions, commits, saved]) map.clear();
+            deletionTargets.clear();
+            externalChanges.clear();
+            set({ hydrated: false, loadError: "", projects: [], deletedProjects: [], projectDeletions: {}, saveStatus: {}, reloads: {} });
         },
         flush: flushAccepted,
         subscribeSaves(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -381,7 +398,7 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
         createProject(title = "未命名画布") { return get().importProject({ title }); },
         importProject(source) {
             const now = new Date().toISOString();
-            const project: CanvasProject = { ...initialPreferences, connections: [], title: "导入画布", createdAt: now, ...source, nodes: (source.nodes ?? []).map(cloneNodeForCopy), schemaVersion: 1, id: nanoid(), updatedAt: now };
+            const project: CanvasProject = { ...initialPreferences, connections: [], title: "导入画布", createdAt: now, ...source, nodes: (source.nodes ?? []).map(cloneNodeForCopy), schemaVersion: 1, id: source.id ?? nanoid(), updatedAt: now };
             set((state) => ({ projects: [project, ...state.projects] }));
             schedule(project.id, project);
             void savePreferences(project.id, { viewport: project.viewport, backgroundMode: project.backgroundMode, showImageInfo: project.showImageInfo }).catch(() => undefined);

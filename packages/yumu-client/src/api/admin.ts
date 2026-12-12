@@ -1,0 +1,51 @@
+// 管理后台接口类型。文档只说明后台按模块划分并由后端鉴权，以下路径与结构由前端先行约定，联调时统一对齐。
+import type { RedeemCode, RechargeProduct, SiteSettings, Transaction, User, VideoJob, VideoOutput } from "./types";
+
+export type AdminOverview = {
+    user_count: number;
+    project_count: number;
+    job_count: number;
+    output_count: number;
+    today_recharge_fen: number;
+    today_consume_fen: number;
+    /** 今日生成任务消耗的模型调用成本。 */
+    today_cost_fen: number;
+};
+export type AdminUser = User & { available_fen: number; frozen_fen: number; created_at: string; disabled: boolean };
+export type AdminTransaction = Transaction & { user_email: string };
+export type AdminVideoJob = VideoJob & { user_id: string; user_email: string };
+export type AdminVideoOutput = VideoOutput & { user_email: string; review: "pending" | "approved" | "rejected" };
+export type Price = { resolution: string; unit_price_fen: number };
+/** 模型渠道：密钥只返回脱敏文本，前端不接触明文。 */
+export type ModelInfo = { id: string; name: string; provider: string; model: string; enabled: boolean; note: string | null; api_key_masked: string | null };
+/** 保存模型时 api_key 留空表示不更换密钥。 */
+export type ModelSave = Omit<ModelInfo, "api_key_masked"> & { api_key?: string };
+/** 导演配置：提示词、适用的语言与市场、剪辑规则。 */
+export type DirectorInfo = { id: string; name: string; enabled: boolean; note: string | null; prompt: string; languages: string[]; markets: string[]; edit_rules: string };
+/** 网站设置含充值商品的购买链接；前台只读取其中的 Logo、公告与客服。 */
+export type AdminSiteSettings = SiteSettings & { products: RechargeProduct[] };
+export type AdminLog = { id: number; admin_email: string; action: string; target: string | null; created_at: string };
+
+export type YumuAdminApi = {
+    overview(): Promise<AdminOverview>;
+    listUsers(): Promise<AdminUser[]>;
+    setUserDisabled(id: string, disabled: boolean): Promise<void>;
+    listRecharges(): Promise<AdminTransaction[]>;
+    listCodes(status: "" | RedeemCode["status"]): Promise<RedeemCode[]>;
+    createCodes(priceFen: number, count: number): Promise<RedeemCode[]>;
+    disableCodes(ids: string[]): Promise<void>;
+    listJobs(): Promise<AdminVideoJob[]>;
+    listOutputs(): Promise<AdminVideoOutput[]>;
+    /** 成片播放地址，审核预览时按需换取。 */
+    outputUrl(id: string): Promise<string>;
+    reviewOutput(id: string, approved: boolean): Promise<void>;
+    listPrices(): Promise<Price[]>;
+    savePrices(prices: Price[]): Promise<Price[]>;
+    listModels(): Promise<ModelInfo[]>;
+    saveModels(models: ModelSave[]): Promise<ModelInfo[]>;
+    listDirectors(): Promise<DirectorInfo[]>;
+    saveDirectors(directors: DirectorInfo[]): Promise<DirectorInfo[]>;
+    getSite(): Promise<AdminSiteSettings>;
+    saveSite(settings: AdminSiteSettings): Promise<AdminSiteSettings>;
+    listLogs(): Promise<AdminLog[]>;
+};

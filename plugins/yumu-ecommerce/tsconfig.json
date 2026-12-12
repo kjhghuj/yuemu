@@ -1,0 +1,5 @@
+{
+  "extends": "@infinite-canvas/plugin-sdk/tsconfig.client.json",
+  "compilerOptions": { "paths": { "@workbench/*": ["../../packages/workbench/src/*"] } },
+  "include": ["src"]
+}

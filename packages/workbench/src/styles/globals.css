@@ -12,6 +12,10 @@
 @source "../../node_modules/streamdown/dist/*.js";
 @source "../";
 @source "../../../plugin-sdk/src/ui";
+/* 悦目助手官方插件随宿主一起打包，界面类名需要在这里参与生成。 */
+@source "../../../../plugins/yumu-ecommerce/src";
+/* 悦目助手管理后台与前台共用这套样式，页面类名同样在这里参与生成。 */
+@source "../../../../apps/admin/src";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -149,6 +153,13 @@
     --color-popover: var(--popover);
     --color-card-foreground: var(--card-foreground);
     --color-card: var(--card);
+    /* 悦目助手品牌与状态色，取值与用法见根目录 DESIGN.md。 */
+    --color-brand: var(--brand);
+    --color-electric: var(--electric);
+    --color-on-brand: var(--on-brand);
+    --color-brand-ink: var(--brand-ink);
+    --color-success: var(--success);
+    --color-info: var(--info);
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
@@ -162,6 +173,12 @@
     --workbench-elevated-text: rgb(0 0 0 / 88%);
     --workbench-message-success: #52c41a;
     --workbench-message-error: #ff4d4f;
+    --brand: #7c3aed;
+    --electric: #06b6d4;
+    --on-brand: #fff;
+    --brand-ink: #7c3aed;
+    --success: #047857;
+    --info: #0369a1;
     --radius: 0.625rem;
     --border: oklch(0.922 0 0);
     --ring: oklch(0.708 0 0);
@@ -179,7 +196,8 @@
     --muted-foreground: oklch(0.556 0 0);
     --accent: oklch(0.97 0 0);
     --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
+    /* 状态色在浅色主题取深一档：作为文字放在白色和自身 10% 淡底上都能达到 4.5:1。 */
+    --destructive: oklch(0.505 0.213 27.518);
     --input: oklch(0.922 0 0);
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
@@ -204,6 +222,9 @@
     --workbench-elevated-text: rgb(255 255 255 / 85%);
     --workbench-message-success: #49aa19;
     --workbench-message-error: #dc4446;
+    --brand-ink: #a78bfa;
+    --success: #34d399;
+    --info: #38bdf8;
     --background: oklch(0.145 0 0);
     --foreground: oklch(0.985 0 0);
     --border: oklch(1 0 0 / 10%);

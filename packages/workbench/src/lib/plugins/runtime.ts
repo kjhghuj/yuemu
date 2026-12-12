@@ -383,15 +383,23 @@ function createPluginInstance(pkg: PluginPackage, scope: PluginScope, registry =
     return instance;
 }
 
-async function importPlugin(pkg: PluginPackage, source: string | InstalledPlugin, scope: PluginScope) {
+/** 随应用打包、直接导入的官方插件模块。 */
+export type BundledPlugin = { default: CanvasPlugin };
+export type PluginSource = string | InstalledPlugin | BundledPlugin;
+
+async function importPlugin(pkg: PluginPackage, source: PluginSource, scope: PluginScope) {
     scope.assertActive();
     const id = pkg.infiniteCanvas.id;
-    (globalThis as unknown as { InfiniteCanvasRuntime: unknown }).InfiniteCanvasRuntime = { React, reactDom, jsxRuntime, jsxDevRuntime, radix };
-    const url = typeof source === "string" ? URL.createObjectURL(new Blob([source], { type: "text/javascript" })) : await openClientFiles(source, scope);
     let plugin: CanvasPlugin;
-    try { plugin = (await import(/* @vite-ignore */ url)).default; }
-    finally { if (typeof source === "string") URL.revokeObjectURL(url); }
-    scope.assertActive();
+    // 随应用打包的官方插件直接使用已导入的模块，不经过网络或插件文件。
+    if (typeof source === "object" && "default" in source) plugin = source.default;
+    else {
+        (globalThis as unknown as { InfiniteCanvasRuntime: unknown }).InfiniteCanvasRuntime = { React, reactDom, jsxRuntime, jsxDevRuntime, radix };
+        const url = typeof source === "string" ? URL.createObjectURL(new Blob([source], { type: "text/javascript" })) : await openClientFiles(source, scope);
+        try { plugin = (await import(/* @vite-ignore */ url)).default; }
+        finally { if (typeof source === "string") URL.revokeObjectURL(url); }
+        scope.assertActive();
+    }
     if (!plugin || typeof plugin !== "object") throw new PluginError("PLUGIN_INVALID");
     if (Object.keys(plugin).some((key) => !["extensionPoints", "contributions", "setup", "css"].includes(key))) throw new PluginError("PLUGIN_INVALID");
     if (plugin.css) {
@@ -404,7 +412,7 @@ async function importPlugin(pkg: PluginPackage, source: string | InstalledPlugin
     return plugin;
 }
 
-export async function activatePlugin(pkg: PluginPackage, source?: string | InstalledPlugin, signal?: AbortSignal) {
+export async function activatePlugin(pkg: PluginPackage, source?: PluginSource, signal?: AbortSignal) {
     const id = pkg.infiniteCanvas.id;
     while (instances.has(id)) await deactivatePlugin(id);
     signal?.throwIfAborted();

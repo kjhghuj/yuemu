@@ -1,0 +1,226 @@
+import { Sparkles } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
+import type { CanvasDocumentOp, CanvasNodeContentProps, CanvasNodeContext, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
+import { DEFAULT_VIDEO_OPTIONS, formatFen, JOB_ACTIVE, useWalletStore, VIDEO_LANGUAGES, VIDEO_MARKETS, VIDEO_RATIOS, VIDEO_RESOLUTIONS, type VideoJob, type VideoQuote } from "@infinite-canvas/yumu-client";
+import { fetchQuote, inputsReady, readInputs, startJob, type Inputs } from "../lib/generation";
+import { useJob } from "../lib/jobs";
+import { buildNode, connect } from "../lib/node-build";
+import { errorMessage, optionsOf, read, save, type GeneratorData, type ResultData } from "../lib/node-data";
+import { TYPES } from "../lib/types";
+import { Spinner } from "../components/asset-picker";
+import { JobProgress, NodeFrame, primaryAction } from "../components/node-frame";
+import { result } from "./video-result";
+
+const currentInputs = (ctx: CanvasNodeContext): Inputs => {
+    try {
+        return readInputs(ctx);
+    } catch {
+        return { imageAssetIds: [] };
+    }
+};
+
+/** 任务完成后把成片交给下游的结果节点并记入历史版本；重复收到同一任务不会重复记录。 */
+async function settle(ctx: CanvasNodeContext, job: VideoJob) {
+    void useWalletStore.getState().refresh();
+    const generator = ctx.getNode(ctx.node.id);
+    if (!generator || !job.output_id) return;
+    const data = read<GeneratorData>(generator);
+    const history = data.history ?? [];
+    const target = ctx.getDownstream().find((node) => node.type === TYPES.result);
+    const recorded = history.some((item) => item.jobId === job.job_id);
+    const published = target && read<ResultData>(target).outputId === job.output_id;
+    if (recorded && published) return;
+    const output = { yumu: { outputId: job.output_id, jobId: job.job_id } };
+    const ops: CanvasDocumentOp[] = [
+        ...(recorded ? [] : [{ type: "update_node" as const, id: generator.id, metadata: { yumu: { ...data, history: [...history, { jobId: job.job_id, outputId: job.output_id, createdAt: new Date().toISOString() }] } } }]),
+    ];
+    if (target) ops.push({ type: "update_node", id: target.id, metadata: output });
+    else {
+        // 还没有结果节点时在右侧新建一个并接上连线。
+        const node = buildNode(result, { x: generator.position.x + generator.width + 60, y: generator.position.y + 40 }, output);
+        ops.push({ type: "add_node", node }, { type: "connect_nodes", connection: connect(generator.id, node.id) });
+    }
+    await ctx.transact(ops).catch(() => undefined);
+}
+
+function GeneratorContent({ ctx }: CanvasNodeContentProps) {
+    useSyncExternalStore(ctx.subscribe, ctx.getSnapshot);
+    const data = read<GeneratorData>(ctx.node);
+    const inputs = currentInputs(ctx);
+    const ready = inputsReady(inputs);
+    const [quote, setQuote] = useState<{ value: VideoQuote | null; error?: string }>({ value: null });
+    // version 用于提交失败、从充值页返回后主动重新报价。
+    const [version, setVersion] = useState(0);
+    const [submitting, setSubmitting] = useState(false);
+    const [error, setError] = useState("");
+    const [brief, setBrief] = useState(data.brief);
+    const { job, error: pollError } = useJob(data.jobId);
+    const { market, language, resolution, ratio } = optionsOf(ctx.node);
+    const active = Boolean(job && JOB_ACTIVE.includes(job.status));
+    const signature = JSON.stringify([inputs.videoAssetId, inputs.imageAssetIds, market, language, resolution, ratio]);
+    const patch = (value: Partial<GeneratorData>) => void save<GeneratorData>(ctx, value).catch(() => undefined);
+
+    useEffect(() => {
+        setBrief(data.brief);
+    }, [data.brief]);
+    useEffect(() => {
+        setQuote((current) => ({ ...current, error: undefined }));
+        if (!ready) {
+            setQuote({ value: null });
+            return;
+        }
+        let current = true;
+        const timer = window.setTimeout(() => {
+            void fetchQuote(ctx).then(
+                (value) => { if (current) setQuote({ value }); },
+                (error: unknown) => { if (current) setQuote((state) => ({ value: null, error: errorMessage(error) })); },
+            );
+        }, 400);
+        return () => {
+            current = false;
+            window.clearTimeout(timer);
+        };
+    }, [signature, version]);
+    // 从充值页回到画布后刷新余额与报价，素材和参数保持不变。
+    useEffect(() => {
+        const resume = () => {
+            if (document.visibilityState !== "visible") return;
+            void useWalletStore.getState().refresh();
+            setVersion((value) => value + 1);
+        };
+        document.addEventListener("visibilitychange", resume);
+        return () => document.removeEventListener("visibilitychange", resume);
+    }, []);
+    const settled = useRef<string | null>(null);
+    useEffect(() => {
+        if (!job || JOB_ACTIVE.includes(job.status) || settled.current === job.job_id) return;
+        settled.current = job.job_id;
+        // 任务结束后重新报价，余额一栏才会跟着结算结果更新。
+        setVersion((value) => value + 1);
+        if (job.status === "completed") void settle(ctx, job);
+    }, [job]);
+
+    const generate = async () => {
+        setSubmitting(true);
+        setError("");
+        try {
+            await startJob(ctx);
+        } catch (error: unknown) {
+            setError(errorMessage(error));
+            setVersion((value) => value + 1);
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const { theme } = ctx;
+    const price = quote.value;
+    return (
+        <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="SV 电商视频" status={active && job ? <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span> : undefined}>
+            <Options theme={theme} label="市场" value={market} options={VIDEO_MARKETS} columns={3} onChange={(market) => patch({ market })} />
+            <Options theme={theme} label="语言" value={language} options={VIDEO_LANGUAGES} columns={5} onChange={(language) => patch({ language })} />
+            <Options theme={theme} label="清晰度" value={resolution} options={VIDEO_RESOLUTIONS} columns={3} onChange={(resolution) => patch({ resolution })} />
+            <Options theme={theme} label="画幅" value={ratio} options={VIDEO_RATIOS.map((ratio) => ({ value: ratio, label: ratio }))} columns={3} onChange={(ratio) => patch({ ratio })} />
+            <Textarea
+                value={brief}
+                rows={2}
+                aria-label="补充要求"
+                placeholder="补充要求（选填），如：突出商品细节，保持原视频动作"
+                className="min-h-0 resize-none border-0 bg-transparent px-2 text-xs shadow-none"
+                onChange={(event) => setBrief(event.target.value)}
+                onBlur={() => { if (brief !== data.brief) patch({ brief }); }}
+            />
+            {!ready ? (
+                <p className="rounded-xl border border-dashed p-3 text-center text-muted-foreground" style={{ borderColor: theme.node.stroke }}>请先接入参考视频和商品图片</p>
+            ) : quote.error ? (
+                <p role="alert" className="flex items-center gap-2 rounded-xl border p-3 text-destructive" style={{ borderColor: theme.node.stroke }}>
+                    <span className="min-w-0 flex-1">{quote.error}</span>
+                    <Button type="button" size="xs" variant="ghost" onClick={() => setVersion((value) => value + 1)}>重试</Button>
+                </p>
+            ) : !price ? (
+                <p role="status" className="flex items-center justify-center gap-2 rounded-xl border p-3 text-muted-foreground" style={{ borderColor: theme.node.stroke }}><Spinner />正在获取报价…</p>
+            ) : (
+                <>
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl border p-3" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
+                        <Stat label="成片时长" value={`${(price.duration_ms / 1000).toFixed(1)} 秒`} />
+                        <Stat label="单价" value={`${formatFen(price.unit_price_fen)}/秒`} />
+                        <Stat label="预计费用" value={formatFen(price.total_fen)} strong />
+                        <Stat label="可用余额" value={formatFen(price.available_balance_fen)} />
+                    </dl>
+                    {price.can_generate ? null : (
+                        <p role="alert" className="flex items-center gap-2 text-destructive">
+                            <span className="min-w-0 flex-1">余额不足，还差 {formatFen(Math.max(0, price.total_fen - price.available_balance_fen))}</span>
+                            <a href="/recharge" target="_blank" rel="noreferrer" className="rounded-full border border-current px-3 py-0.5 font-medium hover:bg-accent">去充值</a>
+                        </p>
+                    )}
+                </>
+            )}
+            {active ? (
+                <JobProgress job={job} error={pollError} theme={theme} />
+            ) : (
+                <>
+                    {job && job.status !== "completed" ? (
+                        <p role="alert" className="text-destructive">{job.status === "closed" ? "任务已关闭，冻结金额已退回余额，可以重新生成。" : `生成失败：${job.message || "请重新生成"}`}</p>
+                    ) : null}
+                    {!job && pollError ? <p role="alert" className="text-destructive">任务记录不存在或已过期，请重新生成。</p> : null}
+                    {error ? <p role="alert" className="text-destructive">{error}</p> : null}
+                    <Button type="button" className={`w-full ${primaryAction}`} disabled={!ready || !price?.can_generate || submitting} onClick={() => void generate()}>
+                        {submitting ? <Spinner /> : <Sparkles />}
+                        {submitting ? "正在提交…" : price ? `一键生成视频 · ${formatFen(price.total_fen)}` : "一键生成视频"}
+                    </Button>
+                </>
+            )}
+        </NodeFrame>
+    );
+}
+
+function Options({ theme, label, value, options, columns, onChange }: { theme: CanvasTheme; label: string; value: string; options: readonly { value: string; label: string }[]; columns: number; onChange: (value: string) => void }) {
+    return (
+        <div className="flex items-start gap-2">
+            <span className="w-9 shrink-0 pt-1.5 text-muted-foreground">{label}</span>
+            <div className="grid flex-1 gap-1.5" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+                {options.map((option) => {
+                    // 市场的「未指定」没有代码，提交时以空字符串表示。
+                    const selected = (option.value || "") === (value || "");
+                    return (
+                        <button
+                            key={option.value}
+                            type="button"
+                            aria-pressed={selected}
+                            title={option.label}
+                            className="h-7 cursor-pointer truncate rounded-full border px-1.5 text-[11px] transition disabled:cursor-not-allowed disabled:opacity-50"
+                            style={selected ? { borderColor: theme.node.activeStroke, background: theme.toolbar.activeBg, color: theme.node.text } : { borderColor: theme.node.stroke, color: theme.node.muted }}
+                            onClick={() => onChange(option.value)}
+                        >
+                            {option.label}
+                        </button>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+function Stat({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+    return (
+        <div className="flex flex-col">
+            <dt className="text-[11px] text-muted-foreground">{label}</dt>
+            <dd className={`tabular-nums ${strong ? "font-semibold" : ""}`}>{value}</dd>
+        </div>
+    );
+}
+
+export const generator: CanvasNodeDefinition = {
+    type: TYPES.generator,
+    title: "SV 电商视频",
+    icon: <Sparkles className="size-4" />,
+    description: "选择市场、语言、清晰度与画幅，一键生成电商视频",
+    defaultSize: { width: 340, height: 600 },
+    defaultMetadata: { yumu: { ...DEFAULT_VIDEO_OPTIONS, brief: "", history: [] } },
+    minimapColor: "#7c3aed",
+    hidePanel: true,
+    appearance: { background: "fill", border: "normal", bottomGradient: false },
+    Content: GeneratorContent,
+};

@@ -198,6 +198,49 @@ importers:
         specifier: ^8.72.1
         version: 8.72.1(eslint@10.13.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)
 
+  apps/admin:
+    dependencies:
+      '@infinite-canvas/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@infinite-canvas/workbench':
+        specifier: workspace:*
+        version: link:../../packages/workbench
+      '@infinite-canvas/yumu-client':
+        specifier: workspace:*
+        version: link:../../packages/yumu-client
+      lucide-react:
+        specifier: ^1.16.0
+        version: 1.59.0(@types/react@19.1.12)(react@19.2.5)
+      react:
+        specifier: 19.2.5
+        version: 19.2.5
+      react-dom:
+        specifier: 19.2.5
+        version: 19.2.5(react@19.2.5)
+      react-router-dom:
+        specifier: ^7.12.0
+        version: 7.18.4(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      sonner:
+        specifier: ^2.0.8
+        version: 2.0.8(@types/react@19.1.12)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      '@types/react':
+        specifier: 19.1.12
+        version: 19.1.12
+      '@types/react-dom':
+        specifier: 19.1.9
+        version: 19.1.9(@types/react@19.1.12)
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      vite:
+        specifier: ^7.3.0
+        version: 7.3.7(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.15)
+
   apps/cli:
     dependencies:
       '@modelcontextprotocol/sdk':
@@ -360,9 +403,21 @@ importers:
       '@infinite-canvas/workbench':
         specifier: workspace:*
         version: link:../../packages/workbench
+      '@infinite-canvas/yumu-client':
+        specifier: workspace:*
+        version: link:../../packages/yumu-client
+      '@tanstack/react-query':
+        specifier: ^5.100.9
+        version: 5.104.1(react@19.2.5)
+      canvas-plugin-yumu-ecommerce:
+        specifier: workspace:*
+        version: link:../../plugins/yumu-ecommerce
       lucide-react:
         specifier: ^1.16.0
         version: 1.53.0(@types/react@19.1.12)(react@19.2.5)
+      radix-ui:
+        specifier: ^1.7.0
+        version: 1.7.0(@types/react-dom@19.1.9(@types/react@19.1.12))(@types/react@19.1.12)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       react:
         specifier: 19.2.5
         version: 19.2.5
@@ -711,6 +766,31 @@ importers:
         specifier: ^7.3.0
         version: 7.3.7(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.15)
 
+  packages/yumu-client:
+    dependencies:
+      '@infinite-canvas/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@infinite-canvas/workbench':
+        specifier: workspace:*
+        version: link:../workbench
+      localforage:
+        specifier: ^1.10.0
+        version: 1.10.0
+      nanoid:
+        specifier: ^5.1.11
+        version: 5.1.16
+      zustand:
+        specifier: ^5.0.12
+        version: 5.0.15(@types/react@19.3.0)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
   plugins/api-stats:
     devDependencies:
       '@infinite-canvas/plugin-sdk':
@@ -870,6 +950,37 @@ importers:
       '@infinite-canvas/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
+  plugins/yumu-ecommerce:
+    dependencies:
+      '@infinite-canvas/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@infinite-canvas/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@infinite-canvas/yumu-client':
+        specifier: workspace:*
+        version: link:../../packages/yumu-client
+      lucide-react:
+        specifier: ^1.16.0
+        version: 1.59.0(@types/react@19.1.12)(react@19.2.5)
+      nanoid:
+        specifier: ^5.1.11
+        version: 5.1.16
+      react:
+        specifier: 19.2.5
+        version: 19.2.5
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@types/react':
+        specifier: 19.1.12
+        version: 19.1.12
       typescript:
         specifier: ^5
         version: 5.9.3
@@ -13586,6 +13697,11 @@ snapshots:
     dependencies:
       react: 19.2.5
 
+  use-sync-external-store@1.7.0(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+    optional: true
+
   util-deprecate@1.0.2: {}
 
   utility-types@3.11.0: {}
@@ -13751,5 +13867,11 @@ snapshots:
       '@types/react': 19.1.12
       react: 19.2.5
       use-sync-external-store: 1.7.0(react@19.2.5)
+
+  zustand@5.0.15(@types/react@19.3.0)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)):
+    optionalDependencies:
+      '@types/react': 19.3.0
+      react: 19.3.1
+      use-sync-external-store: 1.7.0(react@19.3.1)
 
   zwitch@2.0.4: {}
