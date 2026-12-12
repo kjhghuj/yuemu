@@ -12,6 +12,10 @@ class DirectorResponseError(RuntimeError):
     pass
 
 
+class DirectorContentFiltered(DirectorResponseError):
+    """供应商拦截本次内容。"""
+
+
 @dataclass(frozen=True, slots=True)
 class DirectorResponse:
     document: dict
@@ -25,14 +29,14 @@ def request_director_json(
     *,
     system_prompt: str,
     instruction: str,
-    video_url: str,
+    video_url: str | None,
     image_urls: Sequence[str],
 ) -> DirectorResponse:
-    content = [
-        {"type": "video_url", "video_url": {"url": video_url}},
-        *({"type": "image_url", "image_url": {"url": url}} for url in image_urls),
-        {"type": "text", "text": f"{instruction}\n请返回 JSON 对象。"},
-    ]
+    content = []
+    if video_url is not None:
+        content.append({"type": "video_url", "video_url": {"url": video_url}})
+    content.extend({"type": "image_url", "image_url": {"url": url}} for url in image_urls)
+    content.append({"type": "text", "text": f"{instruction}\n请返回 JSON 对象。"})
     payload = {
         "model": MODEL,
         "messages": [
@@ -49,7 +53,10 @@ def request_director_json(
         response.raise_for_status()
         body = response.json()
         choice = body["choices"][0]
-        if choice["finish_reason"] != "stop":
+        finish = choice["finish_reason"]
+        if finish in ("sensitive", "content_filter") or (finish != "stop" and body.get("content_filter")):
+            raise DirectorContentFiltered("智谱内容审核拦截了本次导演请求。")
+        if finish != "stop":
             raise DirectorResponseError("智谱未返回完整的导演方案。")
         document = json.loads(choice["message"]["content"])
     except httpx.HTTPStatusError as error:

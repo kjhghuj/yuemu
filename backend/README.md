@@ -44,6 +44,8 @@ OpenAPI 由实际注册的路由生成。当前提供健康检查和视频生成
 
 原声时间码可通过 `app.media.transcript.read_srt` 读取人工字幕，或由 `transcribe_source` 在独立进程内用本地模型转写。ASR 沿用原片时钟对齐选中的音轨，提取句尾和停顿，并标记低置信度条目。选用 ASR 时安装 `.[asr]`，并传入已准备好的多语种 CTranslate2 模型目录。也可以传入单独准备的 ASR 环境的 Python 路径。 [Faster Whisper 本地模型说明](https://github.com/SYSTRAN/faster-whisper#model-download)
 
+导演剪点规划通过 `app.director.outline.plan_director_outline` 执行。它根据无声复核窗口、商品图和可核实的原声时间码确认动作落点，再从已知候选点中选出剪点。不合规或跨口播的建议回退到服务端备选方案，并记录原因和已有的调用用量。
+
 ## 视频选项与模型协议
 
 `GET /api/v1/videos/options` 返回视频生成支持的市场、语言、分辨率和画幅。智谱导演适配器使用 GLM-5.4 标准 API 接收视频与商品图，并读取 JSON 方案和模型用量。[智谱 GLM-5.4 文档](https://docs.bigmodel.cn/cn/guide/models/glm-5.4)
@@ -53,7 +55,7 @@ Wan3 适配器沿用 SV3.0 的 SavorHeart 请求字段，凭同一供应商任�
 在 `backend/` 目录可运行离线协议测试。
 
 ```sh
-python -m unittest discover -s tests -p test_provider_protocols.py
+python -m unittest discover -s tests -p 'test_*protocol*.py'
 ```
 
 商业渠道验收需用对应服务的测试账户和业务测试素材，分别核对真实导演结果、Wan3 三档清晰度的生成与下载，以及各次调用的账单。
