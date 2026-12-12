@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Text
 from sqlalchemy import UniqueConstraint, false, func
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -26,6 +26,46 @@ class User(Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, server_default=false())
     is_disabled: Mapped[bool] = mapped_column(Boolean, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EmailCode(Base):
+    __tablename__ = "email_codes"
+    __table_args__ = (
+        CheckConstraint("email <> '' AND email = lower(btrim(email))", name="ck_email_codes_normalized_email"),
+        CheckConstraint("length(code_digest) = 64", name="ck_email_codes_digest_length"),
+        CheckConstraint("attempts >= 0", name="ck_email_codes_nonnegative_attempts"),
+        CheckConstraint("expires_at > issued_at", name="ck_email_codes_expiry"),
+    )
+
+    email: Mapped[str] = mapped_column(Text, primary_key=True)
+    generation: Mapped[UUID]
+    code_digest: Mapped[str] = mapped_column(Text)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(server_default="0")
+
+
+class EmailCodeSource(Base):
+    __tablename__ = "email_code_sources"
+    __table_args__ = (CheckConstraint("length(source_digest) = 64", name="ck_email_code_sources_digest_length"),)
+
+    source_digest: Mapped[str] = mapped_column(Text, primary_key=True)
+    recent_sends: Mapped[list[datetime]] = mapped_column(ARRAY(DateTime(timezone=True)))
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+    __table_args__ = (
+        CheckConstraint("length(token_digest) = 64", name="ck_user_sessions_digest_length"),
+        CheckConstraint("expires_at > created_at", name="ck_user_sessions_expiry"),
+        Index("ix_user_sessions_user_id", "user_id"),
+    )
+
+    token_digest: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Project(Base):

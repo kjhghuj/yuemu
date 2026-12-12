@@ -68,6 +68,6 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 ## 数据库迁移
 
-初始迁移创建 `users`、`projects` 和 `project_versions`。画布内容以 JSONB 快照保存，项目记录对应的版本号。后续保存接口在同一个事务里更新项目版本并写入快照。
+初始迁移创建 `users`、`projects` 和 `project_versions`，第二个迁移为验证码发放和服务端登录会话增加 `email_codes`、`email_code_sources` 和 `user_sessions`。画布内容以 JSONB 快照保存，项目记录对应的版本号。后续保存接口在同一个事务里更新项目版本并写入快照。
 
 模型变更使用 Alembic 追加迁移，应用启动只管理数据库连接。Compose 本地入口负责先应用迁移再启动 API。
