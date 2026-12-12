@@ -203,6 +203,12 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const [dialogPanel, setDialogPanel] = useState<OpenNodePanel | null>(null);
     const dialogNodeId = dialogPanel?.nodeId;
     const { setNodeId: setDialogNodeId, capture: capturePanel } = useMemo(() => createNodePanelSelection(session, setDialogPanel), [session]);
+    const [sidebarPanel, setSidebarPanel] = useState<OpenNodePanel | null>(null);
+    const { setNodeId: setSidebarNodeId } = useMemo(() => createNodePanelSelection(session, setSidebarPanel), [session]);
+    const getPanelSetter = useCallback((nodeId: string) => {
+        const node = session.getSnapshot().nodes.find((item) => item.id === nodeId);
+        return node && getNodeDefinition(node.type)?.panelPresentation === "sidebar" ? setSidebarNodeId : setDialogNodeId;
+    }, [session, setDialogNodeId, setSidebarNodeId]);
     const nodeInfo = useNodeInfo(session);
     const clearConfirmation = useCanvasClearConfirmation(session);
     const [imagePreview, setImagePreview] = useState<ImagePreviewRecord | null>(null);
@@ -212,7 +218,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const [isNodeResizing, setIsNodeResizing] = useState(false);
     const [dropTargetGroupId, setDropTargetGroupId] = useState<string | null>(null);
     const [referencePickerNodeId, setReferencePickerNodeId] = useState<string | null>(null);
-    const { stopConfirmation, setRunningNodeId, isGenerating, generationRequestsRef } = useNodeGeneration(session, { setDialogNodeId, capturePanel, setReferencePickerNodeId, setExpandedBatchNodeIds });
+    const { stopConfirmation, setRunningNodeId, isGenerating, generationRequestsRef } = useNodeGeneration(session, { setDialogNodeId, getPanelSetter, capturePanel, setReferencePickerNodeId, setExpandedBatchNodeIds });
     const imageEditors = useImageNodeEdits(session, setDialogNodeId);
     useImageNodeActions(session);
     useLayoutEffect(() => localMediaOpen() ? registerCanvasMediaImport(session, generationRequestsRef.current) : undefined, [session, generationRequestsRef]);
@@ -228,7 +234,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     useLayoutEffect(() => session.on("document.committed", () => {
         const currentSnapshot = session.getSnapshot();
         const ids = new Set(currentSnapshot.nodes.map((node) => node.id));
-        for (const setTarget of [setHoveredNodeId, setToolbarNodeId, setDialogNodeId, setReferencePickerNodeId, setRunningNodeId]) {
+        for (const setTarget of [setHoveredNodeId, setToolbarNodeId, setDialogNodeId, setSidebarNodeId, setReferencePickerNodeId, setRunningNodeId]) {
             setTarget((current) => current && !ids.has(current) ? null : current);
         }
         setExpandedBatchNodeIds((current) => [...current].some((id) => !ids.has(id)) ? new Set([...current].filter((id) => ids.has(id))) : current);
@@ -237,7 +243,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
             if (current?.type === "connection" && !currentSnapshot.connections.some((edge) => edge.id === current.connectionId)) return null;
             return current;
         });
-    }), [session, setRunningNodeId]);
+    }), [session, setDialogNodeId, setRunningNodeId, setSidebarNodeId]);
 
     const nodesRef = useMemo(() => ({ get current() { return session.getSnapshot().nodes; } }), [session]);
 
@@ -492,6 +498,9 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const toolbarNode = (toolbarNodeId ? nodeById.get(toolbarNodeId) || null : null) || (singleSelectedNodeId ? nodeById.get(singleSelectedNodeId) || null : null);
     const panelNode = dialogNodeId ? nodeById.get(dialogNodeId) : undefined;
     const fullscreenNode = panelNode && getNodeDefinition(panelNode.type)?.panelPresentation === "fullscreen" ? panelNode : null;
+    const sidebarTarget = sidebarPanel ? nodeById.get(sidebarPanel.nodeId) : undefined;
+    const sidebarDefinition = sidebarTarget && getNodeDefinition(sidebarTarget.type);
+    const sidebarNode = sidebarDefinition?.panelPresentation === "sidebar" && sidebarDefinition.Panel ? sidebarTarget : null;
     const infoNode = nodeInfo ? nodeById.get(nodeInfo.nodeId) || null : null;
     const hasMultipleSelectedNodes = selectedNodeIds.size > 1;
     const selectedNodes = useMemo(() => nodes.filter((node) => selectedNodeIds.has(node.id)), [nodes, selectedNodeIds]);
@@ -538,7 +547,9 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         session,
         theme,
         dialogPanel,
-        setDialogNodeId,
+        sidebarPanel,
+        getPanelSetter,
+        setSidebarNodeId,
         isGenerating,
         expandedNodeIds: expandedBatchNodeIds,
         setExpandedNodeIds: setExpandedBatchNodeIds,
@@ -591,9 +602,10 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         setHoveredNodeId(null);
         setToolbarNodeId(null);
         setDialogNodeId(null);
+        setSidebarNodeId(null);
         setImagePreview(null);
         setRunningNodeId(null);
-    }, [cancelPendingConnectionCreate, setRunningNodeId]);
+    }, [cancelPendingConnectionCreate, setRunningNodeId, setSidebarNodeId]);
     useLayoutEffect(() => registerCanvasClear(session, onCleared), [session, onCleared]);
 
     const copySelectedNodes = useCallback(async () => {
@@ -787,7 +799,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         if (wasClick && clickedNodeId) {
             const clickedNode = nodesRef.current.find((node) => node.id === clickedNodeId);
             const clickedDefinition = clickedNode ? getNodeDefinition(clickedNode.type) : undefined;
-            if (clickedDefinition?.hidePanel || clickedDefinition?.panelPresentation === "fullscreen") {
+            if (clickedDefinition?.hidePanel || clickedDefinition?.panelPresentation) {
                 // Clicking a display-only plugin node selects it without opening a lower panel.
                 setDialogNodeId((current) => (current === clickedNodeId ? current : null));
             } else if (clickedNode?.type !== CanvasNodeType.Group) {
@@ -997,6 +1009,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 setHoveredNodeId(null);
                 setToolbarNodeId(null);
                 setDialogNodeId(null);
+                sidebarPanel?.close();
                 nodeInfo?.close();
                 setPendingConnectionCreate(null);
             }
@@ -1004,7 +1017,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [commandOptions, copySelectedNodes, nodeInfo, pasteClipboard, redoCanvas, selectedConnectionId, session, setConnecting, undoCanvas]);
+    }, [commandOptions, copySelectedNodes, nodeInfo, pasteClipboard, redoCanvas, selectedConnectionId, session, setConnecting, sidebarPanel, undoCanvas]);
 
     const handleConnectStart = useCallback(
         (event: ReactMouseEvent, nodeId: string, handleType: "source" | "target") => {
@@ -1093,7 +1106,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     }, []);
 
     return (
-        <main className="isolate flex h-full min-h-0 overflow-hidden" style={{ background: theme.canvas.background, color: theme.node.text }}>
+        <main className="relative isolate flex h-full min-h-0 overflow-hidden" style={{ background: theme.canvas.background, color: theme.node.text }}>
             {view ? <CanvasSidePanel view={view} /> : null}
             <section className="relative min-w-0 flex-1 overflow-hidden">
                 {view ? <CanvasChrome session={session} view={view} /> : null}
@@ -1261,6 +1274,11 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
                 <AssetPickerModal parentSignal={commandOptions.scope.signal} open={assetPickerOpen} onInsert={handleAssetInsert} onClose={() => setAssetPickerOpen(false)} />
             </section>
+            {sidebarNode && <aside aria-label={`${sidebarNode.title}侧栏`} data-canvas-no-zoom data-canvas-shortcuts-ignore
+                className="absolute inset-y-0 right-0 z-[70] flex min-h-0 w-[min(80dvw,25rem)] shrink-0 flex-col border-l md:relative md:w-[min(42dvw,25rem)]"
+                style={{ background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}>
+                {renderPluginPanel(sidebarNode)}
+            </aside>}
         </main>
     );
 }

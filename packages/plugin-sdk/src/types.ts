@@ -176,7 +176,7 @@ export type CanvasNodeContext = {
     transact: (ops: CanvasDocumentOp[], options?: CanvasTransactionOptions & { signal?: AbortSignal }) => Promise<CanvasSnapshot>;
     // AI 生成能力(生图/生视频/生文本),复用宿主模型配置
     models: PluginModels;
-    // 打开/关闭本节点下方的自定义 Panel(需在节点定义里提供 Panel)
+    // 打开/关闭本节点的自定义 Panel(需在节点定义里提供 Panel)
     openPanel: () => void;
     closePanel: () => void;
     // 插件私有持久化,按插件 id 命名空间隔离
@@ -288,8 +288,8 @@ export type CanvasNodeDefinition = {
     // 整体省略时使用主题填充、普通边框与底部渐变；函数同步读取只读节点。
     appearance?: CanvasNodeAppearance | ((node: ReadonlyCanvasNode) => CanvasNodeAppearance);
     contentOverflow?: "hidden" | "visible";
-    /** 全屏面板由节点操作显式打开。 */
-    panelPresentation?: "fullscreen";
+    /** 全屏面板和右侧非模态面板都由节点操作显式打开。 */
+    panelPresentation?: "fullscreen" | "sidebar";
     autoOpenPanel?: boolean; // 为 true 时:单击节点自动打开自定义 Panel(默认仅内置节点单击自动打开)
     // 复用宿主内置生成面板;与自定义 Panel 二选一(同时提供时优先 Panel)
     useBuiltinPanel?: CanvasBuiltinPanelConfig;
@@ -303,7 +303,7 @@ export type CanvasNodeDefinition = {
     keepAspectRatio?: (node: ReadonlyCanvasNode) => boolean;
     // 渲染
     Content?: ComponentType<CanvasNodeContentProps>;
-    Panel?: ComponentType<CanvasNodePanelProps>; // 节点下方面板(自定义)
+    Panel?: ComponentType<CanvasNodePanelProps>; // 自定义节点面板
     onDoubleClick?: (ctx: CanvasNodeContext) => boolean; // 返回 true 表示已处理
 };
 

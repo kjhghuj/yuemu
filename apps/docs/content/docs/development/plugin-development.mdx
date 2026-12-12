@@ -245,7 +245,8 @@ export const note: CanvasNodeDefinition = {
 };
 ```
 
-- `Content` 是节点主体，`Panel` 是节点下方的面板；不需要面板时设 `hidePanel: true`。
+- `Content` 是节点主体，`Panel` 默认显示在节点下方；不需要面板时设 `hidePanel: true`。
+- 自定义 `Panel` 可设置 `panelPresentation: "sidebar"`，用 `ctx.openPanel()` 打开画布右侧非模态面板。面板仍绑定发起节点，选择其他节点不会切换它，组件通过 `onClose()` 收起。全屏模式则使用 `panelPresentation: "fullscreen"`。
 - `useBuiltinPanel: { mode: "image" | "video" | "text" | "audio" }` 可复用内置生成面板。
 - 节点状态存在 `metadata` 中，用 `ctx.updateMetadata(patch)` 修改，会进入撤销历史并随画布保存。
 - 颜色使用 `ctx.theme`（如 `ctx.theme.node.text`、`ctx.theme.node.muted`、`ctx.theme.node.stroke`），不要写死黑白，保证浅色和深色主题都正常。

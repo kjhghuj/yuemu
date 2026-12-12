@@ -105,6 +105,20 @@ test("能力句柄校验输入输出，调用方关闭后拒绝", async () => {
     await host.scope.close();
 });
 
+test("节点贡献可登记固定在画布右侧的非模态面板", async () => {
+    const registry = new ExtensionRegistry();
+    const host = instance(registry, "builtin");
+    host.register({ extensionPoints: [nodes] });
+    const plugin = instance(registry, "one");
+    plugin.extensions.contribute(nodes, { id: "one:director", value: {
+        type: "one:director", title: "导演", icon: null, defaultSize: { width: 340, height: 600 },
+        Panel: () => null, panelPresentation: "sidebar",
+    } });
+    assert.equal(registry.query(nodes, binding())[0]?.value.panelPresentation, "sidebar");
+    await plugin.scope.close();
+    await host.scope.close();
+});
+
 test("内置扩展点按固定作用域校验贡献", () => {
     assert.equal(nodes.scope, "project");
     assert.equal(themes.scope, "application");
