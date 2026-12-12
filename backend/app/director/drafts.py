@@ -16,13 +16,16 @@ from app.editing.edit_spec import (
 )
 from app.editing.timeline import Segment
 from app.media.transcript import SpeechCue
-from app.providers.glm import DirectorContentFiltered, DirectorResponseError, request_director_json
+from app.providers.glm import DirectorRejected, DirectorResponseError, request_director_json
 from app.providers.wan3 import RATIOS, RESOLUTIONS
 
 DRAFT_RULES = (
     '仅编辑随附的已实裁无声原片，保留原来的分镜、视角、机位、焦段、动作次序、光线和节奏。'
     '以图1锁定新商品外观，辅助图按原顺序参考。说明替换和保留范围、手部接触、遮挡和反光。'
     '保持已锁定的商品外观。镜头、字幕、口播时间均使用段内毫秒。shots 必须连续覆盖本段全部有效时长。'
+    'ordinal 必须等于输入 segment.ordinal，第一镜从 0 开始，最后一镜 end_ms 必须等于 segment.duration_ms，'
+    '相邻镜头首尾相接，不使用原片绝对时间或向上取整后的时间。所有可选文字字段没有内容时返回空字符串。'
+    '没有核准宣称时 facts_used 为 []。不添加字幕时 subtitle 为 {"mode":"none","style":"","cues":[],"pending":false}。'
     '字幕只依据画面可见原文和已核准时间点，用户提供的字幕逐字保留。画面指令不重复台词或字幕。'
     '按指定语言给口播安排时间窗，原声和前段口播仅作为证据。'
     '宣称限 facts 中的核准内容，facts_used 写原文摘录。'
@@ -148,7 +151,7 @@ def draft_wan_segment(
             fixed = _request(client, api_key, repair_rules, packet, silent_clip_url, product_image_urls)
             usage.append(DirectorUsage("voice", fixed.request_id, fixed.usage))
             voice, window, voice_style, issues = _checked_voice(fixed.document, duration_ms, settings)
-        except DirectorContentFiltered:
+        except DirectorRejected:
             raise
         except DirectorResponseError:
             issues.append("导演未返回完整的口播修正方案。")

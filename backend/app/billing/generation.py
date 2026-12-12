@@ -7,25 +7,37 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.billing.wallets import lock_wallet, record_movement
-from app.database.models import Asset, Order, PriceRule, Project, Quote, QuoteAsset, VideoJob, Wallet
+from app.database.models import Asset, DirectorPreview, Order, PriceRule, Project, Quote, QuoteAsset, VideoJob, Wallet
 from app.editing.timeline import TimelineError, required_segment_count
 from app.jobs.policy import generation_snapshot
+from app.jobs.segments import attach_plan
 
 QUOTE_LIFETIME = timedelta(minutes=10)
 
 
-def create_quote(
-    database: Session, *, owner_id: UUID, project_id: UUID, asset_ids: list[UUID], market: str,
-    language: str, resolution: str, ratio: str, brief: str,
-) -> tuple[Quote, int]:
+def generation_inputs(database: Session, owner_id: UUID, project_id: UUID, asset_ids: list[UUID],
+                      resolution: str, market: str, language: str) -> tuple[dict, tuple[Asset, ...]]:
     project = database.scalar(select(Project.id).where(
         Project.id == project_id, Project.owner_id == owner_id,
     ).with_for_update(read=True, key_share=True))
     if project is None:
         raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在或已删除。")
 
-    generation_snapshot(database, resolution, market, language)
-    duration_ms = _validate_inputs(database, owner_id, asset_ids)
+    return generation_snapshot(database, resolution, market, language), _validate_inputs(database, owner_id, asset_ids)
+
+
+def preview_inputs(asset_ids: list[UUID], market: str, language: str, resolution: str, ratio: str, brief: str,
+                   instruction: str) -> dict:
+    return dict(assets=list(map(str, asset_ids)), market=market, language=language, resolution=resolution,
+                ratio=ratio, brief=brief, instruction=instruction)
+
+
+def create_quote(
+    database: Session, *, owner_id: UUID, project_id: UUID, asset_ids: list[UUID], market: str,
+    language: str, resolution: str, ratio: str, brief: str,
+) -> tuple[Quote, int]:
+    _, assets = generation_inputs(database, owner_id, project_id, asset_ids, resolution, market, language)
+    duration_ms = assets[0].duration_ms
     price = database.get(PriceRule, resolution)
     if price is None:
         raise ApiError(422, "VIDEO_PRICE_UNAVAILABLE", "暂不支持这个清晰度。")
@@ -46,6 +58,7 @@ def create_quote(
 
 def queue_generation(
     database: Session, *, owner_id: UUID, quote_id: UUID, idempotency_key: str,
+    preview_id: UUID | None = None,
 ) -> tuple[VideoJob, Order, Quote, bool]:
     # 同一账号的资金变化和幂等判断都在锁住钱包后完成。
     wallet = lock_wallet(database, owner_id)
@@ -83,15 +96,24 @@ def queue_generation(
     if wallet.available_fen < quote.total_fen:
         raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
 
+    config = generation_snapshot(database, quote.resolution, quote.market, quote.language)
+    preview = database.get(DirectorPreview, preview_id) if preview_id else None
+    if preview_id and (not preview or preview.project_id != quote.project_id or preview.inputs != preview_inputs(
+        asset_ids, quote.market, quote.language, quote.resolution, quote.ratio, quote.brief, config["instruction"],
+    )):
+        raise ApiError(409, "DIRECTOR_PREVIEW_CHANGED", "素材、生成参数或导演设置已改变，请重新预览。")
     order = Order(owner_id=owner_id, quote_id=quote_id, idempotency_digest=digest, status="frozen", created_at=now)
     database.add(order)
     database.flush()
     job = VideoJob(
-        generation_config=generation_snapshot(database, quote.resolution, quote.market, quote.language),
+        generation_config=config,
         order_id=order.id, status="queued", progress=0, total_segments=required_segment_count(quote.duration_ms),
         message="排队中", created_at=now,
     )
     database.add(job)
+    if preview:
+        database.flush()
+        attach_plan(database, job, preview.plan)
     wallet.available_fen -= quote.total_fen
     wallet.frozen_fen += quote.total_fen
     record_movement(database, wallet, kind="freeze", amount=quote.total_fen, now=now,
@@ -104,7 +126,7 @@ def job_details():
     return select(VideoJob, Order, Quote).join(Order, Order.id == VideoJob.order_id).join(Quote, Quote.id == Order.quote_id)
 
 
-def _validate_inputs(database: Session, owner_id: UUID, asset_ids: list[UUID]) -> int:
+def _validate_inputs(database: Session, owner_id: UUID, asset_ids: list[UUID]) -> tuple[Asset, ...]:
     assets = {
         asset.id: asset for asset in database.scalars(
             select(Asset).where(Asset.id.in_(asset_ids), Asset.owner_id == owner_id, Asset.status == "ready")
@@ -128,4 +150,4 @@ def _validate_inputs(database: Session, owner_id: UUID, asset_ids: list[UUID]) -
         if image.sha256 in seen:
             raise ApiError(422, "IMAGE_ASSET_DUPLICATE", "商品图片中有重复文件。")
         seen.add(image.sha256)
-    return video.duration_ms
+    return tuple(assets[key] for key in asset_ids)

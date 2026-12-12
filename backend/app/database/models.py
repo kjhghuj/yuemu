@@ -362,6 +362,16 @@ class VideoOutput(Base):
         return f"outputs/{self.id}/cover.jpg"
 
 
+class DirectorPreview(Base):
+    __tablename__ = "director_previews"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    inputs: Mapped[dict] = mapped_column(JSONB)
+    plan: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class DirectorPlan(Base):
     __tablename__ = "director_plans"
 

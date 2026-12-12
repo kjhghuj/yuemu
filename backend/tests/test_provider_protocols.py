@@ -3,7 +3,7 @@ import unittest
 
 import httpx
 
-from app.providers.glm import DirectorResponseError, request_director_json
+from app.providers.glm import DirectorRejected, DirectorResponseError, request_director_json
 from app.providers.wan3 import Wan3Client, Wan3SubmissionUnknown
 
 
@@ -84,6 +84,17 @@ class Wan3ProtocolTest(unittest.TestCase):
 
 
 class GlmProtocolTest(unittest.TestCase):
+    def test_rejection_reports_business_code_without_leaking_credentials(self):
+        for message in ("余额不足", "Bearer test-key", "https://media.example/signed"):
+            with self.subTest(message=message):
+                def handle(_):
+                    return httpx.Response(429, json={"error": {"code": "1113", "message": message}})
+
+                with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+                    with self.assertRaisesRegex(DirectorRejected, "429.*1113") as caught:
+                        self.request(client)
+                self.assertEqual(message in str(caught.exception), message == "余额不足")
+
     def test_standard_api_sends_video_followed_by_images_and_reads_json_usage(self):
         def handle(request):
             self.assertEqual(str(request.url), "https://open.bigmodel.cn/api/paas/v4/chat/completions")

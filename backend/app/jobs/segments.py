@@ -29,6 +29,32 @@ def load_generation(
     return job, quote, assets, segments
 
 
+def plan_data(plan: PreparedVideoPlan, references: dict[int, str]) -> dict:
+    return {
+        "outline": {
+            **asdict(plan.outline), "warnings": [*plan.outline.warnings, *plan.warnings],
+            "review_messages": [segment.review_message for segment in plan.segments],
+            "draft_usage": [
+                asdict(usage) for prepared in plan.segments if prepared.draft for usage in prepared.draft.usage
+            ],
+        },
+        "segments": [
+            {
+                "ordinal": item.ordinal, "start_ms": span.start_ms, "end_ms": span.end_ms,
+                "reference_key": references[item.ordinal], "prompt": item.wan_prompt,
+                "voiceover": item.draft.voiceover if item.draft else None,
+                "edit_spec": item.draft.edit_spec if item.draft else None,
+            }
+            for item, span in zip(plan.segments, plan.outline.timeline.segments, strict=True)
+        ],
+    }
+
+
+def attach_plan(database: Session, job: VideoJob, data: dict) -> None:
+    database.add(DirectorPlan(job_id=job.id, outline=data["outline"], created_at=func.clock_timestamp()))
+    database.add_all(VideoSegment(job_id=job.id, **segment) for segment in data["segments"])
+
+
 def store_plan(database: Session, lease: JobLease, plan: PreparedVideoPlan, references: dict[int, str]) -> None:
     with database.begin():
         job, now = lock_leased_job(database, lease)
@@ -36,20 +62,7 @@ def store_plan(database: Session, lease: JobLease, plan: PreparedVideoPlan, refe
         quote = database.get(Quote, order.quote_id)
         if plan.source.duration_ms != quote.duration_ms or len(plan.segments) != job.total_segments:
             raise ValueError("导演方案与已报价的原片时间轴不一致。")
-        database.add(DirectorPlan(job_id=job.id, outline={
-            **asdict(plan.outline), "warnings": [*plan.outline.warnings, *plan.warnings],
-            "review_messages": [segment.review_message for segment in plan.segments],
-            "draft_usage": [
-                asdict(usage) for prepared in plan.segments if prepared.draft for usage in prepared.draft.usage
-            ],
-        }, created_at=now))
-        for prepared, span in zip(plan.segments, plan.outline.timeline.segments, strict=True):
-            database.add(VideoSegment(
-                job_id=job.id, ordinal=prepared.ordinal, start_ms=span.start_ms, end_ms=span.end_ms,
-                reference_key=references[prepared.ordinal], prompt=prepared.wan_prompt,
-                voiceover=prepared.draft.voiceover if prepared.draft else None,
-                edit_spec=prepared.draft.edit_spec if prepared.draft else None,
-            ))
+        attach_plan(database, job, plan_data(plan, references))
         job.step_failures = 0
         if issue := next((segment for segment in plan.segments if segment.wan_prompt is None), None):
             mark_review(job, f"第 {issue.ordinal} 段导演方案需要核对。")

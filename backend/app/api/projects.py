@@ -226,6 +226,7 @@ def _copy_node(node: dict) -> dict:
 
     if isinstance(metadata.get("yumu"), dict):
         metadata["yumu"] = {
-            key: value for key, value in metadata["yumu"].items() if key not in ("jobId", "pendingKey", "pendingQuoteId")
+            key: value for key, value in metadata["yumu"].items()
+            if key not in ("jobId", "pendingKey", "pendingQuoteId", "pendingPreviewId", "approvedPreviewId", "director")
         }
     return {**node, "metadata": metadata}

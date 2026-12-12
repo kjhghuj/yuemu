@@ -13,7 +13,7 @@ from app.editing.timeline import (
 )
 from app.media.analysis import SourceCues
 from app.media.transcript import SpeechCue
-from app.providers.glm import DirectorContentFiltered, DirectorResponse, DirectorResponseError, request_director_json
+from app.providers.glm import DirectorRejected, DirectorResponse, DirectorResponseError, request_director_json
 
 REVIEW_CORE_MS = 30_000
 REVIEW_OVERLAP_MS = 6_000
@@ -117,7 +117,7 @@ def plan_director_outline(
             response = _request(client, api_key, WINDOW_RULES, packet, clip.silent_video_url, product_image_urls)
             usage.append(DirectorUsage("window", response.request_id, response.usage))
             reviews.append(_checked_review(response.document, start, end, candidates))
-        except DirectorContentFiltered:
+        except DirectorRejected:
             raise
         except (DirectorResponseError, ValueError):
             reviews.append({**window, "readable": False, "scenes": [], "visible_subtitles": [], "prefer_ms": [], "avoid_ms": []})
@@ -170,7 +170,7 @@ def plan_director_outline(
             reasons = tuple(edit_text(row.get("reason"), 300, "剪点理由", required=True) for row in rows)
             timeline = TimelinePlan(segments)
             strategy = "glm_reviewed_candidates"
-        except DirectorContentFiltered:
+        except DirectorRejected:
             raise
         except (DirectorResponseError, ValueError):
             warnings.append("导演建议剪点未通过验证，已选可行的本机剪点，请检查剪点和口播。")

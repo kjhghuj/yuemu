@@ -14,7 +14,7 @@ from app.database.session import create_database_engine
 from app.jobs.generate import GenerationServices, process_generation
 from app.jobs.queue import JobLease, LeaseLost, claim_job, close_overdue_job, fail_job, renew_lease, retry_job
 from app.jobs.settings import WorkerSettings
-from app.providers.glm import DirectorContentFiltered
+from app.providers.glm import DirectorContentFiltered, DirectorRejected
 from app.providers.wan3 import Wan3Client
 from app.storage.oss import get_oss_storage
 
@@ -60,6 +60,8 @@ def _run_step(database: Session, lease: JobLease, services: GenerationServices) 
         raise
     except DirectorContentFiltered:
         fail_job(database, lease, message="内容审核未通过，已全额解冻。")
+    except DirectorRejected as error:
+        fail_job(database, lease, message=f"{error} 已全额解冻。")
     except SQLAlchemyError:
         # 提交回执丢失时由下一个租约重读已提交的记录。
         raise

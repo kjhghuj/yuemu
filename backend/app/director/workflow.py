@@ -12,7 +12,7 @@ from app.media.analysis import SourceCues, analyze_source
 from app.media.intake import MediaValidationError, VideoInfo, validate_product_images, validate_source_video
 from app.media.reference import WanReference, prepare_director_proxy, prepare_wan_reference
 from app.media.transcript import Transcript, read_srt, transcribe_source
-from app.providers.glm import DirectorContentFiltered, DirectorResponseError
+from app.providers.glm import DirectorRejected, DirectorResponseError
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +113,7 @@ def prepare_video_plan(
                     )
                     message = None
                     break
-                except DirectorContentFiltered:
+                except DirectorRejected:
                     raise
                 except DirectorResponseError:
                     message = "导演未返回可用的逐段草案，请复核该片段。"

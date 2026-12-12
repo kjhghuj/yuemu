@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.database.models import Asset, ProviderAttempt, Quote, VideoSegment
 from app.director.delivery_review import audit_delivery_clip
 from app.director.drafts import DirectorSettings
-from app.director.workflow import prepare_video_plan
+from app.director.workflow import PreparedVideoPlan, prepare_video_plan
 from app.editing.timeline import Segment
 from app.jobs.policy import model_cipher
 from app.jobs.publication import publish_delivery
@@ -24,10 +24,14 @@ from app.storage.oss import OssStorage
 
 
 @dataclass(frozen=True, slots=True)
-class GenerationServices:
+class DirectorServices:
     settings: WorkerSettings
     storage: OssStorage
     client: httpx.Client
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationServices(DirectorServices):
     wan: Wan3Client
 
 
@@ -75,14 +79,26 @@ def _prepare_plan(
     database: Session, lease: JobLease, services: GenerationServices, quote: Quote, assets: tuple[Asset, ...],
     folder: Path, prefix: str, deadline: datetime, instruction: str,
 ) -> None:
+    plan, references = prepare_plan_media(
+        services, DirectorSettings(quote.market, quote.language, quote.resolution, quote.ratio, quote.brief,
+                                   instruction=instruction), assets, folder, prefix, deadline,
+    )
+    store_plan(database, lease, plan, references)
+    if all(segment.wan_prompt is not None for segment in plan.segments):
+        save_checkpoint(database, lease, stage="video_generation", progress=35,
+                        message="剪辑方案已保存，等待视频生成。", next_run_at=datetime.now(UTC))
+
+
+def prepare_plan_media(
+    services: DirectorServices, settings: DirectorSettings, assets: tuple[Asset, ...],
+    folder: Path, prefix: str, deadline: datetime,
+) -> tuple[PreparedVideoPlan, dict[int, str]]:
     paths = _download_assets(services.storage, assets, folder)
     plan = prepare_video_plan(
         services.client, services.settings.glm_api_key.get_secret_value(), source=paths[0],
         product_paths=paths[1:], product_image_urls=_image_urls(services.storage, assets[1:], deadline),
-        workdir=folder, settings=DirectorSettings(
-            quote.market, quote.language, quote.resolution, quote.ratio, quote.brief, instruction=instruction,
-        ),
-        publish_review_video=lambda path: _publish_proxy(services.storage, prefix, path, deadline),
+        workdir=folder, settings=settings,
+        publish_review_video=lambda path: publish_proxy(services.storage, prefix, path, deadline),
         asr_model_dir=services.settings.asr_model_dir,
         draft_attempts=services.settings.step_attempts,
     )
@@ -91,10 +107,7 @@ def _prepare_plan(
         key = f"{prefix}/ref-{segment.ordinal}.mp4"
         services.storage.store_verified(key, segment.reference.path, "video/mp4")
         references[segment.ordinal] = key
-    store_plan(database, lease, plan, references)
-    if all(segment.wan_prompt is not None for segment in plan.segments):
-        save_checkpoint(database, lease, stage="video_generation", progress=35,
-                        message="剪辑方案已保存，等待视频生成。", next_run_at=datetime.now(UTC))
+    return plan, references
 
 
 def _process_segment(
@@ -165,7 +178,7 @@ def _poll_segment(
         services.client, services.settings.glm_api_key.get_secret_value(), clip=clip, review=technical,
         edit_spec=segment.edit_spec, voiceover=segment.voiceover, language=quote.language,
         image_urls=_image_urls(services.storage, images, deadline), workdir=folder,
-        publish_proxy=lambda proxy: _publish_proxy(services.storage, prefix, proxy, deadline),
+        publish_proxy=lambda proxy: publish_proxy(services.storage, prefix, proxy, deadline),
         asr_model_dir=services.settings.asr_model_dir,
     )
     if review["decision"] == "retry":
@@ -214,7 +227,7 @@ def _image_urls(storage: OssStorage, assets: tuple[Asset, ...], deadline: dateti
     return tuple(storage.sign_download(asset.object_key, deadline) for asset in assets)
 
 
-def _publish_proxy(storage: OssStorage, prefix: str, path: Path, deadline: datetime) -> str:
+def publish_proxy(storage: OssStorage, prefix: str, path: Path, deadline: datetime) -> str:
     key = f"{prefix}/{path.name}"
     storage.store_checked(key, path, "video/mp4", path.stat().st_size)
     return storage.sign_download(key, deadline)

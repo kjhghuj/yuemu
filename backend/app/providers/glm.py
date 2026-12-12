@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -12,7 +13,11 @@ class DirectorResponseError(RuntimeError):
     pass
 
 
-class DirectorContentFiltered(DirectorResponseError):
+class DirectorRejected(DirectorResponseError):
+    """供应商明确拒绝请求，不能当成草案格式错误继续调用。"""
+
+
+class DirectorContentFiltered(DirectorRejected):
     """供应商拦截本次内容。"""
 
 
@@ -63,7 +68,20 @@ def request_director_json(
             raise DirectorResponseError("导演答复含连接凭据，已拒绝。")
         document = json.loads(answer)
     except httpx.HTTPStatusError as error:
-        raise DirectorResponseError(f"智谱请求返回 HTTP {error.response.status_code}。") from error
+        status = error.response.status_code
+        try:
+            detail = error.response.json()["error"]
+            code = str(detail.get("code", ""))
+            message = detail.get("message", "")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            code, message = "", ""
+        suffix = f"（{code}）" if re.fullmatch(r"[0-9]+", code) else ""
+        if (not isinstance(message, str) or api_key in message or re.search(
+            r"https?://|data:|bearer|[A-Za-z0-9_-]{20,}", message, re.I,
+        )):
+            message = ""
+        cls = DirectorRejected if 400 <= status < 500 else DirectorResponseError
+        raise cls(f"智谱 HTTP {status}{suffix}。{message}") from error
     except (httpx.RequestError, IndexError, KeyError, TypeError, ValueError) as error:
         raise DirectorResponseError("智谱未返回可读取的导演方案。") from error
 
