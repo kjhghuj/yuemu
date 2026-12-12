@@ -1,0 +1,422 @@
+from datetime import datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Text
+from sqlalchemy import UniqueConstraint, false, func
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_users_email"),
+        CheckConstraint("email <> '' AND email = lower(btrim(email))", name="ck_users_normalized_email"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    email: Mapped[str] = mapped_column(Text)
+    nickname: Mapped[str] = mapped_column(Text)
+    avatar_url: Mapped[str | None] = mapped_column(Text)
+    is_admin: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    is_disabled: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    admin_failed_attempts: Mapped[int] = mapped_column(server_default="0")
+    admin_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    admin_last_counter: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EmailCode(Base):
+    __tablename__ = "email_codes"
+    __table_args__ = (
+        CheckConstraint("email <> '' AND email = lower(btrim(email))", name="ck_email_codes_normalized_email"),
+        CheckConstraint("length(code_digest) = 64", name="ck_email_codes_digest_length"),
+        CheckConstraint("attempts >= 0", name="ck_email_codes_nonnegative_attempts"),
+        CheckConstraint("expires_at > issued_at", name="ck_email_codes_expiry"),
+    )
+
+    email: Mapped[str] = mapped_column(Text, primary_key=True)
+    generation: Mapped[UUID]
+    code_digest: Mapped[str] = mapped_column(Text)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(server_default="0")
+
+
+class EmailCodeSource(Base):
+    __tablename__ = "email_code_sources"
+    __table_args__ = (CheckConstraint("length(source_digest) = 64", name="ck_email_code_sources_digest_length"),)
+
+    source_digest: Mapped[str] = mapped_column(Text, primary_key=True)
+    recent_sends: Mapped[list[datetime]] = mapped_column(ARRAY(DateTime(timezone=True)))
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+    __table_args__ = (
+        CheckConstraint("length(token_digest) = 64", name="ck_user_sessions_digest_length"),
+        CheckConstraint("expires_at > created_at", name="ck_user_sessions_expiry"),
+        Index("ix_user_sessions_user_id", "user_id"),
+    )
+
+    token_digest: Mapped[str] = mapped_column(Text, primary_key=True)
+    admin_verified_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    admin_key_digest: Mapped[str | None] = mapped_column(Text)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    admin_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(Text)
+    target: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
+
+
+class SystemSetting(Base):
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class Project(Base):
+    __tablename__ = "projects"
+    __table_args__ = (
+        CheckConstraint("version > 0", name="ck_projects_positive_version"),
+        Index("ix_projects_owner_updated", "owner_id", "updated_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    title: Mapped[str] = mapped_column(Text)
+    version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ProjectVersion(Base):
+    __tablename__ = "project_versions"
+    __table_args__ = (
+        CheckConstraint("version > 0", name="ck_project_versions_positive_version"),
+        CheckConstraint("jsonb_typeof(document) = 'object'", name="ck_project_versions_document_object"),
+    )
+
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(Text)
+    document: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Asset(Base):
+    __tablename__ = "assets"
+    __table_args__ = (
+        CheckConstraint("kind IN ('video', 'image')", name="ck_assets_kind"),
+        CheckConstraint("status IN ('pending', 'ready', 'rejected')", name="ck_assets_status"),
+        CheckConstraint("size > 0", name="ck_assets_size"),
+        CheckConstraint("expires_at > created_at", name="ck_assets_expiry"),
+        Index("ix_assets_owner_created", "owner_id", "created_at", "id"),
+        Index("ix_assets_expires_at", "expires_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(Text)
+    filename: Mapped[str] = mapped_column(Text)
+    content_type: Mapped[str] = mapped_column(Text)
+    size: Mapped[int]
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    duration_ms: Mapped[int | None]
+    status: Mapped[str] = mapped_column(Text)
+    reject_reason: Mapped[str | None] = mapped_column(Text)
+    sha256: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def staging_key(self) -> str:
+        return f"staging/{self.owner_id}/{self.id}"
+
+    @property
+    def object_key(self) -> str:
+        return f"assets/{self.owner_id}/{self.id}"
+
+
+class Wallet(Base):
+    __tablename__ = "wallets"
+    __table_args__ = (CheckConstraint("available_fen >= 0 AND frozen_fen >= 0", name="ck_wallets_balances"),)
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    available_fen: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    frozen_fen: Mapped[int] = mapped_column(BigInteger, server_default="0")
+
+
+class PriceRule(Base):
+    __tablename__ = "price_rules"
+    __table_args__ = (CheckConstraint("unit_price_fen > 0", name="ck_price_rules_unit_price"),)
+
+    resolution: Mapped[str] = mapped_column(Text, primary_key=True)
+    unit_price_fen: Mapped[int] = mapped_column(BigInteger)
+
+
+class Quote(Base):
+    __tablename__ = "quotes"
+    __table_args__ = (
+        CheckConstraint("duration_ms >= 2000 AND duration_ms < 45000", name="ck_quotes_duration"),
+        CheckConstraint("unit_price_fen > 0 AND total_fen > 0", name="ck_quotes_price"),
+        CheckConstraint("expires_at > created_at", name="ck_quotes_expiry"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    project_id: Mapped[UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    market: Mapped[str] = mapped_column(Text)
+    language: Mapped[str] = mapped_column(Text)
+    resolution: Mapped[str] = mapped_column(Text)
+    ratio: Mapped[str] = mapped_column(Text)
+    brief: Mapped[str] = mapped_column(Text)
+    duration_ms: Mapped[int]
+    unit_price_fen: Mapped[int] = mapped_column(BigInteger)
+    total_fen: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def billable_seconds(self) -> int:
+        return (self.duration_ms + 999) // 1_000
+
+
+class QuoteAsset(Base):
+    __tablename__ = "quote_assets"
+    __table_args__ = (
+        UniqueConstraint("quote_id", "asset_id", name="uq_quote_assets_asset"),
+        CheckConstraint("position >= 0", name="ck_quote_assets_position"),
+    )
+
+    quote_id: Mapped[UUID] = mapped_column(ForeignKey("quotes.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[UUID] = mapped_column(ForeignKey("assets.id"), index=True)
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint("quote_id", name="uq_orders_quote"),
+        UniqueConstraint("owner_id", "idempotency_digest", name="uq_orders_owner_request"),
+        CheckConstraint("status IN ('frozen', 'settled', 'released')", name="ck_orders_status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("wallets.user_id"))
+    quote_id: Mapped[UUID] = mapped_column(ForeignKey("quotes.id"))
+    idempotency_digest: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class VideoJob(Base):
+    __tablename__ = "video_jobs"
+    __table_args__ = (
+        UniqueConstraint("order_id", name="uq_video_jobs_order"),
+        CheckConstraint(
+            "status IN ('queued', 'generating', 'review', 'completed', 'failed', 'closed')",
+            name="ck_video_jobs_status",
+        ),
+        CheckConstraint("progress BETWEEN 0 AND 100", name="ck_video_jobs_progress"),
+        CheckConstraint("total_segments BETWEEN 1 AND 3", name="ck_video_jobs_segments"),
+        CheckConstraint(
+            "(lease_token IS NULL) = (lease_expires_at IS NULL)", name="ck_video_jobs_lease_pair",
+        ),
+        Index("ix_video_jobs_status_created", "status", "created_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"))
+    status: Mapped[str] = mapped_column(Text)
+    progress: Mapped[int]
+    stage: Mapped[str | None] = mapped_column(Text)
+    current_segment: Mapped[int | None]
+    total_segments: Mapped[int]
+    message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    lease_token: Mapped[UUID | None]
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    step_failures: Mapped[int] = mapped_column(server_default="0")
+    generation_config: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
+
+
+class WalletTransaction(Base):
+    __tablename__ = "wallet_transactions"
+    __table_args__ = (
+        UniqueConstraint("order_id", "type", name="uq_wallet_transactions_order_type"),
+        CheckConstraint(
+            "type IN ('recharge', 'freeze', 'consume', 'refund', 'unfreeze')", name="ck_wallet_transactions_type",
+        ),
+        CheckConstraint(
+            "amount_fen > 0 AND available_after_fen >= 0 AND frozen_after_fen >= 0",
+            name="ck_wallet_transactions_amounts",
+        ),
+        Index("ix_wallet_transactions_user_created", "user_id", "created_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("wallets.user_id"))
+    order_id: Mapped[UUID | None] = mapped_column(ForeignKey("orders.id"))
+    type: Mapped[str] = mapped_column(Text)
+    amount_fen: Mapped[int] = mapped_column(BigInteger)
+    available_after_fen: Mapped[int] = mapped_column(BigInteger)
+    frozen_after_fen: Mapped[int] = mapped_column(BigInteger)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RechargeProduct(Base):
+    __tablename__ = "recharge_products"
+    __table_args__ = (
+        CheckConstraint("price_fen IN (1000, 5000, 10000)", name="ck_recharge_products_price"),
+        CheckConstraint("purchase_url LIKE 'https://%'", name="ck_recharge_products_url"),
+    )
+
+    price_fen: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    purchase_url: Mapped[str | None] = mapped_column(Text)
+
+
+class RedemptionBatch(Base):
+    __tablename__ = "redemption_batches"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    price_fen: Mapped[int] = mapped_column(ForeignKey("recharge_products.price_fen"))
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RedemptionCode(Base):
+    __tablename__ = "redemption_codes"
+    __table_args__ = (
+        UniqueConstraint("code_digest", name="uq_redemption_codes_digest"),
+        UniqueConstraint("transaction_id", name="uq_redemption_codes_transaction"),
+        CheckConstraint("length(code_digest) = 64", name="ck_redemption_codes_digest"),
+        CheckConstraint("disabled_at IS NULL OR transaction_id IS NULL", name="ck_redemption_codes_state"),
+        Index("ix_redemption_codes_batch", "batch_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    batch_id: Mapped[UUID] = mapped_column(ForeignKey("redemption_batches.id"))
+    code_digest: Mapped[str] = mapped_column(Text)
+    transaction_id: Mapped[UUID | None] = mapped_column(ForeignKey("wallet_transactions.id"))
+    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CostRecord(Base):
+    __tablename__ = "cost_records"
+    __table_args__ = (
+        CheckConstraint("director_fen >= 0 AND storage_fen >= 0 AND platform_fen >= 0", name="ck_cost_amounts"),
+    )
+
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    director_fen: Mapped[int] = mapped_column(BigInteger)
+    storage_fen: Mapped[int] = mapped_column(BigInteger)
+    platform_fen: Mapped[int] = mapped_column(BigInteger)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class VideoOutput(Base):
+    __tablename__ = "video_outputs"
+    __table_args__ = (
+        UniqueConstraint("job_id", name="uq_video_outputs_job"),
+        CheckConstraint("review IN ('pending', 'approved', 'rejected')", name="ck_video_outputs_review"),
+        CheckConstraint("duration_ms BETWEEN 2000 AND 45000", name="ck_video_outputs_duration"),
+        CheckConstraint("expires_at > created_at", name="ck_video_outputs_expiry"),
+        Index("ix_video_outputs_expires_at", "expires_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("video_jobs.id"))
+    review: Mapped[str] = mapped_column(Text, server_default="pending")
+    duration_ms: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def video_key(self) -> str:
+        return f"outputs/{self.id}/video.mp4"
+
+    @property
+    def cover_key(self) -> str:
+        return f"outputs/{self.id}/cover.jpg"
+
+
+class DirectorPlan(Base):
+    __tablename__ = "director_plans"
+
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("video_jobs.id"), primary_key=True)
+    outline: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class VideoSegment(Base):
+    __tablename__ = "video_segments"
+    __table_args__ = (
+        UniqueConstraint("job_id", "ordinal", name="uq_video_segments_job_ordinal"),
+        CheckConstraint(
+            "ordinal BETWEEN 1 AND 3 AND start_ms >= 0 AND end_ms - start_ms BETWEEN 2000 AND 14999",
+            name="ck_video_segments_span",
+        ),
+        CheckConstraint("(result_key IS NULL) = (result_size IS NULL)", name="ck_video_segments_result"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("video_jobs.id"))
+    ordinal: Mapped[int]
+    start_ms: Mapped[int]
+    end_ms: Mapped[int]
+    reference_key: Mapped[str] = mapped_column(Text)
+    prompt: Mapped[str | None] = mapped_column(Text)
+    voiceover: Mapped[str | None] = mapped_column(Text)
+    edit_spec: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    result_key: Mapped[str | None] = mapped_column(Text)
+    result_size: Mapped[int | None]
+    tail_confirmed: Mapped[bool] = mapped_column(Boolean, server_default=false())
+
+
+class ProviderAttempt(Base):
+    __tablename__ = "provider_attempts"
+    __table_args__ = (
+        UniqueConstraint("segment_id", "number", name="uq_provider_attempts_segment_number"),
+        CheckConstraint("cost_fen >= 0", name="ck_provider_cost"),
+        UniqueConstraint("provider", "task_id", name="uq_provider_attempts_remote_task"),
+        CheckConstraint("number > 0", name="ck_provider_attempts_number"),
+        CheckConstraint(
+            "status IN ('submitting', 'submitted', 'completed', 'failed', 'unknown')",
+            name="ck_provider_attempts_status",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    segment_id: Mapped[UUID] = mapped_column(ForeignKey("video_segments.id"))
+    number: Mapped[int]
+    provider: Mapped[str] = mapped_column(Text)
+    cost_fen: Mapped[int | None] = mapped_column(BigInteger)
+    task_id: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    request: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    review: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    duration_ms: Mapped[int | None]
+    message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

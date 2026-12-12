@@ -1,0 +1,184 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
+
+from app.admin.access import Admin, audit
+from app.api.errors import ApiError
+from app.api.videos import JOB_DELAY
+from app.billing.wallets import lock_wallet, record_movement
+from app.database.models import (
+    CostRecord, Order, Project, ProviderAttempt, User, VideoJob, VideoOutput, VideoSegment, WalletTransaction,
+)
+from app.database.session import DatabaseSession
+from app.jobs.policy import ChannelSettings, GenerationLimits, read_setting, today_model_cost
+
+router = APIRouter()
+Fen = Annotated[int, Field(strict=True, ge=0)]
+
+
+class CostInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    director_fen: Fen
+    storage_fen: Fen
+    platform_fen: Fen
+    attempts: dict[UUID, Fen]
+
+
+class OrderReport(BaseModel):
+    order_id: UUID
+    job_id: UUID
+    status: str
+    finished_at: datetime | None
+    charged_fen: int
+    refunded_fen: int
+    costs: CostInput | None
+    total_cost_fen: int | None
+    gross_profit_fen: int | None
+
+
+class RefundInput(BaseModel):
+    reason: str = Field(pattern=r"\S")
+
+
+def _locked_order(database: DatabaseSession, order_id: UUID) -> Order:
+    order = database.get(Order, order_id, with_for_update=True)
+    if order is None:
+        raise ApiError(404, "ORDER_NOT_FOUND", "订单不存在。")
+    return order
+
+
+def _attempts(job_id: UUID):
+    return select(ProviderAttempt).join(VideoSegment).where(VideoSegment.job_id == job_id)
+
+
+@router.get("/orders/{order_id}")
+def order_report(order_id: UUID, database: DatabaseSession) -> OrderReport:
+    row = database.execute(
+        select(Order, VideoJob.id, CostRecord).join(VideoJob, VideoJob.order_id == Order.id)
+        .outerjoin(CostRecord, CostRecord.order_id == Order.id).where(Order.id == order_id)
+    ).one_or_none()
+    if row is None:
+        raise ApiError(404, "ORDER_NOT_FOUND", "订单不存在。")
+    order, job_id, record = row
+    entries = dict(database.execute(select(WalletTransaction.type, WalletTransaction.amount_fen)
+                                    .where(WalletTransaction.order_id == order_id)).all())
+    charged, refunded = entries.get("consume", 0), entries.get("refund", 0)
+    costs = total = None
+    if record:
+        attempts = {item.id: item.cost_fen for item in database.scalars(_attempts(job_id))}
+        costs = CostInput(
+            director_fen=record.director_fen, storage_fen=record.storage_fen,
+            platform_fen=record.platform_fen, attempts=attempts,
+        )
+        total = sum(attempts.values()) + costs.director_fen + costs.storage_fen + costs.platform_fen
+    return OrderReport(
+        order_id=order_id, job_id=job_id, status=order.status, finished_at=order.finished_at,
+        charged_fen=charged, refunded_fen=refunded, costs=costs, total_cost_fen=total,
+        gross_profit_fen=charged - refunded - total if total is not None else None,
+    )
+
+
+@router.put("/orders/{order_id}/costs")
+def reconcile(order_id: UUID, body: CostInput, database: DatabaseSession, admin: Admin) -> OrderReport:
+    order = _locked_order(database, order_id)
+    if order.finished_at is None:
+        raise ApiError(409, "ORDER_OPEN", "订单尚未结束，无法核算最终成本。")
+    job_id = database.scalar(select(VideoJob.id).where(VideoJob.order_id == order_id))
+    attempts = list(database.scalars(_attempts(job_id)))
+    if set(body.attempts) != {item.id for item in attempts}:
+        raise ApiError(422, "INVALID_ATTEMPTS", "请逐笔核对本订单全部视频模型调用费用，包含失败和重做。")
+    for item in attempts:
+        item.cost_fen = body.attempts[item.id]
+    database.merge(CostRecord(
+        order_id=order_id, recorded_at=database.scalar(select(func.clock_timestamp())),
+        director_fen=body.director_fen, storage_fen=body.storage_fen, platform_fen=body.platform_fen,
+    ))
+    audit(database, admin, "核对订单成本", str(order_id))
+    database.flush()
+    result = order_report(order_id, database)
+    database.commit()
+    return result
+
+
+@router.post("/orders/{order_id}/refund")
+def refund(order_id: UUID, body: RefundInput, database: DatabaseSession, admin: Admin) -> OrderReport:
+    order = _locked_order(database, order_id)
+    if order.status != "settled":
+        raise ApiError(409, "ORDER_NOT_SETTLED", "仅已结算订单支持退款。")
+    report = order_report(order_id, database)
+    if report.refunded_fen:
+        return report
+    if not report.charged_fen:
+        raise ApiError(409, "CONSUME_MISSING", "未找到原始扣费流水。")
+    wallet = lock_wallet(database, order.owner_id)
+    wallet.available_fen += report.charged_fen
+    record_movement(
+        database, wallet, kind="refund", amount=report.charged_fen,
+        now=database.scalar(select(func.clock_timestamp())), note="视频订单退款", order_id=order.id,
+    )
+    audit(database, admin, "订单全额退款", f"{order_id} {body.reason.strip()}")
+    database.flush()
+    result = order_report(order_id, database)
+    database.commit()
+    return result
+
+
+class Overview(BaseModel):
+    user_count: int
+    project_count: int
+    job_count: int
+    output_count: int
+    today_recharge_fen: int
+    today_consume_fen: int
+    today_refund_fen: int
+    today_cost_fen: int
+    budget_reached: bool
+    low_balance_channels: list[str]
+    today_unreconciled_count: int
+    today_gross_profit_fen: int | None
+    today_success_rate: float | None
+    job_statuses: dict[str, int]
+    delayed_count: int
+    expired_leases: int
+
+
+@router.get("/overview")
+def overview(database: DatabaseSession) -> Overview:
+    now = database.scalar(select(func.now()))
+    start = database.scalar(select(func.date_trunc("day", func.now(), "Asia/Shanghai")))
+    amounts = dict(database.execute(
+        select(WalletTransaction.type, func.sum(WalletTransaction.amount_fen))
+        .where(WalletTransaction.created_at >= start).group_by(WalletTransaction.type)
+    ).all())
+    jobs = dict(database.execute(select(VideoJob.status, func.count()).group_by(VideoJob.status)).all())
+    # 费用归入订单结束日，补录和更正不改变成本归属。
+    closed, delivered, known, overhead = database.execute(
+        select(func.count(Order.id), func.count().filter(Order.status == "settled"), func.count(CostRecord.order_id),
+               func.sum(CostRecord.storage_fen + CostRecord.platform_fen))
+        .outerjoin(CostRecord, CostRecord.order_id == Order.id).where(Order.finished_at >= start)
+    ).one()
+    model_cost = today_model_cost(database)
+    budget = GenerationLimits(**read_setting(database, "limits")).daily_budget_fen
+    channels = ChannelSettings(**read_setting(database, "channels"))
+    net = amounts.get("consume", 0) - amounts.get("refund", 0)
+    return Overview(
+        budget_reached=budget is not None and model_cost >= budget,
+        low_balance_channels=[name for name, item in channels.balances.items() if item.balance_fen <= item.alert_fen],
+        user_count=database.scalar(select(func.count()).select_from(User)),
+        project_count=database.scalar(select(func.count()).select_from(Project)),
+        job_count=sum(jobs.values()), output_count=database.scalar(select(func.count()).select_from(VideoOutput)),
+        today_recharge_fen=amounts.get("recharge", 0), today_consume_fen=amounts.get("consume", 0),
+        today_refund_fen=amounts.get("refund", 0), today_cost_fen=model_cost, today_unreconciled_count=closed - known,
+        today_gross_profit_fen=net - model_cost - (overhead or 0) if known == closed else None,
+        today_success_rate=delivered / closed if closed else None, job_statuses=jobs,
+        delayed_count=database.scalar(select(func.count()).select_from(VideoJob).where(
+            VideoJob.status.in_(("queued", "generating", "review")), VideoJob.created_at < now - JOB_DELAY,
+        )),
+        expired_leases=database.scalar(select(func.count()).select_from(VideoJob).where(
+            VideoJob.status == "generating", VideoJob.lease_expires_at <= now,
+        )),
+    )

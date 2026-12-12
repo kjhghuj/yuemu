@@ -1,0 +1,92 @@
+"""迁移自 SV3.0 的字幕时间和声音指令识别。"""
+import re
+from decimal import Decimal
+
+
+_CAPTION_CLOCK = r'\d+(?::\d{1,2}){0,2}(?:[.,]\d{1,3})?'
+_CAPTION_LABEL = re.compile(r'字幕|subtitles|captions', re.I)
+_SECTION_HEADING = re.compile(r'^\s*(?:【([^】]+)】|#{1,6}\s+(.+?)|([^\d：:。！？!?\n]{1,70})[：:]|[一二三四五]、(.+?))\s*$')
+_TIMED_CAPTION = re.compile(
+    rf'(?<![\d.])(?P<start>{_CAPTION_CLOCK})[ \t]*(?P<start_unit>毫秒|ms|秒|s)?[ \t]*'
+    rf'(?P<separator>-->|[–—~～-]|至)[ \t]*(?P<end>{_CAPTION_CLOCK})[ \t]*(?P<end_unit>毫秒|ms|秒|s)?'
+    r'[ \t]*(?:[：:][ \t]*|[\r\n]+)[ \t]*(?P<text>[^\r\n]+)', re.I,
+)
+
+
+def _caption_ms(value, unit):
+    time = Decimal(0)
+    for field in value.replace(',', '.').split(':'):
+        time = time * 60 + Decimal(field)
+    return int(time if (unit or '').casefold() in ('毫秒', 'ms') else time * 1000)
+
+
+def _caption_section(source, index):
+    start = source.rfind('\n', 0, index) + 1
+    if _CAPTION_LABEL.search(source[start:index]):
+        return True
+    for line in reversed(source[:start].splitlines()):
+        heading = _SECTION_HEADING.fullmatch(line)
+        if heading:
+            return _CAPTION_LABEL.search(' '.join(filter(None, heading.groups()))) is not None
+    return None
+
+
+def _operator_subtitles(*instructions):
+    cues = []
+    quotes = {'"': '"', '“': '”', '「': '」', '『': '』'}
+    for source in instructions:
+        for match in _TIMED_CAPTION.finditer(source):
+            fields = match.groupdict()
+            wording = fields['text'].strip().removesuffix('\\').rstrip()
+            quoted = len(wording) > 1 and quotes.get(wording[0]) == wording[-1]
+            section = _caption_section(source, match.start())
+            if fields['separator'] != '-->' and not section and not (section is None and quoted):
+                continue
+            if quoted:
+                wording = wording[1:-1]
+            start = _caption_ms(fields['start'], fields['start_unit'] or fields['end_unit'])
+            end = _caption_ms(fields['end'], fields['end_unit'] or fields['start_unit'])
+            cues.append({'start_ms': start, 'end_ms': end, 'text': wording})
+    return cues
+
+
+def _subtitles_pending(cues, reviews, operator, previous):
+    if not isinstance(cues, list) or not cues or any(not isinstance(cue, dict) or cue.keys() != {'start_ms', 'end_ms', 'text'}
+                                                    or type(cue['start_ms']) is not int or type(cue['end_ms']) is not int for cue in cues):
+        return True
+    observed = [source for review in reviews for source in review.get('visible_subtitles', [])]
+    reviewed = previous['cues'] if previous and not previous.get('pending') else []
+    if any(approved not in cues for approved in operator):
+        return True
+    for cue in cues:
+        if cue in operator or cue in reviewed:
+            continue
+        if not any(abs(cue['start_ms'] - source['start_ms']) <= 350 and abs(cue['end_ms'] - source['end_ms']) <= 350
+                   for source in observed):
+            return True
+    return False
+
+
+def _explicit_subtitle_mode(*texts):
+    for value in filter(None, texts):
+        if re.search(r'(?:不要|无需|不需要|禁止|不添加|不加|取消)(?:任何|新的?|生成|英文|画面){0,3}字幕|no (?:new )?(?:subtitles|captions)', value, re.I):
+            return 'none'
+        if re.search(r'(?:英文|英语|新)字幕|字幕[^。！？\n]{0,45}(?:译|翻|润色|改为)|(?:替换|添加|叠加|烧录)字幕|(?:translate|replace|add|burn)[^.!?\n]{0,30}(?:subtitles|captions)', value, re.I):
+            return 'replace'
+    return None
+
+
+def _explicit_voice(value):
+    if not value:
+        return None
+    term = r'(?:口播|配音|女声|男声|画外音|旁白|voice[- ]?over|narration)'
+    old_voice = (r'(?:去除|移除|删除|清除|不要|不保留|消除)\s*(?:视频中?的?|全片的?)?\s*'
+                 r'(?:原片的?|原来的?|原有的?|原|旧)\s*(?:全部|所有)?\s*(?:人声|口播|配音|画外音|旁白)')
+    value = re.sub(old_voice, '', value, flags=re.I)
+    value = re.sub(r'(?:原片的?|原有的?|原|旧)\s*(?:口播|配音|画外音|旁白)', '', value, flags=re.I)
+    negative = (r'全片静音|整段静音|(?:无配音|无口播)(?!素材|文件|参考)|'
+                r'(?:不要|无需|不需要|不加|不添加|不生成|禁止|关闭|取消|去掉|去除)'
+                r'\s*(?:任何|新增|新的?|英文|英语|生成|添加){0,3}\s*' + term + rf'(?:\s*(?:和|与|或|、)?\s*{term})*' +
+                r'|\b(?:no|without) (?:new )?(?:voice[- ]?over|narration)\b')
+    matched = list(re.finditer(rf'(?P<off>{negative})|{term}', value, re.I))
+    return matched[-1].lastgroup != 'off' if matched else None

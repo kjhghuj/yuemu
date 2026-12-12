@@ -1,0 +1,97 @@
+import logging
+import signal
+from datetime import timedelta
+from threading import Event, Thread
+
+import httpx
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.database.session import create_database_engine
+from app.jobs.generate import GenerationServices, process_generation
+from app.jobs.queue import JobLease, LeaseLost, claim_job, close_overdue_job, fail_job, renew_lease, retry_job
+from app.jobs.settings import WorkerSettings
+from app.providers.glm import DirectorContentFiltered
+from app.providers.wan3 import Wan3Client
+from app.storage.oss import get_oss_storage
+
+logger = logging.getLogger(__name__)
+
+
+def _heartbeat(engine: Engine, lease: JobLease, settings: WorkerSettings, done: Event) -> None:
+    while not done.wait(settings.heartbeat_seconds):
+        try:
+            with Session(engine) as database:
+                renew_lease(database, lease, timedelta(seconds=settings.lease_seconds))
+        except LeaseLost:
+            return
+        except SQLAlchemyError:
+            logger.warning("任务 %s 心跳写入失败。", lease.job_id)
+
+
+def run_once(engine: Engine, services: GenerationServices) -> bool:
+    settings = services.settings
+    with Session(engine) as database:
+        closed = close_overdue_job(database)
+        lease = claim_job(database, timedelta(seconds=settings.lease_seconds))
+        if lease is None:
+            return closed is not None
+
+        done = Event()
+        heartbeat = Thread(target=_heartbeat, args=(engine, lease, settings, done), daemon=True)
+        heartbeat.start()
+        try:
+            _run_step(database, lease, services)
+        except LeaseLost:
+            logger.info("任务 %s 租约已失效，放弃本次写入。", lease.job_id)
+        finally:
+            done.set()
+            heartbeat.join()
+    return True
+
+
+def _run_step(database: Session, lease: JobLease, services: GenerationServices) -> None:
+    try:
+        process_generation(database, lease, services)
+    except LeaseLost:
+        raise
+    except DirectorContentFiltered:
+        fail_job(database, lease, message="内容审核未通过，已全额解冻。")
+    except SQLAlchemyError:
+        # 提交回执丢失时由下一个租约重读已提交的记录。
+        raise
+    except Exception as error:
+        logger.error("任务 %s 处理失败，异常类型 %s。", lease.job_id, type(error).__name__)
+        retry_job(
+            database, lease, delay=timedelta(seconds=services.settings.poll_seconds),
+            max_attempts=services.settings.step_attempts, message="视频处理失败，已全额解冻。",
+        )
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.WARNING)
+    settings = WorkerSettings()
+    storage = get_oss_storage()
+    engine = create_database_engine(Settings())
+    stopped = Event()
+    signal.signal(signal.SIGTERM, lambda *_: stopped.set())
+    signal.signal(signal.SIGINT, lambda *_: stopped.set())
+    try:
+        with httpx.Client(timeout=settings.request_timeout_seconds) as client:
+            wan = Wan3Client(client, settings.wan_api_key.get_secret_value())
+            services = GenerationServices(settings, storage, client, wan)
+            while not stopped.is_set():
+                try:
+                    if run_once(engine, services):
+                        continue
+                except SQLAlchemyError as error:
+                    logger.error("任务数据库操作失败，异常类型 %s。", type(error).__name__)
+                stopped.wait(settings.poll_seconds)
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    main()
