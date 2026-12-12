@@ -46,7 +46,7 @@ class ReviewClip:
 
 @dataclass(frozen=True, slots=True)
 class DirectorUsage:
-    stage: Literal["window", "outline"]
+    stage: Literal["window", "outline", "draft", "voice"]
     request_id: str | None
     tokens: dict | None
 

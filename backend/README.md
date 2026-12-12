@@ -48,6 +48,8 @@ OpenAPI 由实际注册的路由生成。当前提供健康检查和视频生成
 
 导演剪点规划通过 `app.director.outline.plan_director_outline` 执行。它根据无声复核窗口、商品图和可核实的原声时间码确认动作落点，再从已知候选点中选出剪点。不合规或跨口播的建议回退到服务端备选方案，并记录原因和已有的调用用量。
 
+逐段草案由 `app.director.drafts.draft_wan_segment` 生成。导演根据实际参考片编写镜头、替换、字幕和声音方案，后续段沿用已核对的商品外观。时间码和核准商品宣称通过校验后，`build_wan_prompt` 才生成可供 Wan3 使用的提示词。
+
 ## 视频选项与模型协议
 
 `GET /api/v1/videos/options` 返回视频生成支持的市场、语言、分辨率和画幅。智谱导演适配器使用 GLM-5.4 标准 API 接收视频与商品图，并读取 JSON 方案和模型用量。[智谱 GLM-5.4 文档](https://docs.bigmodel.cn/cn/guide/models/glm-5.4)

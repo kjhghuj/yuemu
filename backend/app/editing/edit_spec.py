@@ -39,7 +39,7 @@ def validate_window(value, duration_ms, label):
     return {'start_ms': start, 'end_ms': end}
 
 
-def _subtitle(value, duration_ms, *, segment):
+def validate_subtitle(value, duration_ms, *, segment):
     allowed = {'mode', 'style', 'cues', 'pending'}
     if segment:
         allowed.add('tail_text')
@@ -84,7 +84,7 @@ def validate_edit_spec(value, duration_ms, *, segment=False):
         raise ValueError('V3.0 导演编辑方案格式无效。')
     spec = {
         'product_lock': edit_text(value.get('product_lock'), 1500, '商品外观基准', required=True),
-        'subtitle': _subtitle(value.get('subtitle'), duration_ms, segment=segment),
+        'subtitle': validate_subtitle(value.get('subtitle'), duration_ms, segment=segment),
         'voice_style': edit_text(value.get('voice_style', ''), 600, '配音风格'),
     }
     if segment:

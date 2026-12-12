@@ -58,7 +58,10 @@ def request_director_json(
             raise DirectorContentFiltered("智谱内容审核拦截了本次导演请求。")
         if finish != "stop":
             raise DirectorResponseError("智谱未返回完整的导演方案。")
-        document = json.loads(choice["message"]["content"])
+        answer = choice["message"]["content"]
+        if isinstance(answer, str) and api_key and api_key in answer:
+            raise DirectorResponseError("导演答复含连接凭据，已拒绝。")
+        document = json.loads(answer)
     except httpx.HTTPStatusError as error:
         raise DirectorResponseError(f"智谱请求返回 HTTP {error.response.status_code}。") from error
     except (httpx.RequestError, IndexError, KeyError, TypeError, ValueError) as error:
