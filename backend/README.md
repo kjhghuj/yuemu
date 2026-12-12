@@ -42,6 +42,8 @@ OpenAPI 由实际注册的路由生成。当前提供健康检查和视频生成
 
 `app.media.reference.prepare_wan_reference` 从已校验的原片和分段时间轴制作 Wan3 无声参考片。它会实测输出时长、视频轨、编码、帧数和文件大小，校验通过后才发布到任务目录，并返回 SHA-256。
 
+原声时间码可通过 `app.media.transcript.read_srt` 读取人工字幕，或由 `transcribe_source` 在独立进程内用本地模型转写。ASR 沿用原片时钟对齐选中的音轨，提取句尾和停顿，并标记低置信度条目。选用 ASR 时安装 `.[asr]`，并传入已准备好的多语种 CTranslate2 模型目录。也可以传入单独准备的 ASR 环境的 Python 路径。 [Faster Whisper 本地模型说明](https://github.com/SYSTRAN/faster-whisper#model-download)
+
 ## 视频选项与模型协议
 
 `GET /api/v1/videos/options` 返回视频生成支持的市场、语言、分辨率和画幅。智谱导演适配器使用 GLM-5.4 标准 API 接收视频与商品图，并读取 JSON 方案和模型用量。[智谱 GLM-5.4 文档](https://docs.bigmodel.cn/cn/guide/models/glm-5.4)
