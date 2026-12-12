@@ -25,6 +25,14 @@ export type Asset = {
     expires_at: string;
 };
 
+type VideoOption = { value: string; label: string };
+export type VideoOptions = {
+    markets: readonly VideoOption[];
+    languages: readonly VideoOption[];
+    resolutions: readonly VideoOption[];
+    ratios: readonly string[];
+};
+
 export type VideoQuoteRequest = {
     project_id: string;
     video_asset_id: string;

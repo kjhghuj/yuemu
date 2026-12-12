@@ -37,21 +37,41 @@ export function fetchQuote(ctx: CanvasNodeContext, generatorId = ctx.node.id): P
     });
 }
 
-/** 提交生成：按最新报价建立任务。幂等键先写入画布再发请求，结果不明时重试不会重复扣费。 */
-export async function startJob(ctx: CanvasNodeContext, nodeId = ctx.node.id): Promise<VideoJob> {
-    const key = read<GeneratorData>(ctx.getNode(nodeId)).pendingKey || nanoid();
-    await saveNode<GeneratorData>(ctx, nodeId, { pendingKey: key });
+const submissions = new Map<string, Promise<VideoJob>>();
+
+export function startJob(ctx: CanvasNodeContext, nodeId = ctx.node.id, quote?: VideoQuote): Promise<VideoJob> {
+    const id = `${ctx.getSnapshot().projectId}:${nodeId}`;
+    const active = submissions.get(id);
+    if (active) return active;
+    const submission = submit(ctx, nodeId, quote).finally(() => submissions.delete(id));
+    submissions.set(id, submission);
+    return submission;
+}
+
+async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote) {
+    const pending = read<GeneratorData>(ctx.getNode(nodeId));
+    let key = pending.pendingKey;
+    let quoteId = pending.pendingQuoteId;
+    if (!key || !quoteId) {
+        const selected = quote ?? await fetchQuote(ctx, nodeId);
+        if (!selected.can_generate) throw new ApiError(422, "余额不足，请先充值");
+        key = nanoid();
+        quoteId = selected.quote_id;
+        await saveNode<GeneratorData>(ctx, nodeId, { pendingKey: key, pendingQuoteId: quoteId });
+    }
+    // 先确认云端画布保存成功，响应丢失时才能用原报价和原提交编号续查。
+    await ctx.plugin.canvas().flush();
+    const clear = { pendingKey: null, pendingQuoteId: null };
+    let job: VideoJob;
     try {
-        const quote = await fetchQuote(ctx, nodeId);
-        // 余额是否足够以后端报价为准，不足时不提交任务。
-        if (!quote.can_generate) throw new ApiError(422, "余额不足，请先充值");
-        const job = await api.createJob(quote.quote_id, key);
-        await saveNode<GeneratorData>(ctx, nodeId, { jobId: job.job_id, pendingKey: null });
-        void useWalletStore.getState().refresh();
-        return job;
+        job = await api.createJob(quoteId, key);
     } catch (error) {
-        // 服务端明确拒绝时作废幂等键，下次按新的报价重新提交；网络异常保留，以便安全重试。
-        if (error instanceof ApiError && error.status < 500) await saveNode<GeneratorData>(ctx, nodeId, { pendingKey: null });
+        if (error instanceof ApiError && [404, 409, 422].includes(error.status)) {
+            await saveNode<GeneratorData>(ctx, nodeId, clear);
+        }
         throw error;
     }
+    await saveNode<GeneratorData>(ctx, nodeId, { jobId: job.job_id, ...clear });
+    void useWalletStore.getState().refresh();
+    return job;
 }

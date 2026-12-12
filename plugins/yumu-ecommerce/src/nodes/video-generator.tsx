@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import type { CanvasDocumentOp, CanvasNodeContentProps, CanvasNodeContext, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
-import { DEFAULT_VIDEO_OPTIONS, formatFen, JOB_ACTIVE, useWalletStore, VIDEO_LANGUAGES, VIDEO_MARKETS, VIDEO_RATIOS, VIDEO_RESOLUTIONS, type VideoJob, type VideoQuote } from "@infinite-canvas/yumu-client";
+import { api, DEFAULT_VIDEO_OPTIONS, formatFen, JOB_ACTIVE, useWalletStore, type VideoJob, type VideoOptions, type VideoQuote } from "@infinite-canvas/yumu-client";
 import { fetchQuote, inputsReady, readInputs, startJob, type Inputs } from "../lib/generation";
 import { useJob } from "../lib/jobs";
 import { buildNode, connect } from "../lib/node-build";
@@ -50,7 +50,8 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const data = read<GeneratorData>(ctx.node);
     const inputs = currentInputs(ctx);
     const ready = inputsReady(inputs);
-    const [quote, setQuote] = useState<{ value: VideoQuote | null; error?: string }>({ value: null });
+    const [options, setOptions] = useState<VideoOptions | null>();
+    const [quote, setQuote] = useState<{ value: VideoQuote | null; signature?: string; error?: string }>({ value: null });
     // version 用于提交失败、从充值页返回后主动重新报价。
     const [version, setVersion] = useState(0);
     const [submitting, setSubmitting] = useState(false);
@@ -59,30 +60,38 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const { job, error: pollError } = useJob(data.jobId);
     const { market, language, resolution, ratio } = optionsOf(ctx.node);
     const active = Boolean(job && JOB_ACTIVE.includes(job.status));
-    const signature = JSON.stringify([inputs.videoAssetId, inputs.imageAssetIds, market, language, resolution, ratio]);
+    const pending = Boolean(data.pendingKey && data.pendingQuoteId);
+    const signature = JSON.stringify([inputs.videoAssetId, inputs.imageAssetIds, market, language, resolution, ratio, data.brief]);
+    const supported = options?.markets.some((item) => item.value === market) && options.languages.some((item) => item.value === language)
+        && options.resolutions.some((item) => item.value === resolution) && options.ratios.includes(ratio);
     const patch = (value: Partial<GeneratorData>) => void save<GeneratorData>(ctx, value).catch(() => undefined);
 
     useEffect(() => {
         setBrief(data.brief);
     }, [data.brief]);
     useEffect(() => {
-        setQuote((current) => ({ ...current, error: undefined }));
-        if (!ready) {
-            setQuote({ value: null });
-            return;
-        }
+        let current = true;
+        void api.getVideoOptions().then(
+            (value) => { if (current) setOptions(value); },
+            () => { if (current) setOptions(null); },
+        );
+        return () => { current = false; };
+    }, [version]);
+    useEffect(() => {
+        setQuote({ value: null });
+        if (!ready || !supported || pending || active) return;
         let current = true;
         const timer = window.setTimeout(() => {
             void fetchQuote(ctx).then(
-                (value) => { if (current) setQuote({ value }); },
-                (error: unknown) => { if (current) setQuote((state) => ({ value: null, error: errorMessage(error) })); },
+                (value) => { if (current) setQuote({ value, signature }); },
+                (error: unknown) => { if (current) setQuote({ value: null, error: errorMessage(error) }); },
             );
         }, 400);
         return () => {
             current = false;
             window.clearTimeout(timer);
         };
-    }, [signature, version]);
+    }, [signature, version, supported, pending, active, ready]);
     // 从充值页回到画布后刷新余额与报价，素材和参数保持不变。
     useEffect(() => {
         const resume = () => {
@@ -106,7 +115,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
         setSubmitting(true);
         setError("");
         try {
-            await startJob(ctx);
+            await startJob(ctx, ctx.node.id, price ?? undefined);
         } catch (error: unknown) {
             setError(errorMessage(error));
             setVersion((value) => value + 1);
@@ -116,13 +125,15 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     };
 
     const { theme } = ctx;
-    const price = quote.value;
+    const price = quote.signature === signature && brief === data.brief ? quote.value : null;
+    const optionError = options === null ? "无法获取生成选项" : options && !options.resolutions.length
+        ? "当前暂停接单" : options && !supported ? "请重新选择可用的生成参数" : null;
     return (
         <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="SV 电商视频" status={active && job ? <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span> : undefined}>
-            <Options theme={theme} label="市场" value={market} options={VIDEO_MARKETS} columns={3} onChange={(market) => patch({ market })} />
-            <Options theme={theme} label="语言" value={language} options={VIDEO_LANGUAGES} columns={5} onChange={(language) => patch({ language })} />
-            <Options theme={theme} label="清晰度" value={resolution} options={VIDEO_RESOLUTIONS} columns={3} onChange={(resolution) => patch({ resolution })} />
-            <Options theme={theme} label="画幅" value={ratio} options={VIDEO_RATIOS.map((ratio) => ({ value: ratio, label: ratio }))} columns={3} onChange={(ratio) => patch({ ratio })} />
+            <Options theme={theme} label="市场" value={market} options={options?.markets ?? []} columns={3} onChange={(market) => patch({ market })} />
+            <Options theme={theme} label="语言" value={language} options={options?.languages ?? []} columns={5} onChange={(language) => patch({ language })} />
+            <Options theme={theme} label="清晰度" value={resolution} options={options?.resolutions ?? []} columns={3} onChange={(resolution) => patch({ resolution })} />
+            <Options theme={theme} label="画幅" value={ratio} options={(options?.ratios ?? []).map((ratio) => ({ value: ratio, label: ratio }))} columns={3} onChange={(ratio) => patch({ ratio })} />
             <Textarea
                 value={brief}
                 rows={2}
@@ -132,7 +143,14 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                 onChange={(event) => setBrief(event.target.value)}
                 onBlur={() => { if (brief !== data.brief) patch({ brief }); }}
             />
-            {!ready ? (
+            {active ? null : pending ? (
+                <p role="status" className="text-muted-foreground">正在确认上次提交。重试将沿用原报价和参数。</p>
+            ) : optionError ? (
+                <p role="alert" className="flex items-center justify-between text-destructive">
+                    {optionError}
+                    <Button type="button" size="xs" variant="ghost" onClick={() => setVersion((v) => v + 1)}>刷新</Button>
+                </p>
+            ) : !ready ? (
                 <p className="rounded-xl border border-dashed p-3 text-center text-muted-foreground" style={{ borderColor: theme.node.stroke }}>请先接入参考视频和商品图片</p>
             ) : quote.error ? (
                 <p role="alert" className="flex items-center gap-2 rounded-xl border p-3 text-destructive" style={{ borderColor: theme.node.stroke }}>
@@ -166,9 +184,9 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                     ) : null}
                     {!job && pollError ? <p role="alert" className="text-destructive">任务记录不存在或已过期，请重新生成。</p> : null}
                     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
-                    <Button type="button" className={`w-full ${primaryAction}`} disabled={!ready || !price?.can_generate || submitting} onClick={() => void generate()}>
+                    <Button type="button" className={`w-full ${primaryAction}`} disabled={submitting || (!pending && (!ready || !supported || !price?.can_generate))} onClick={() => void generate()}>
                         {submitting ? <Spinner /> : <Sparkles />}
-                        {submitting ? "正在提交…" : price ? `一键生成视频 · ${formatFen(price.total_fen)}` : "一键生成视频"}
+                        {submitting ? "正在提交…" : pending ? "重试上次提交" : price ? `一键生成视频 · ${formatFen(price.total_fen)}` : "一键生成视频"}
                     </Button>
                 </>
             )}

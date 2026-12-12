@@ -36,7 +36,7 @@ export function JobProgress({ job, error, theme }: { job?: VideoJob; error?: str
             <div className="flex items-center gap-2">
                 {error ? null : <Spinner />}
                 <span className="font-medium">{title}</span>
-                {job && job.total_segments ? <span className="ml-auto shrink-0" style={{ color: theme.node.muted }}>第 {job.current_segment ?? 0} / {job.total_segments} 段</span> : null}
+                {job?.current_segment && job.total_segments ? <span className="ml-auto shrink-0" style={{ color: theme.node.muted }}>第 {job.current_segment} / {job.total_segments} 段</span> : null}
             </div>
             <div className="h-1.5 overflow-hidden rounded-full" style={{ background: theme.node.stroke }}>
                 <div className="h-full rounded-full bg-gradient-to-r from-brand to-electric transition-[width] duration-500 ease-linear" style={{ width: `${Math.min(100, Math.max(0, job?.progress ?? 0))}%` }} />

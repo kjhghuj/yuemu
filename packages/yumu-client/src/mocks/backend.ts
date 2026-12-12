@@ -5,7 +5,7 @@ import { nanoid } from "nanoid";
 import type { AdminLog, AdminOverview, AdminSiteSettings, AdminTransaction, AdminUser, AdminVideoJob, DirectorInfo, ModelInfo, ModelSave, Price, YumuAdminApi } from "../api/admin";
 import type { Asset, Project, RedeemCode, Transaction, User, VideoJob, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet } from "../api/types";
 import { ApiError, type YumuApi } from "../api/http";
-import { isToday, JOB_STAGES } from "../constants";
+import { isToday, JOB_STAGES, VIDEO_LANGUAGES, VIDEO_MARKETS, VIDEO_RATIOS, VIDEO_RESOLUTIONS } from "../constants";
 
 type MockUser = User & { disabled: boolean; created_at: string };
 type MockProject = Project & { owner: string };
@@ -249,6 +249,9 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             await ready;
             return Promise.all(owned(state.assets, (await currentUser()).id).map(publicAsset));
         },
+        async getVideoOptions() {
+            return { markets: VIDEO_MARKETS, languages: VIDEO_LANGUAGES, resolutions: VIDEO_RESOLUTIONS, ratios: VIDEO_RATIOS };
+        },
         async quoteVideo(request) {
             await ready;
             const user = await currentUser();
@@ -273,6 +276,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             await ready;
             const user = await currentUser();
             const existing = Object.values(state.jobs).find((item) => item.userId === user.id && item.idempotencyKey === idempotencyKey);
+            if (existing && existing.data.quote_id !== quoteId) fail(409, "提交编号已用于其他报价");
             if (existing) return { ...existing.data };
             const entry = state.quotes[quoteId];
             if (!entry || entry.userId !== user.id) fail(404, "报价已失效，请重新获取报价");

@@ -30,6 +30,7 @@ export type GeneratorData = {
     jobId?: string | null;
     /** 提交中保留的幂等键：网络异常后重试不会重复建立任务、重复扣费。 */
     pendingKey?: string | null;
+    pendingQuoteId?: string | null;
     /** 已完成的历史版本，按生成顺序排列。 */
     history: HistoryVersion[];
 };

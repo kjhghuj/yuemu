@@ -1,7 +1,7 @@
 // 后端接口统一入口：所有请求带 /api/v1 前缀，已登录时附带令牌。
 import type { YumuAdminApi } from "./admin";
 import type {
-    Asset, Project, RechargeProduct, SiteSettings, Transaction, User, VideoJob, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet,
+    Asset, Project, RechargeProduct, SiteSettings, Transaction, User, VideoJob, VideoOptions, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet,
 } from "./types";
 
 /** 后端返回的业务错误；message 是可直接展示的说明。 */
@@ -25,6 +25,7 @@ export type YumuApi = {
     /** 申请直传地址、上传文件、确认上传三步的合并入口；尺寸与时长由调用方探测后随 meta 提交。 */
     uploadAsset(meta: { filename: string; content_type: string; size: number; width?: number; height?: number; duration_ms?: number }, file: Blob, signal?: AbortSignal, onProgress?: (fraction: number) => void): Promise<Asset>;
     listAssets(): Promise<Asset[]>;
+    getVideoOptions(): Promise<VideoOptions>;
     quoteVideo(request: VideoQuoteRequest): Promise<VideoQuote>;
     createJob(quoteId: string, idempotencyKey: string): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
@@ -114,6 +115,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
             return request("POST", "/assets/complete", { asset_id }, signal);
         },
         listAssets: () => request("GET", "/assets"),
+        getVideoOptions: () => request("GET", "/videos/options"),
         quoteVideo: (body) => request("POST", "/videos/quote", body),
         createJob: (quoteId, idempotencyKey) => request("POST", "/videos/jobs", { quote_id: quoteId, idempotency_key: idempotencyKey }),
         getJob: (id) => request("GET", `/videos/jobs/${param(id)}`),
