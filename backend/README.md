@@ -96,6 +96,10 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 `POST /api/v1/videos/jobs` 提交报价和 `idempotency_key`。服务端重新检查报价、素材和余额，在同一事务里创建订单与排队任务、冻结余额并记录流水。同一账号用同一个提交编号重试时返回原任务，每份报价只可创建一笔订单。`GET /api/v1/videos/jobs/{id}` 查询持久化进度，`GET /api/v1/wallet` 和 `GET /api/v1/wallet/transactions` 返回账号余额与流水。
 
+## 任务租约
+
+任务执行基础位于 `app.jobs.queue`。领取时以 PostgreSQL 锁串行判断全站三项、单账号一项的配额。Worker 用当前租约更新状态或续期，租约过期后可被重领，旧租约随即失效。`close_overdue_job` 关闭超过 24 小时的开放任务并原子解冻余额。实际处理和定时调用由 Worker 进程驱动。
+
 ## 数据库迁移
 
 迁移依次创建账号与画布、验证码与会话、素材、价格与报价、钱包与流水、订单和视频任务。画布内容以 JSONB 快照保存，项目记录对应的版本号，保存时在同一个事务里更新项目版本并写入快照。

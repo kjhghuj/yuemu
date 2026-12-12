@@ -217,6 +217,9 @@ class VideoJob(Base):
         ),
         CheckConstraint("progress BETWEEN 0 AND 100", name="ck_video_jobs_progress"),
         CheckConstraint("total_segments BETWEEN 1 AND 3", name="ck_video_jobs_segments"),
+        CheckConstraint(
+            "(lease_token IS NULL) = (lease_expires_at IS NULL)", name="ck_video_jobs_lease_pair",
+        ),
         Index("ix_video_jobs_status_created", "status", "created_at", "id"),
     )
 
@@ -229,6 +232,9 @@ class VideoJob(Base):
     total_segments: Mapped[int]
     message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    lease_token: Mapped[UUID | None]
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class WalletTransaction(Base):
