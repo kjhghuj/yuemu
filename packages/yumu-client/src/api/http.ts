@@ -31,8 +31,8 @@ export type YumuApi = {
     getVideoOptions(): Promise<VideoOptions>;
     quoteVideo(request: VideoQuoteRequest): Promise<VideoQuote>;
     directorChannel: ChannelAdapter;
-    directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[] }): Promise<{ reply: string; brief: string }>;
-    directorPreview(body: VideoQuoteRequest): Promise<DirectorPreview>;
+    directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[] }, signal?: AbortSignal): Promise<{ reply: string; brief: string }>;
+    directorPreview(body: VideoQuoteRequest, signal?: AbortSignal): Promise<DirectorPreview>;
     createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
     listOutputs(): Promise<VideoOutput[]>;
@@ -150,8 +150,8 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
                 return directorChannels(settings);
             },
         },
-        directorChat: (body) => request("POST", "/videos/director/chat", body),
-        directorPreview: (body) => request("POST", "/videos/director/preview", body),
+        directorChat: (body, signal) => request("POST", "/videos/director/chat", body, signal),
+        directorPreview: (body, signal) => request("POST", "/videos/director/preview", body, signal),
         createJob: (quoteId, idempotencyKey, previewId) => request("POST", "/videos/jobs", {
             quote_id: quoteId, idempotency_key: idempotencyKey, preview_id: previewId,
         }),

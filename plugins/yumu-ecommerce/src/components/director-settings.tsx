@@ -1,41 +1,15 @@
-import { Check, RefreshCw, Settings2 } from "lucide-react";
+import { Check, RefreshCw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@infinite-canvas/plugin-sdk/ui/dialog";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import type { ModelChannel } from "@infinite-canvas/shared/channels";
 import { api } from "@infinite-canvas/yumu-client";
 import { errorMessage } from "../lib/node-data";
 import { Spinner } from "./asset-picker";
 
-type OnChannelSaved = (model: string, changed: boolean) => void;
-
-export function DirectorSettings({ disabled, onSaved }: { disabled?: boolean; onSaved?: OnChannelSaved }) {
-    const [open, setOpen] = useState(false);
-    const [saving, setSaving] = useState(false);
-    return (
-        <Dialog open={open} onOpenChange={(value) => { if (!saving) setOpen(value); }}>
-            <DialogTrigger asChild>
-                <Button type="button" size="icon-xs" variant="ghost" aria-label="导演设置" title="导演设置" disabled={disabled}>
-                    <Settings2 className="size-4" />
-                </Button>
-            </DialogTrigger>
-            <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl sm:max-w-lg"
-                data-canvas-no-zoom data-canvas-shortcuts-ignore
-                onPointerDown={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-                <header className="space-y-1.5 pr-6">
-                    <DialogTitle>导演设置</DialogTitle>
-                    <DialogDescription>用于当前账号的导演对话、分镜和审核。Wan3 渠道保持不变。</DialogDescription>
-                </header>
-                {open && <ChannelForm saving={saving} setSaving={setSaving} close={() => setOpen(false)} onSaved={onSaved} />}
-            </DialogContent>
-        </Dialog>
-    );
-}
-
-function ChannelForm({ close, onSaved, saving, setSaving }: {
-    close: () => void;
-    onSaved?: OnChannelSaved;
+export function DirectorSettings({ onBack, onSaved, saving, setSaving }: {
+    onBack: () => void;
+    onSaved: (model: string, changed: boolean) => Promise<void>;
     saving: boolean;
     setSaving: (value: boolean) => void;
 }) {
@@ -116,8 +90,8 @@ function ChannelForm({ close, onSaved, saving, setSaving }: {
                 groups: [{ ...group, apiKey: key.trim(), models: [{ name: model.trim(), capability: "text" }] }],
             }]);
             const next = channel.groups[0].models[0].name;
-            onSaved?.(next, reset || !reuse || !!key.trim() || next !== currentModel);
-            close();
+            await onSaved(next, reset || !reuse || !!key.trim() || next !== currentModel);
+            onBack();
         } catch (cause) {
             setError(errorMessage(cause));
         } finally {
@@ -131,7 +105,8 @@ function ChannelForm({ close, onSaved, saving, setSaving }: {
     const matches = model === currentModel || models?.includes(model) ? models
         : models?.filter((name) => name.toLowerCase().includes(search));
     return (
-        <>
+        <div className="space-y-4">
+            <p className="text-xs text-muted-foreground">设置用于当前账号的导演对话、分镜和审核，不会更改 Wan3 渠道。</p>
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-y py-3 text-sm">
                 <span className="text-muted-foreground">{hasPersonalKey ? "当前个人模型" : "当前平台默认模型"}</span>
                 <span className="min-w-0 font-medium break-all">{currentModel}</span>
@@ -197,13 +172,13 @@ function ChannelForm({ close, onSaved, saving, setSaving }: {
                 </fieldset>
             )}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            <footer className="flex items-center justify-end gap-2 border-t pt-4">
-                {hasPersonalKey && !reset && <Button variant="ghost" className="mr-auto" size="sm" disabled={saving} onClick={() => { clearList(); setReset(true); }}>恢复默认</Button>}
-                <Button variant="ghost" size="sm" disabled={saving} onClick={() => reset ? setReset(false) : close()}>取消</Button>
-                <Button size="sm" disabled={saving || (!reset && (!ready || !model.trim() || listing))} onClick={() => void save()}>
+            <footer className="flex flex-wrap items-center justify-end gap-1.5 border-t pt-3">
+                {hasPersonalKey && !reset && <Button type="button" variant="ghost" className="mr-auto" size="xs" disabled={saving} onClick={() => { clearList(); setReset(true); }}>恢复默认</Button>}
+                <Button type="button" variant="ghost" size="xs" disabled={saving} onClick={() => reset ? setReset(false) : onBack()}>取消</Button>
+                <Button type="button" size="sm" disabled={saving || (!reset && (!ready || !model.trim() || listing))} onClick={() => void save()}>
                     {saving ? <><Spinner />正在保存…</> : reset ? "确认恢复" : "保存设置"}
                 </Button>
             </footer>
-        </>
+        </div>
     );
 }

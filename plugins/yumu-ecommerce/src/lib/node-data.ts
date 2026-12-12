@@ -50,8 +50,8 @@ export const read = <T extends object>(node: ReadonlyCanvasNode | null | undefin
 export const write = <T extends object>(node: ReadonlyCanvasNode | null | undefined, patch: Partial<T>) => ({ yumu: { ...read<T>(node), ...patch } }) as CanvasNodeMetadata;
 /** 以节点最新数据合并写入，异步回调里也不会覆盖期间的其他修改。 */
 /** 以目标节点最新数据合并写入，异步回调里也不会覆盖期间的其他修改；结果节点据此更新上游的生成节点。 */
-export const saveNode = <T extends object>(ctx: CanvasNodeContext, nodeId: string, patch: Partial<T>) => ctx.transact([{ type: "update_node", id: nodeId, metadata: write<T>(ctx.getNode(nodeId), patch) }]);
-export const save = <T extends object>(ctx: CanvasNodeContext, patch: Partial<T>) => saveNode<T>(ctx, ctx.node.id, patch);
+export const saveNode = <T extends object>(ctx: CanvasNodeContext, nodeId: string, patch: Partial<T>, signal?: AbortSignal) => ctx.transact([{ type: "update_node", id: nodeId, metadata: write<T>(ctx.getNode(nodeId), patch) }], { signal });
+export const save = <T extends object>(ctx: CanvasNodeContext, patch: Partial<T>, signal?: AbortSignal) => saveNode<T>(ctx, ctx.node.id, patch, signal);
 
 export const errorMessage = (error: unknown) => (error instanceof Error && error.message ? error.message : "操作未完成，请稍后重试");
 
