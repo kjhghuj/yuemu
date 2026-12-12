@@ -334,7 +334,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             if (record && record.status !== "active") fail(422, "兑换码已被使用或已停用");
             const priceFen = demo ? Number(demo[1]) * 100 : record?.price_fen ?? 0;
             if (!priceFen) fail(422, "兑换码无效，请核对后重试");
-            if (record) Object.assign(record, { status: "used", used_by: user.id, used_at: now() });
+            if (record) Object.assign(record, { status: "used", used_by: user.email, used_at: now() });
             const wallet = state.wallets[user.id];
             wallet.available_fen += priceFen;
             addTransaction(user.id, "recharge", priceFen, "兑换充值");
@@ -353,15 +353,20 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
     const publicUser = ({ disabled: _disabled, created_at: _created, ...user }: MockUser): User => user;
 
     const admin: YumuAdminApi = {
+        async verify() { await currentUser(true); },
         async overview() {
             await ready;
             await currentUser(true);
             await settleDue();
             const sum = (type: Transaction["type"]) => state.transactions.filter((item) => item.type === type && isToday(item.created_at)).reduce((value, item) => value + item.amount_fen, 0);
+            const finished = Object.values(state.jobs).filter((item) => item.settledAt && isToday(item.settledAt));
+            const cost = finished.reduce((value, item) => value + item.costFen, 0);
             return {
                 user_count: state.users.length, project_count: Object.keys(state.projects).length, job_count: Object.keys(state.jobs).length, output_count: Object.keys(state.outputs).length,
                 today_recharge_fen: sum("recharge"), today_consume_fen: sum("consume"),
-                today_cost_fen: Object.values(state.jobs).filter((item) => item.settledAt && isToday(item.settledAt)).reduce((value, item) => value + item.costFen, 0),
+                today_cost_fen: cost,
+                today_gross_profit_fen: sum("consume") - sum("refund") - cost,
+                today_success_rate: finished.length ? finished.filter((item) => item.data.status === "completed").length / finished.length : null,
             };
         },
         async listUsers() {

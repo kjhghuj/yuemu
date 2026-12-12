@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
@@ -35,6 +36,10 @@ class LoginInput(SendCodeInput):
 class LoginResponse(BaseModel):
     token: str
     user: AccountResponse
+
+
+class CurrentAccount(AccountResponse):
+    admin_verified: bool
 
 
 @router.post("/send-code", operation_id="sendLoginCode", status_code=204, responses={
@@ -78,9 +83,13 @@ def login(body: LoginInput, response: Response, database: DatabaseSession, setti
 
 
 @router.get("/me", operation_id="getCurrentAccount", responses={401: {"model": ErrorResponse}})
-def get_current_account(user: CurrentUser, response: Response) -> AccountResponse:
+def get_current_account(
+    user: CurrentUser, response: Response, database: DatabaseSession, digest: SessionDigest,
+) -> CurrentAccount:
     response.headers["Cache-Control"] = "no-store"
-    return AccountResponse.model_validate(user)
+    session = database.get(UserSession, digest) if user.is_admin else None
+    verified = bool(session and session.admin_verified_until and session.admin_verified_until > datetime.now(UTC))
+    return CurrentAccount(**AccountResponse.model_validate(user).model_dump(), admin_verified=verified)
 
 
 @router.post("/logout", operation_id="logout", status_code=204)

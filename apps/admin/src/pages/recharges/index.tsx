@@ -14,11 +14,10 @@ const filters = [
 export default function RechargesPage() {
     const [filter, setFilter] = useState<(typeof filters)[number]["value"]>("recharges");
     const { data, failed, reload } = useAdminList(useCallback(async () => {
-        const [recharges, codes, users] = await Promise.all([admin.listRecharges(), admin.listCodes("used"), admin.listUsers()]);
-        const emailOf = (id: string | null) => users.find((user) => user.id === id)?.email ?? "";
+        const [recharges, codes] = await Promise.all([admin.listRecharges(), admin.listCodes("used")]);
         return {
             recharges: recharges.map((item): Row => ({ id: item.id, created_at: item.created_at, email: item.user_email, amount: item.amount_fen, note: item.note, extra: `到账后 ${formatFen(item.balance_after_fen)}` })),
-            codes: codes.map((item): Row => ({ id: item.id, created_at: item.used_at ?? item.created_at, email: emailOf(item.used_by), amount: item.price_fen, note: item.code, extra: "" })),
+            codes: codes.map((item): Row => ({ id: item.id, created_at: item.used_at ?? item.created_at, email: item.used_by ?? "", amount: item.price_fen, note: `库存编号 ${item.id}`, extra: "" })),
         };
     }, []));
     const rows = data?.[filter];

@@ -66,7 +66,7 @@ function putFile(url: string, file: Blob, headers: Record<string, string> | unde
     });
 }
 
-export function createHttpApi(baseUrl: string, getToken: () => string | null): { api: YumuApi; admin: YumuAdminApi } {
+export function createHttpApi(baseUrl: string, getToken: () => string | null, onError?: (error: ApiError) => void): { api: YumuApi; admin: YumuAdminApi } {
     const base = baseUrl.replace(/\/+$/, "");
 
     async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -81,7 +81,11 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null): {
             },
             body: body === undefined ? undefined : JSON.stringify(body),
         });
-        if (!response.ok) throw await toApiError(response);
+        if (!response.ok) {
+            const error = await toApiError(response);
+            if (token && token === getToken()) onError?.(error);
+            throw error;
+        }
         return response.status === 204 ? (undefined as T) : response.json();
     }
     const param = (value: string) => encodeURIComponent(value);
@@ -123,6 +127,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null): {
     };
 
     const admin: YumuAdminApi = {
+        verify: (code) => request("POST", "/admin/verify", { code }),
         overview: () => request("GET", "/admin/overview"),
         listUsers: () => request("GET", "/admin/users"),
         setUserDisabled: (id, disabled) => request("POST", `/admin/users/${param(id)}/disabled`, { disabled }),

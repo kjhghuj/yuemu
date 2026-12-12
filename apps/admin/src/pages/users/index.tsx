@@ -49,6 +49,8 @@ export default function UsersPage() {
                                     <TableCell className={`${cell} text-right`}>
                                         {user.id === me?.id ? (
                                             <span className="text-xs text-muted-foreground" title="不能停用当前登录的账号">当前账号</span>
+                                        ) : user.is_admin ? (
+                                            <span className="text-xs text-muted-foreground">受保护账号</span>
                                         ) : user.disabled ? (
                                             <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(() => admin.setUserDisabled(user.id, false), `已启用 ${user.email}`, reload)}>启用</Button>
                                         ) : (

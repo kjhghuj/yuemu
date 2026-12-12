@@ -1,41 +1,37 @@
-import { useCallback } from "react";
-import { admin, formatFen, isToday, JOB_ACTIVE } from "@infinite-canvas/yumu-client";
+import { admin, formatFen, type AdminOverview } from "@infinite-canvas/yumu-client";
 import { AdminPage, ListState, StatCard, useAdminList } from "../../components/admin-ui";
 
-type Summary = {
-    overview: Awaited<ReturnType<typeof admin.overview>>;
-    /** 今日结束的任务数与其中成功的数量；进行中的任务不计入成功率。 */
-    finished: number;
-    succeeded: number;
-    running: number;
-};
-
 export default function OverviewPage() {
-    // 读取函数需要保持同一引用，否则每次渲染都会重新读取。
-    const { data, failed, reload } = useAdminList(useCallback(async (): Promise<Summary> => {
-        const [overview, jobs] = await Promise.all([admin.overview(), admin.listJobs()]);
-        const finished = jobs.filter((job) => isToday(job.created_at) && !JOB_ACTIVE.includes(job.status));
-        return { overview, finished: finished.length, succeeded: finished.filter((job) => job.status === "completed").length, running: jobs.filter((job) => isToday(job.created_at) && JOB_ACTIVE.includes(job.status)).length };
-    }, []));
+    const { data, failed, reload } = useAdminList(admin.overview);
     return (
-        <AdminPage title="数据概览" description="今日收支与平台数据，模型成本来自生成任务的实际调用。">
+        <AdminPage title="数据概览" description="按北京时间统计今日收支，模型成本以已核对的账单为准。">
             <ListState data={data} failed={failed} onRetry={reload}>
-                {data ? <SummaryView summary={data} /> : null}
+                {data ? <SummaryView overview={data} /> : null}
             </ListState>
         </AdminPage>
     );
 }
 
-function SummaryView({ summary: { overview, finished, succeeded, running } }: { summary: Summary }) {
-    const rate = finished ? `${Math.round((succeeded / finished) * 100)}%` : "—";
+function SummaryView({ overview }: { overview: AdminOverview }) {
+    const rate = overview.today_success_rate == null ? "—" : `${Math.round(overview.today_success_rate * 100)}%`;
+    const profit = overview.today_gross_profit_fen;
+    const pending = overview.today_unreconciled_count ?? 0;
+    const alerts = [
+        overview.budget_reached && "今日预算已用尽，已暂停接单",
+        overview.low_balance_channels?.length && `渠道余额不足（${overview.low_balance_channels.join("、")}）`,
+        overview.job_statuses?.review && `${overview.job_statuses.review} 个任务待核查`,
+        overview.delayed_count && `${overview.delayed_count} 个任务延迟`,
+        overview.expired_leases && `${overview.expired_leases} 个任务租约过期`,
+    ].filter(Boolean);
     return (
         <>
+            {alerts.length > 0 && <p role="alert" className="mb-4 text-sm text-destructive">{alerts.join("，")}</p>}
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                 <StatCard label="今日充值收入" value={formatFen(overview.today_recharge_fen)} />
-                <StatCard label="今日消费" value={formatFen(overview.today_consume_fen)} hint="用户生成视频实际扣款" />
+                <StatCard label="今日消费" value={formatFen(overview.today_consume_fen)} hint={`今日退款 ${formatFen(overview.today_refund_fen ?? 0)}`} />
                 <StatCard label="模型成本" value={formatFen(overview.today_cost_fen)} />
-                <StatCard label="今日毛利" value={formatFen(overview.today_consume_fen - overview.today_cost_fen)} hint="消费 − 模型成本" />
-                <StatCard label="任务成功率" value={rate} hint={finished ? `今日完成 ${finished} 个，进行中 ${running} 个` : "今日还没有结束的任务"} />
+                <StatCard label="今日毛利" value={profit == null ? "待核算" : formatFen(profit)} hint={pending ? `${pending} 笔订单待对账` : "已扣除退款和全部成本"} />
+                <StatCard label="任务成功率" value={rate} hint="按今日结束的任务统计" />
             </div>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <StatCard label="用户" value={String(overview.user_count)} />

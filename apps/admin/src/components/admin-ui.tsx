@@ -5,7 +5,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Label } from "@infinite-canvas/plugin-sdk/ui/label";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { JOB_ACTIVE, JOB_STAGES, ApiError, type VideoJob } from "@infinite-canvas/yumu-client";
+import { JOB_ACTIVE, JOB_STAGES, ApiError, type AdminVideoJob } from "@infinite-canvas/yumu-client";
 
 /** 客户创作界面的地址：后台固定部署在前台的 /admin/ 下。 */
 export const frontUrl = import.meta.env.BASE_URL.replace(/admin\/$/, "");
@@ -110,7 +110,8 @@ function StateBlock({ role, icon, text, children }: { role?: "alert" | "status";
 }
 
 const neutral = "bg-secondary text-secondary-foreground";
-const JOB_STATUS: Record<VideoJob["status"], { label: string; className: string }> = {
+const JOB_STATUS: Record<AdminVideoJob["status"], { label: string; className: string }> = {
+    review: { label: "待核查", className: neutral },
     queued: { label: "排队中", className: neutral },
     generating: { label: "生成中", className: "bg-info/10 text-info" },
     completed: { label: "已完成", className: "bg-success/10 text-success" },
@@ -118,7 +119,7 @@ const JOB_STATUS: Record<VideoJob["status"], { label: string; className: string 
     closed: { label: "已关闭", className: neutral },
 };
 
-export function StatusBadge({ status }: { status: VideoJob["status"] }) {
+export function StatusBadge({ status }: { status: AdminVideoJob["status"] }) {
     const item = JOB_STATUS[status];
     return <span className={cn("inline-flex h-5 items-center rounded-4xl px-2 text-xs font-medium whitespace-nowrap", item.className)}>{item.label}</span>;
 }
@@ -130,8 +131,8 @@ export function jobSpec(job: { resolution: string | null; duration_ms: number | 
 }
 
 /** 任务的当前说明：步骤名称优先用中文，失败时直接展示失败原因。 */
-export function jobMessage(job: VideoJob) {
-    if (job.status === "failed" || job.status === "closed") return job.message ?? "";
+export function jobMessage(job: AdminVideoJob) {
+    if (job.status === "failed" || job.status === "closed" || job.status === "review") return job.message ?? "";
     return job.stage ? (JOB_STAGES[job.stage] ?? job.stage) : (job.message ?? "");
 }
 

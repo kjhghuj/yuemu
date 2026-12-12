@@ -33,8 +33,7 @@ function exportCodes(codes: RedeemCode[]) {
     const url = URL.createObjectURL(new Blob([`\ufeff${rows.map(line).join("\n")}`], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    const now = new Date();
-    link.download = `悦目助手兑换码-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}.csv`;
+    link.download = `悦目助手兑换码-${codes[0].batch_id}.csv`;
     link.click();
     URL.revokeObjectURL(url);
 }
@@ -44,18 +43,19 @@ export default function CodesPage() {
     const [search, setSearch] = useState("");
     const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
     const [creating, setCreating] = useState(false);
+    const [issued, setIssued] = useState<RedeemCode[]>([]);
     const [confirming, setConfirming] = useState(false);
     const [price, setPrice] = useState("");
     const [count, setCount] = useState("10");
     const { data, failed, reload } = useAdminList(useCallback(() => admin.listCodes(status), [status]));
     const { busy, run } = useAdminAction();
     const keyword = search.trim().toLowerCase();
-    const rows = useMemo(() => data?.filter((code) => !keyword || code.code.toLowerCase().includes(keyword) || code.batch_id.includes(keyword)), [data, keyword]);
+    const rows = useMemo(() => data?.filter((code) => !keyword || code.id.toLowerCase().includes(keyword) || code.batch_id.includes(keyword)), [data, keyword]);
     // 只能停用未使用的兑换码，已使用的保留记录。
     const chosen = rows?.filter((code) => code.status === "active" && selected.has(code.id)) ?? [];
     const priceFen = Math.round(Number(price) * 100);
     const amount = Number(count);
-    const valid = priceFen > 0 && Number.isInteger(amount) && amount >= 1;
+    const valid = [10, 50, 100].includes(Number(price)) && Number.isInteger(amount) && amount >= 1 && amount <= 500;
     const disable = (codes: RedeemCode[], after?: () => void) => run(() => admin.disableCodes(codes.map((code) => code.id)), `已停用 ${codes.length} 个兑换码`, after);
 
     return (
@@ -67,10 +67,7 @@ export default function CodesPage() {
                         {filters.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
                     </TabsList>
                 </Tabs>
-                <Input className="w-full sm:w-64" placeholder="搜索兑换码或批次" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="搜索兑换码" />
-                <Button variant="outline" disabled={!rows?.length} onClick={() => rows && exportCodes(rows)}>
-                    <Download />导出
-                </Button>
+                <Input className="w-full sm:w-64" placeholder="搜索库存编号或批次" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="搜索库存编号或批次" />
                 <Button onClick={() => setCreating(true)}><Plus />批量生成</Button>
             </div>
             {chosen.length ? (
@@ -86,7 +83,7 @@ export default function CodesPage() {
                         <TableHeader>
                             <TableRow>
                                 <TableHead className="w-10" aria-label="选择" />
-                                <TableHead className={cell}>兑换码</TableHead>
+                                <TableHead className={cell}>库存编号</TableHead>
                                 <TableHead className={cell}>面额</TableHead>
                                 <TableHead className={cell}>状态</TableHead>
                                 <TableHead className={cell}>生成时间</TableHead>
@@ -100,7 +97,7 @@ export default function CodesPage() {
                                     <TableCell>
                                         <input
                                             type="checkbox"
-                                            aria-label={`选择 ${code.code}`}
+                                            aria-label={`选择 ${code.id}`}
                                             className="size-4 accent-primary disabled:invisible"
                                             disabled={code.status !== "active"}
                                             checked={selected.has(code.id)}
@@ -112,7 +109,7 @@ export default function CodesPage() {
                                             })}
                                         />
                                     </TableCell>
-                                    <TableCell className={`${cell} font-mono text-xs`}>{code.code}</TableCell>
+                                    <TableCell className={`${cell} font-mono text-xs`}>{code.id}</TableCell>
                                     <TableCell className={`${cell} tabular-nums`}>{formatFen(code.price_fen)}</TableCell>
                                     <TableCell className={cell}><Badge variant={STATUS[code.status].variant}>{STATUS[code.status].label}</Badge></TableCell>
                                     <TableCell className={`${cell} text-muted-foreground`}>{formatTime(code.created_at)}</TableCell>
@@ -132,7 +129,7 @@ export default function CodesPage() {
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>批量生成兑换码</DialogTitle>
-                        <DialogDescription>同一批生成的兑换码共用一个批次号，生成后可以直接导出，单次数量上限以后端返回为准。</DialogDescription>
+                        <DialogDescription>面额可选 10、50 或 100 元，每批 1 至 500 张。生成后请立即导出，后台不保存明文。</DialogDescription>
                     </DialogHeader>
                     <div className="grid gap-4">
                         <div className="grid gap-2">
@@ -150,7 +147,9 @@ export default function CodesPage() {
                             disabled={busy || !valid}
                             onClick={() => void run(async () => {
                                 const created = await admin.createCodes(priceFen, amount);
-                                setSelected(new Set(created.map((code) => code.id)));
+                                setIssued(created);
+                                setSelected(new Set());
+                                setSearch("");
                                 setStatus("");
                             }, `已生成 ${amount} 个兑换码`, () => { setCreating(false); reload(); })}
                         >
@@ -159,6 +158,20 @@ export default function CodesPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+            <AlertDialog open={issued.length > 0}>
+                <AlertDialogContent onEscapeKeyDown={(event) => event.preventDefault()}>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>请保存本批 {issued.length} 张兑换码</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            明文仅在本次生成后提供。请下载并检查文件再关闭，刷新或离开页面后无法找回。
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <Button variant="outline" onClick={() => setIssued([])}>已保存，关闭</Button>
+                        <Button onClick={() => exportCodes(issued)}><Download />下载本批 CSV</Button>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
             <AlertDialog open={confirming} onOpenChange={setConfirming}>
                 <AlertDialogContent>
                     <AlertDialogHeader>

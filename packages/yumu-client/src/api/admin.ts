@@ -10,10 +10,19 @@ export type AdminOverview = {
     today_consume_fen: number;
     /** 今日生成任务消耗的模型调用成本。 */
     today_cost_fen: number;
+    today_gross_profit_fen?: number | null;
+    today_success_rate?: number | null;
+    today_unreconciled_count?: number;
+    today_refund_fen?: number;
+    low_balance_channels?: string[];
+    budget_reached?: boolean;
+    job_statuses?: Record<string, number>;
+    delayed_count?: number;
+    expired_leases?: number;
 };
 export type AdminUser = User & { available_fen: number; frozen_fen: number; created_at: string; disabled: boolean };
 export type AdminTransaction = Transaction & { user_email: string };
-export type AdminVideoJob = VideoJob & { user_id: string; user_email: string };
+export type AdminVideoJob = Omit<VideoJob, "status"> & { status: VideoJob["status"] | "review"; user_id: string; user_email: string; order_id?: string };
 export type AdminVideoOutput = VideoOutput & { user_email: string; review: "pending" | "approved" | "rejected" };
 export type Price = { resolution: string; unit_price_fen: number };
 /** 模型渠道：密钥只返回脱敏文本，前端不接触明文。 */
@@ -27,6 +36,7 @@ export type AdminSiteSettings = SiteSettings & { products: RechargeProduct[] };
 export type AdminLog = { id: number; admin_email: string; action: string; target: string | null; created_at: string };
 
 export type YumuAdminApi = {
+    verify(code: string): Promise<void>;
     overview(): Promise<AdminOverview>;
     listUsers(): Promise<AdminUser[]>;
     setUserDisabled(id: string, disabled: boolean): Promise<void>;
