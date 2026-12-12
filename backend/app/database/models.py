@@ -322,10 +322,24 @@ class RedemptionCode(Base):
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class CostRecord(Base):
+    __tablename__ = "cost_records"
+    __table_args__ = (
+        CheckConstraint("director_fen >= 0 AND storage_fen >= 0 AND platform_fen >= 0", name="ck_cost_amounts"),
+    )
+
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    director_fen: Mapped[int] = mapped_column(BigInteger)
+    storage_fen: Mapped[int] = mapped_column(BigInteger)
+    platform_fen: Mapped[int] = mapped_column(BigInteger)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class VideoOutput(Base):
     __tablename__ = "video_outputs"
     __table_args__ = (
         UniqueConstraint("job_id", name="uq_video_outputs_job"),
+        CheckConstraint("review IN ('pending', 'approved', 'rejected')", name="ck_video_outputs_review"),
         CheckConstraint("duration_ms BETWEEN 2000 AND 45000", name="ck_video_outputs_duration"),
         CheckConstraint("expires_at > created_at", name="ck_video_outputs_expiry"),
         Index("ix_video_outputs_expires_at", "expires_at"),
@@ -333,6 +347,7 @@ class VideoOutput(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     job_id: Mapped[UUID] = mapped_column(ForeignKey("video_jobs.id"))
+    review: Mapped[str] = mapped_column(Text, server_default="pending")
     duration_ms: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -383,6 +398,7 @@ class ProviderAttempt(Base):
     __tablename__ = "provider_attempts"
     __table_args__ = (
         UniqueConstraint("segment_id", "number", name="uq_provider_attempts_segment_number"),
+        CheckConstraint("cost_fen >= 0", name="ck_provider_cost"),
         UniqueConstraint("provider", "task_id", name="uq_provider_attempts_remote_task"),
         CheckConstraint("number > 0", name="ck_provider_attempts_number"),
         CheckConstraint(
@@ -395,6 +411,7 @@ class ProviderAttempt(Base):
     segment_id: Mapped[UUID] = mapped_column(ForeignKey("video_segments.id"))
     number: Mapped[int]
     provider: Mapped[str] = mapped_column(Text)
+    cost_fen: Mapped[int | None] = mapped_column(BigInteger)
     task_id: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text)
     request: Mapped[dict[str, Any]] = mapped_column(JSONB)

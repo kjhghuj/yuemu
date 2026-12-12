@@ -176,7 +176,8 @@ def list_video_outputs(
     response.headers["Cache-Control"] = "no-store"
     return [VideoOutputResponse(
         output_id=output.id, job_id=job.id, project_id=quote.project_id, duration_ms=output.duration_ms,
-        cover_url=storage.sign_download(output.cover_key, output.expires_at) if output.expires_at > now else None,
+        cover_url=storage.sign_download(output.cover_key, output.expires_at)
+        if output.expires_at > now and output.review != "rejected" else None,
         resolution=quote.resolution, ratio=quote.ratio, charged_fen=quote.total_fen, created_at=output.created_at,
         expires_at=output.expires_at, retention_days=OUTPUT_RETENTION.days,
     ) for output, job, quote in rows]
@@ -189,7 +190,7 @@ def get_video_output_download(
     output_id: UUID, response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage,
 ) -> DownloadResponse:
     output = database.scalars(output_details().where(
-        VideoOutput.id == output_id, VideoOutput.expires_at > datetime.now(UTC),
+        VideoOutput.id == output_id, VideoOutput.expires_at > datetime.now(UTC), VideoOutput.review != "rejected",
         Order.owner_id == user.id, Order.status == "settled",
     )).one_or_none()
     if output is None:

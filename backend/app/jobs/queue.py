@@ -104,7 +104,7 @@ def mark_review(job: VideoJob, message: str) -> None:
 def fail_job(database: Session, lease: JobLease, *, message: str) -> None:
     with database.begin():
         job, now = lock_leased_job(database, lease)
-        _release_order(database, job, now, status="failed", message=message)
+        release_order(database, job, now, status="failed", message=message)
 
 
 def retry_job(
@@ -114,7 +114,7 @@ def retry_job(
         job, now = lock_leased_job(database, lease)
         job.step_failures += 1
         if job.step_failures >= max_attempts:
-            _release_order(database, job, now, status="failed", message=message)
+            release_order(database, job, now, status="failed", message=message)
         else:
             job.available_at = now + delay
             job.message = "处理暂时中断，等待继续。"
@@ -132,7 +132,7 @@ def close_overdue_job(database: Session) -> UUID | None:
         )
         if job is None:
             return None
-        _release_order(database, job, now, status="closed", message="生成超时，已全额解冻。")
+        release_order(database, job, now, status="closed", message="生成超时，已全额解冻。")
         return job.id
 
 
@@ -147,7 +147,7 @@ def lock_leased_job(database: Session, lease: JobLease) -> tuple[VideoJob, datet
     return job, now
 
 
-def _release_order(
+def release_order(
     database: Session, job: VideoJob, now: datetime, *, status: Literal["failed", "closed"], message: str,
 ) -> None:
     order = database.get(Order, job.order_id)
