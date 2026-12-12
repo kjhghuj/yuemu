@@ -49,6 +49,7 @@ class Attempt(BaseModel):
     message: str | None
     duration_ms: int | None
     cost_fen: int | None
+    estimated_retry_fen: int | None = None
     review: dict | None
     created_at: datetime
 
@@ -109,7 +110,9 @@ def get_job(job_id: UUID, database: DatabaseSession) -> JobInfo:
                 saved=segment.result_key is not None, attempts=[],
             )
         if attempt:
-            segments[segment.id].attempts.append(Attempt.model_validate(attempt, from_attributes=True))
+            info = Attempt.model_validate(attempt, from_attributes=True)
+            info.estimated_retry_fen = attempt.request.get("estimated_retry_fen")
+            segments[segment.id].attempts.append(info)
     return JobInfo(review_messages=plan.outline.get("review_messages", []) if plan else [],
                    segments=list(segments.values()))
 

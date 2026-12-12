@@ -14,7 +14,7 @@ from app.database.models import (
     CostRecord, Order, Project, ProviderAttempt, User, VideoJob, VideoOutput, VideoSegment, WalletTransaction,
 )
 from app.database.session import DatabaseSession
-from app.jobs.policy import GenerationLimits, read_setting, today_model_cost
+from app.jobs.policy import ChannelSettings, GenerationLimits, read_setting, today_model_cost
 
 router = APIRouter()
 Fen = Annotated[int, Field(strict=True, ge=0)]
@@ -137,6 +137,7 @@ class Overview(BaseModel):
     today_refund_fen: int
     today_cost_fen: int
     budget_reached: bool
+    low_balance_channels: list[str]
     today_unreconciled_count: int
     today_gross_profit_fen: int | None
     today_success_rate: float | None
@@ -162,9 +163,11 @@ def overview(database: DatabaseSession) -> Overview:
     ).one()
     model_cost = today_model_cost(database)
     budget = GenerationLimits(**read_setting(database, "limits")).daily_budget_fen
+    channels = ChannelSettings(**read_setting(database, "channels"))
     net = amounts.get("consume", 0) - amounts.get("refund", 0)
     return Overview(
         budget_reached=budget is not None and model_cost >= budget,
+        low_balance_channels=[name for name, item in channels.balances.items() if item.balance_fen <= item.alert_fen],
         user_count=database.scalar(select(func.count()).select_from(User)),
         project_count=database.scalar(select(func.count()).select_from(Project)),
         job_count=sum(jobs.values()), output_count=database.scalar(select(func.count()).select_from(VideoOutput)),

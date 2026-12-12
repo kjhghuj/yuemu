@@ -124,7 +124,6 @@ def _process_segment(
         seconds=seconds, resolution=quote.resolution, ratio=quote.ratio,
     )
     if attempt_id is None:
-        hold_for_review(database, lease, message=f"第 {segment.ordinal} 段需要人工核对提交记录。")
         return
     try:
         task_id = services.wan.submit(

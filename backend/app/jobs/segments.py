@@ -1,12 +1,12 @@
 from dataclasses import asdict
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import BigInteger, func, select
 from sqlalchemy.orm import Session
 
 from app.database.models import Asset, DirectorPlan, Order, ProviderAttempt, Quote, QuoteAsset, VideoJob, VideoSegment
 from app.director.workflow import PreparedVideoPlan
-from app.jobs.queue import JobLease, lock_leased_job, mark_review
+from app.jobs.queue import JobLease, lock_leased_job, mark_review, release_order
 from app.providers.wan3 import MODEL
 
 
@@ -69,18 +69,32 @@ def reserve_attempt(
     resolution: str, ratio: str,
 ) -> UUID | None:
     with database.begin():
-        _, segment, now = _segment_for_lease(database, lease, segment_id)
+        job, segment, now = _segment_for_lease(database, lease, segment_id)
         previous = _latest(database, segment_id)
-        if previous is not None and (previous.status != "failed" or previous.number >= max_attempts):
+        if segment.result_key is not None or (
+            previous is not None and (previous.status != "failed" or previous.number >= max_attempts)
+        ):
+            mark_review(job, f"第 {segment.ordinal} 段需要人工核对提交记录。")
             return None
-        if segment.result_key is not None:
-            return None
+        request = {
+            "model": MODEL, "seconds": seconds, "resolution": resolution,
+            "ratio": ratio, "reference_key": segment.reference_key,
+        }
+        retry = job.generation_config.get("wan_retry")
+        if previous is not None and retry:
+            # 同一任务在持有行锁时累计各段重做费用。初次生成与原任务续查不占用重做预算。
+            spent = database.scalar(
+                select(func.sum(ProviderAttempt.request["estimated_retry_fen"].astext.cast(BigInteger)))
+                .join(VideoSegment).where(VideoSegment.job_id == job.id, ProviderAttempt.number > 1)
+            ) or 0
+            estimate = seconds * retry["unit_price_fen"]
+            if spent + estimate > retry["max_job_fen"]:
+                release_order(database, job, now, status="failed", message="重做费用预计超出任务上限，已全额解冻。")
+                return None
+            request["estimated_retry_fen"] = estimate
         attempt = ProviderAttempt(
             segment_id=segment_id, number=1 if previous is None else previous.number + 1, provider="savorheart",
-            status="submitting", created_at=now, request={
-                "model": MODEL, "seconds": seconds, "resolution": resolution,
-                "ratio": ratio, "reference_key": segment.reference_key,
-            },
+            status="submitting", created_at=now, request=request,
         )
         database.add(attempt)
         database.flush()

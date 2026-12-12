@@ -10,7 +10,7 @@ from app.api.errors import ApiError
 from app.database.models import SystemSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import (
-    LANGUAGES, MARKETS, MODELS, Director, GenerationLimits, model_cipher, read_setting,
+    LANGUAGES, MARKETS, MODELS, ChannelSettings, Director, GenerationLimits, model_cipher, read_setting,
 )
 
 router = APIRouter()
@@ -107,6 +107,19 @@ def save_directors(body: DirectorInput, database: DatabaseSession, admin: Admin)
 @router.get("/limits")
 def get_limits(database: DatabaseSession) -> GenerationLimits:
     return GenerationLimits(**read_setting(database, "limits"))
+
+
+@router.get("/channels")
+def get_channels(database: DatabaseSession) -> ChannelSettings:
+    return ChannelSettings(**read_setting(database, "channels"))
+
+
+@router.put("/channels")
+def set_channels(body: ChannelSettings, database: DatabaseSession, admin: Admin) -> ChannelSettings:
+    _save(database, "channels", body.model_dump())
+    audit(database, admin, "更新渠道余额及重做费用控制", body.model_dump_json())
+    database.commit()
+    return body
 
 
 @router.put("/limits")

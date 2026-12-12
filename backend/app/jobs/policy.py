@@ -1,8 +1,8 @@
 import os
-from typing import Literal
+from typing import Annotated, Literal
 
 from cryptography.fernet import Fernet
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,31 @@ class GenerationLimits(BaseModel):
     user_concurrency: int = Field(default=1, gt=0)
     daily_budget_fen: int | None = Field(default=None, ge=0)
     paused_resolutions: list[Literal["480p", "720p", "1080p"]] = []
+
+
+class ChannelBalance(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    balance_fen: int
+    alert_fen: int = Field(ge=0)
+
+
+class RetryBudget(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    max_job_fen: int = Field(ge=0)
+    unit_price_fen: dict[str, Annotated[int, Field(gt=0)]]
+
+    @field_validator("unit_price_fen")
+    @classmethod
+    def complete_rates(cls, rates: dict[str, int]) -> dict[str, int]:
+        if set(rates) != set(RESOLUTIONS):
+            raise ValueError("请填写全部清晰度的采购单价。")
+        return rates
+
+
+class ChannelSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    balances: dict[Literal["glm", "wan"], ChannelBalance] = {}
+    wan_retry: RetryBudget | None = None
 
 
 class Director(BaseModel):
@@ -80,7 +105,13 @@ def generation_snapshot(database: Session, resolution: str, market: str, languag
         director.languages and language not in director.languages
     ):
         raise ApiError(422, "DIRECTOR_UNAVAILABLE", "当前导演不支持该市场或语言。")
-    return {
+    snapshot = {
         "instruction": "\n".join(filter(None, (director.prompt, director.edit_rules))),
         "keys": {name: row["encrypted_key"] for name, row in models.items() if row.get("encrypted_key")},
     }
+    retry = read_setting(database, "channels").get("wan_retry")
+    if retry:
+        snapshot["wan_retry"] = {
+            "max_job_fen": retry["max_job_fen"], "unit_price_fen": retry["unit_price_fen"][resolution],
+        }
+    return snapshot
