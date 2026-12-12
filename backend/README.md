@@ -32,7 +32,7 @@ uvicorn app.main:app --reload
 {"detail":{"code":"DATABASE_UNAVAILABLE","message":"数据库暂时不可用。"}}
 ```
 
-OpenAPI 由实际注册的路由生成。当前提供健康检查和视频生成选项，业务路由随各模块落地后进入同一份接口文档。
+OpenAPI 由实际注册的路由生成，包含健康检查、账号会话、项目、素材和视频生成选项。
 
 ## SV3.0 媒体与剪辑基础
 
@@ -80,8 +80,16 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 `POST /api/v1/projects/{id}/duplicate` 可选传入副本标题。副本保留画布内容、视口及已有成品，生成独立项目编号并从版本 1 开始。原项目的运行任务与待提交标识会从副本中移除。`DELETE /api/v1/projects/{id}` 删除所属账号的项目。本组接口使用 Bearer 会话。
 
+## 云端素材
+
+填入 `.env.example` 的 `YUMU_OSS_*` 配置，使用私有 OSS Bucket 和限定到该 Bucket 的服务账号。Bucket 的跨域规则应允许业务站点发起 `PUT`、`GET` 和 `HEAD`，并允许浏览器上传时使用的 `Content-Type`。上传签名绑定文件大小，请求的 `Content-Length` 由浏览器根据 Blob 设置。
+
+登录后调用 `POST /api/v1/assets/upload-url` 申请 HTTPS PUT 地址，上传后把 `asset_id` 提交给 `POST /api/v1/assets/complete`。完成接口读取实际文件，校验视频格式与时长，或商品图片的格式和尺寸。通过后的文件写入 `assets/`，校验不通过返回 `rejected` 和原因说明。`GET /api/v1/assets` 列出账号下未过期的素材，通过校验的素材在每次读取时返回新的签名地址。
+
+输入素材自申请起保留七天，下载签名最晚到素材到期。浏览器写入的 `staging/` 对象可在 OSS 中设置七天生命周期。`assets/` 对象到期后从用户列表隐藏，物理删除需要结合视频任务引用执行。
+
 ## 数据库迁移
 
-初始迁移创建 `users`、`projects` 和 `project_versions`，第二个迁移为验证码发放和服务端登录会话增加 `email_codes`、`email_code_sources` 和 `user_sessions`。画布内容以 JSONB 快照保存，项目记录对应的版本号。后续保存接口在同一个事务里更新项目版本并写入快照。
+前三个迁移依次创建账号与画布、验证码与会话、素材表。画布内容以 JSONB 快照保存，项目记录对应的版本号，保存时在同一个事务里更新项目版本并写入快照。
 
 模型变更使用 Alembic 追加迁移，应用启动只管理数据库连接。Compose 本地入口负责先应用迁移再启动 API。

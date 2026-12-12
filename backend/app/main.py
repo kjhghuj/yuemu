@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.assets import router as assets_router
 from app.api.auth import router as auth_router
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
@@ -37,4 +38,5 @@ register_error_handlers(app)
 app.include_router(health_router, prefix=API_PREFIX)
 app.include_router(auth_router, prefix=API_PREFIX)
 app.include_router(projects_router, prefix=API_PREFIX)
+app.include_router(assets_router, prefix=API_PREFIX)
 app.include_router(videos_router, prefix=API_PREFIX)
