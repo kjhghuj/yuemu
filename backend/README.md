@@ -68,6 +68,10 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 ## 账号会话
 
+登录使用 `POST /api/v1/auth/send-code` 发送邮件，再用 `POST /api/v1/auth/login` 提交邮箱和六位验证码。首次验证成功后创建账号。邮箱验证码保留摘要，验证结果与创建会话在同一事务内提交。
+
+使用支持 STARTTLS 的 SMTP 服务，并按 `.env.example` 填写所有 `YUMU_AUTH_*` 配置。用随机生成的密钥填写 `YUMU_AUTH_SECRET`，验证码有效期、重发间隔、发码频率、错误次数和会话有效期须明确配置。按 TLS 反向代理实际配置可信转发，让应用读取真实客户端来源。
+
 服务端通过 Bearer 会话识别用户。`GET /api/v1/auth/me` 读取当前用户，`POST /api/v1/auth/logout` 注销当前会话。过期、已注销和被禁用的账号会话不再获得访问权限。
 
 ## 云端画布
