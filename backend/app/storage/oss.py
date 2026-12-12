@@ -82,15 +82,28 @@ class OssStorage:
         except (BaseError, OSError) as error:
             raise _storage_unavailable() from error
 
-    def store_checked(self, key: str, path: Path, content_type: str, size: int) -> None:
+    def store_checked(self, key: str, path: Path, content_type: str, size: int) -> oss.PutObjectResult:
         try:
             with path.open("rb") as file:
-                self.client.put_object(oss.PutObjectRequest(
+                return self.client.put_object(oss.PutObjectRequest(
                     bucket=self.bucket, key=key, content_type=content_type, content_length=size,
                     cache_control="private, no-store", body=file,
                 ))
         except BaseError as error:
             raise _storage_unavailable() from error
+
+    def store_verified(self, key: str, path: Path, content_type: str) -> None:
+        size = path.stat().st_size
+        receipt = self.store_checked(key, path, content_type, size)
+        try:
+            metadata = self.client.head_object(oss.HeadObjectRequest(bucket=self.bucket, key=key))
+        except BaseError as error:
+            raise _storage_unavailable() from error
+        if (
+            metadata.content_length != size or metadata.content_type != content_type
+            or receipt.hash_crc64 is None or receipt.hash_crc64 != metadata.hash_crc64
+        ):
+            raise _storage_unavailable()
 
 
 def _storage_unavailable() -> ApiError:

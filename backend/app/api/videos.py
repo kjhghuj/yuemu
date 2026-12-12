@@ -4,15 +4,18 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
+from sqlalchemy import and_, select
 
 from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
 from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
-from app.database.models import Order, Quote, VideoJob
+from app.database.models import Order, Quote, VideoJob, VideoOutput, WalletTransaction
 from app.database.session import DatabaseSession
+from app.jobs.publication import OUTPUT_RETENTION, output_details
 from app.media.intake import MAX_PRODUCT_IMAGES
 
 from app.providers.wan3 import RATIOS, RESOLUTIONS
+from app.storage.oss import AssetStorage
 
 router = APIRouter(prefix="/videos", tags=["视频"])
 MARKETS = {"PH": "菲律宾", "MY": "马来西亚", "TH": "泰国", "VN": "越南", "SG": "新加坡", "": "未指定"}
@@ -86,6 +89,24 @@ class VideoJobResponse(BaseModel):
     retention_days: int | None = None
 
 
+class VideoOutputResponse(BaseModel):
+    output_id: UUID
+    job_id: UUID
+    project_id: UUID | None
+    cover_url: str | None
+    duration_ms: int
+    resolution: str
+    ratio: str
+    charged_fen: int
+    created_at: datetime
+    expires_at: datetime
+    retention_days: int
+
+
+class DownloadResponse(BaseModel):
+    url: str
+
+
 @router.get("/options", operation_id="getVideoOptions")
 def get_video_options() -> VideoOptions:
     return VideoOptions(
@@ -123,7 +144,7 @@ def create_video_job(
     job, order, quote, created = queue_generation(
         database, owner_id=user.id, quote_id=body.quote_id, idempotency_key=body.idempotency_key,
     )
-    result = _job_response(job, order, quote)
+    result = _job_response(database, job, order, quote)
     database.commit()
     if not created:
         response.status_code = 200
@@ -138,16 +159,68 @@ def get_video_job(job_id: UUID, response: Response, database: DatabaseSession, u
     if details is None:
         raise ApiError(404, "VIDEO_JOB_NOT_FOUND", "视频任务不存在。")
     response.headers["Cache-Control"] = "no-store"
-    return _job_response(*details)
+    return _job_response(database, *details)
 
 
-def _job_response(job: VideoJob, order: Order, quote: Quote) -> VideoJobResponse:
+@router.get("/outputs", operation_id="listVideoOutputs", responses={
+    401: {"model": ErrorResponse}, 503: {"model": ErrorResponse},
+})
+def list_video_outputs(
+    response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage,
+) -> list[VideoOutputResponse]:
+    rows = database.execute(
+        output_details().where(Order.owner_id == user.id, Order.status == "settled")
+        .order_by(VideoOutput.created_at.desc(), VideoOutput.id.desc())
+    )
+    now = datetime.now(UTC)
+    response.headers["Cache-Control"] = "no-store"
+    return [VideoOutputResponse(
+        output_id=output.id, job_id=job.id, project_id=quote.project_id, duration_ms=output.duration_ms,
+        cover_url=storage.sign_download(output.cover_key, output.expires_at) if output.expires_at > now else None,
+        resolution=quote.resolution, ratio=quote.ratio, charged_fen=quote.total_fen, created_at=output.created_at,
+        expires_at=output.expires_at, retention_days=OUTPUT_RETENTION.days,
+    ) for output, job, quote in rows]
+
+
+@router.get("/outputs/{output_id}/download", operation_id="getVideoOutputDownloadUrl", responses={
+    401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}, 503: {"model": ErrorResponse},
+})
+def get_video_output_download(
+    output_id: UUID, response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage,
+) -> DownloadResponse:
+    output = database.scalars(output_details().where(
+        VideoOutput.id == output_id, VideoOutput.expires_at > datetime.now(UTC),
+        Order.owner_id == user.id, Order.status == "settled",
+    )).one_or_none()
+    if output is None:
+        raise ApiError(404, "VIDEO_OUTPUT_NOT_FOUND", "成片不存在或已过期。")
+    response.headers["Cache-Control"] = "no-store"
+    return DownloadResponse(url=storage.sign_download(output.video_key, output.expires_at))
+
+
+def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote: Quote) -> VideoJobResponse:
     status = "generating" if job.status == "review" else job.status
     message = job.message
     if status in ("queued", "generating") and datetime.now(UTC) - job.created_at > JOB_DELAY:
         message = f"生成延迟。{message}" if message else "生成延迟，请稍候。"
-    return VideoJobResponse(
+    result = VideoJobResponse(
         job_id=job.id, status=status, progress=job.progress, stage=job.stage, current_segment=job.current_segment,
         total_segments=job.total_segments, message=message, frozen_fen=quote.total_fen if order.status == "frozen" else 0,
         quote_id=quote.id, project_id=quote.project_id, created_at=job.created_at,
     )
+    if status == "completed":
+        output, balance = database.execute(
+            select(VideoOutput, WalletTransaction.available_after_fen)
+            .join(VideoJob, VideoJob.id == VideoOutput.job_id)
+            .join(WalletTransaction, and_(
+                WalletTransaction.order_id == VideoJob.order_id, WalletTransaction.type == "consume",
+            ))
+            .where(VideoOutput.job_id == job.id)
+        ).one()
+        result.output_id = output.id
+        result.duration_ms = output.duration_ms
+        result.resolution = quote.resolution
+        result.charged_fen = quote.total_fen
+        result.available_balance_fen = balance
+        result.retention_days = OUTPUT_RETENTION.days
+    return result

@@ -260,3 +260,27 @@ class WalletTransaction(Base):
     frozen_after_fen: Mapped[int] = mapped_column(BigInteger)
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class VideoOutput(Base):
+    __tablename__ = "video_outputs"
+    __table_args__ = (
+        UniqueConstraint("job_id", name="uq_video_outputs_job"),
+        CheckConstraint("duration_ms BETWEEN 2000 AND 45000", name="ck_video_outputs_duration"),
+        CheckConstraint("expires_at > created_at", name="ck_video_outputs_expiry"),
+        Index("ix_video_outputs_expires_at", "expires_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("video_jobs.id"))
+    duration_ms: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def video_key(self) -> str:
+        return f"outputs/{self.id}/video.mp4"
+
+    @property
+    def cover_key(self) -> str:
+        return f"outputs/{self.id}/cover.jpg"

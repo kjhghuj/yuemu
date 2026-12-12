@@ -66,7 +66,7 @@ def renew_lease(database: Session, lease: JobLease, lease_duration: timedelta) -
     if lease_duration <= timedelta(0):
         raise ValueError("任务租约时长须大于零。")
     with database.begin():
-        job, now = _leased_job(database, lease)
+        job, now = lock_leased_job(database, lease)
         job.lease_expires_at = min(now + lease_duration, job.created_at + JOB_LIFETIME)
 
 
@@ -75,7 +75,7 @@ def save_checkpoint(
     current_segment: int | None = None, next_run_at: datetime | None = None,
 ) -> None:
     with database.begin():
-        job, _ = _leased_job(database, lease)
+        job, _ = lock_leased_job(database, lease)
         if not 0 <= progress < 100 or current_segment is not None and not 1 <= current_segment <= job.total_segments:
             raise ValueError("视频任务进度或分段编号超出范围。")
         job.stage = stage
@@ -84,20 +84,20 @@ def save_checkpoint(
         job.current_segment = current_segment
         if next_run_at is not None:
             job.available_at = next_run_at
-            _clear_lease(job)
+            clear_lease(job)
 
 
 def hold_for_review(database: Session, lease: JobLease, *, message: str) -> None:
     with database.begin():
-        job, _ = _leased_job(database, lease)
+        job, _ = lock_leased_job(database, lease)
         job.status = "review"
         job.message = message
-        _clear_lease(job)
+        clear_lease(job)
 
 
 def fail_job(database: Session, lease: JobLease, *, message: str) -> None:
     with database.begin():
-        job, now = _leased_job(database, lease)
+        job, now = lock_leased_job(database, lease)
         _release_order(database, job, now, status="failed", message=message)
 
 
@@ -116,7 +116,7 @@ def close_overdue_job(database: Session) -> UUID | None:
         return job.id
 
 
-def _leased_job(database: Session, lease: JobLease) -> tuple[VideoJob, datetime]:
+def lock_leased_job(database: Session, lease: JobLease) -> tuple[VideoJob, datetime]:
     job = database.scalar(select(VideoJob).where(VideoJob.id == lease.job_id).with_for_update())
     now = _clock(database)
     if (
@@ -146,10 +146,10 @@ def _release_order(
     job.stage = None
     job.current_segment = None
     job.message = message
-    _clear_lease(job)
+    clear_lease(job)
 
 
-def _clear_lease(job: VideoJob) -> None:
+def clear_lease(job: VideoJob) -> None:
     job.lease_token = None
     job.lease_expires_at = None
 

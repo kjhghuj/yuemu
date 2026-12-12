@@ -105,7 +105,6 @@ def assemble_delivery(
         f"{video}concat=n={count}:v=1:a=0,setpts=N/({FPS}*TB)[v]",
         f"{audio}concat=n={count}:v=0:a=1,asetpts=N/SR/TB[a]",
     ))
-    frames = _frame_at(segments[-1].end_ms)
     boundaries = (0, *(math.ceil(Fraction(_frame_at(segment.end_ms) * 1_000, FPS)) for segment in segments))
     with TemporaryDirectory(prefix="yumu-delivery-", dir=destination.parent) as temporary:
         stage = Path(temporary) / "delivery.mp4"
@@ -124,19 +123,26 @@ def assemble_delivery(
             )
         except subprocess.CalledProcessError as error:
             raise MediaValidationError("视频合片失败，原始生成片段可用于重新合成。") from error
-        info = validate_encoded_video(stage)
-        if (
-            (info.width, info.height) != canvas or info.video_frames != frames
-            or info.video_codec != "h264" or info.video_pixel_format != "yuv420p"
-            or info.frame_rate != f"{FPS}/1" or info.audio_codec != "aac"
-            or any(
-                end is None or abs(end - boundaries[-1]) > TRACK_TOLERANCE_MS
-                for end in (info.duration_ms, info.video_end_ms, info.audio_end_ms)
-            )
-        ):
-            raise MediaValidationError("成片未通过解码、编码格式、画幅或音视频时长检查。")
+        info = validate_delivery(stage, duration_ms=segments[-1].end_ms, ratio=ratio, resolution=resolution)
         os.link(stage, destination)
     return DeliveredVideo(destination, info, (*boundaries[:-1], info.duration_ms))
+
+
+def validate_delivery(path: Path, *, duration_ms: int, ratio: str, resolution: str) -> VideoInfo:
+    info = validate_encoded_video(path)
+    frames = _frame_at(duration_ms)
+    expected_ms = math.ceil(Fraction(frames * 1_000, FPS))
+    if (
+        (info.width, info.height) != _output_canvas(ratio, resolution) or info.video_frames != frames
+        or info.video_codec != "h264" or info.video_pixel_format != "yuv420p"
+        or info.frame_rate != f"{FPS}/1" or info.audio_codec != "aac"
+        or any(
+            end is None or abs(end - expected_ms) > TRACK_TOLERANCE_MS
+            for end in (info.duration_ms, info.video_end_ms, info.audio_end_ms)
+        )
+    ):
+        raise MediaValidationError("成片未通过解码、编码格式、画幅或音视频时长检查。")
+    return info
 
 
 def _frame_at(ms: int) -> int:
