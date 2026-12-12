@@ -23,13 +23,13 @@ def generation_inputs(database: Session, owner_id: UUID, project_id: UUID, asset
     if project is None:
         raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在或已删除。")
 
-    return generation_snapshot(database, resolution, market, language), _validate_inputs(database, owner_id, asset_ids)
+    return generation_snapshot(database, owner_id, resolution, market, language), _validate_inputs(database, owner_id, asset_ids)
 
 
 def preview_inputs(asset_ids: list[UUID], market: str, language: str, resolution: str, ratio: str, brief: str,
-                   instruction: str) -> dict:
+                   config: dict) -> dict:
     return dict(assets=list(map(str, asset_ids)), market=market, language=language, resolution=resolution,
-                ratio=ratio, brief=brief, instruction=instruction)
+                ratio=ratio, brief=brief, instruction=config["instruction"], channel=config.get("director_channel"))
 
 
 def create_quote(
@@ -96,10 +96,10 @@ def queue_generation(
     if wallet.available_fen < quote.total_fen:
         raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
 
-    config = generation_snapshot(database, quote.resolution, quote.market, quote.language)
+    config = generation_snapshot(database, owner_id, quote.resolution, quote.market, quote.language)
     preview = database.get(DirectorPreview, preview_id) if preview_id else None
     if preview_id and (not preview or preview.project_id != quote.project_id or preview.inputs != preview_inputs(
-        asset_ids, quote.market, quote.language, quote.resolution, quote.ratio, quote.brief, config["instruction"],
+        asset_ids, quote.market, quote.language, quote.resolution, quote.ratio, quote.brief, config,
     )):
         raise ApiError(409, "DIRECTOR_PREVIEW_CHANGED", "素材、生成参数或导演设置已改变，请重新预览。")
     order = Order(owner_id=owner_id, quote_id=quote_id, idempotency_digest=digest, status="frozen", created_at=now)

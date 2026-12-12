@@ -7,6 +7,7 @@ import httpx
 from app.media.delivery import FPS, ClipReview, GeneratedClip
 from app.media.reference import prepare_director_proxy
 from app.media.transcript import transcribe_source
+from app.providers.director_channel import DirectorChannel
 from app.providers.glm import DirectorResponseError, request_director_json
 
 SYSTEM_PROMPT = (
@@ -19,7 +20,7 @@ SYSTEM_PROMPT = (
 
 
 def audit_delivery_clip(
-    client: httpx.Client, api_key: str, *, clip: GeneratedClip, edit_spec: dict, language: str,
+    client: httpx.Client, api_key: str | DirectorChannel, *, clip: GeneratedClip, edit_spec: dict, language: str,
     review: ClipReview, voiceover: str | None, image_urls: Sequence[str], workdir: Path,
     publish_proxy: Callable[[Path], str], asr_model_dir: Path | None,
 ) -> dict:

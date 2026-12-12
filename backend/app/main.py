@@ -8,6 +8,7 @@ from app.admin import access, accounts, finance, generation, site, videos
 from app.api.assets import router as assets_router
 from app.api.auth import router as auth_router
 from app.api.director import router as director_router
+from app.api.director_settings import router as director_settings_router
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
 from app.api.projects import router as projects_router
@@ -45,6 +46,7 @@ app.include_router(projects_router, prefix=API_PREFIX)
 app.include_router(assets_router, prefix=API_PREFIX)
 app.include_router(videos_router, prefix=API_PREFIX)
 app.include_router(director_router, prefix=API_PREFIX)
+app.include_router(director_settings_router, prefix=API_PREFIX)
 app.include_router(wallet_router, prefix=API_PREFIX)
 app.include_router(site.public, prefix=API_PREFIX)
 app.include_router(access.auth_router, prefix=API_PREFIX)

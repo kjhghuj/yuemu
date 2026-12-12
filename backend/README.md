@@ -68,7 +68,10 @@ Wan3 适配器沿用 SV3.0 的 SavorHeart 请求字段，凭同一供应商任�
 
 ### 导演对话和提示词预览
 
-执行迁移 `0012_director_previews`。API 进程需要与 Worker 一致的模型、存储和转写配置。对话与预览调用智谱，可能产生供应商费用，不会冻结钱包或向 Wan3 提交视频。
+执行迁移至 `0013_director_channels`。API 进程需要与 Worker 一致的模型、存储、转写配置和 `YUMU_MODEL_ENCRYPTION_KEY`。对话与预览调用所选导演模型，可能产生供应商费用，不会冻结钱包或向 Wan3 提交视频。
+
+- 登录后通过 `GET/PUT/DELETE /api/v1/videos/director/settings` 查询、保存或清除当前账号的个人设置。提交 `endpoint`、`model` 和 `api_key`，仅在个人端点未变时可留空沿用密钥。只返回端点、模型和个人密钥配置状态。清除后恢复平台默认导演，已提交任务沿用各自的配置快照。
+- `POST /api/v1/videos/director/models` 接收 `endpoint` 和 `api_key`，按 OpenAI 兼容协议读取 `GET /models` 中的 `data[].id`，不保存设置。使用公网 HTTPS 基础地址，包含服务所需的版本路径。模型须支持 `/chat/completions`、`video_url`、`image_url` 和 JSON 对象回复。自定义渠道会收到导演指令、创作资料、商品图及无声视频的限时链接，也用于分段审核。仅在信任该渠道的环境中使用。
 
 - 登录后向 `POST /api/v1/videos/director/chat` 提交与报价相同的字段及 `messages`，每条含 `role`（user 或 assistant）和 `text`。导演读取无声参考片和有序商品图，返回答复 `reply` 与更新后的创作要求 `brief`。
 - 用整理好的 `brief` 向 `POST /api/v1/videos/director/preview` 提交报价参数。响应包含逐段起止毫秒、Wan3 提示词、核对事项和警告。只有所有分段都通过校验时才返回可采用的 `preview_id`。

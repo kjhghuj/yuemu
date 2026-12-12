@@ -362,6 +362,15 @@ class VideoOutput(Base):
         return f"outputs/{self.id}/cover.jpg"
 
 
+class DirectorChannelSetting(Base):
+    __tablename__ = "director_channels"
+
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    endpoint: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(Text)
+    encrypted_key: Mapped[str] = mapped_column(Text)
+
+
 class DirectorPreview(Base):
     __tablename__ = "director_previews"
 

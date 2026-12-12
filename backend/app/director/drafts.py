@@ -16,6 +16,7 @@ from app.editing.edit_spec import (
 )
 from app.editing.timeline import Segment
 from app.media.transcript import SpeechCue
+from app.providers.director_channel import DirectorChannel
 from app.providers.glm import DirectorRejected, DirectorResponseError, request_director_json
 from app.providers.wan3 import RATIOS, RESOLUTIONS
 
@@ -70,7 +71,7 @@ class SegmentDraft:
 
 def draft_wan_segment(
     client: httpx.Client,
-    api_key: str,
+    api_key: str | DirectorChannel,
     *,
     outline: DirectorOutline,
     ordinal: int,

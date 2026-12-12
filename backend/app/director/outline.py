@@ -13,6 +13,7 @@ from app.editing.timeline import (
 )
 from app.media.analysis import SourceCues
 from app.media.transcript import SpeechCue
+from app.providers.director_channel import DirectorChannel
 from app.providers.glm import DirectorRejected, DirectorResponse, DirectorResponseError, request_director_json
 
 REVIEW_CORE_MS = 30_000
@@ -77,7 +78,7 @@ def review_spans(duration_ms: int) -> tuple[tuple[int, int], ...]:
 
 def plan_director_outline(
     client: httpx.Client,
-    api_key: str,
+    api_key: str | DirectorChannel,
     *,
     duration_ms: int,
     evidence: SourceCues,

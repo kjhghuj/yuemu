@@ -1,8 +1,10 @@
 import json
 import unittest
+from unittest.mock import patch
 
 import httpx
 
+from app.providers.director_channel import ChannelError, DirectorChannel, normalize_endpoint, public_address
 from app.providers.glm import DirectorRejected, DirectorResponseError, request_director_json
 from app.providers.wan3 import Wan3Client, Wan3SubmissionUnknown
 
@@ -84,6 +86,38 @@ class Wan3ProtocolTest(unittest.TestCase):
 
 
 class GlmProtocolTest(unittest.TestCase):
+    def test_custom_channel_lists_models_and_posts_to_the_same_secure_endpoint(self):
+        endpoint = normalize_endpoint("https://models.example/custom/v1/chat/completions/")
+        channel = DirectorChannel(endpoint, "private-key", "vision-pro")
+        calls = []
+
+        def handle(request):
+            calls.append((request.method, request.url.path))
+            self.assertEqual(request.url.host, "8.8.8.8")
+            self.assertEqual(request.headers["Host"], "models.example")
+            self.assertEqual(request.extensions["sni_hostname"], "models.example")
+            self.assertEqual(request.headers["Authorization"], "Bearer private-key")
+            if request.method == "GET":
+                return httpx.Response(200, json={"data": [{"id": "vision-pro"}, {"id": "vision-pro"}, {}, {"id": "private-key"}]})
+            self.assertEqual(json.loads(request.content)["model"], "vision-pro")
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": "{}"}}]})
+
+        factory = httpx.Client
+        with factory() as client, patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", ("8.8.8.8", 443))]), patch(
+            "app.providers.director_channel.httpx.Client",
+            side_effect=lambda **kwargs: factory(transport=httpx.MockTransport(handle), **kwargs),
+        ):
+            self.assertEqual(channel.list_models(client.timeout), ["vision-pro"])
+            request_director_json(client, channel, system_prompt="导演", instruction="分镜", video_url=None, image_urls=[])
+        self.assertEqual(calls, [("GET", "/custom/v1/models"), ("POST", "/custom/v1/chat/completions")])
+
+    def test_custom_channel_refuses_private_network_and_credentials_in_endpoint(self):
+        for value in ("http://host/v1", "https://user:pass@host/v1", "https://host/v1?key=secret"):
+            with self.assertRaises(ChannelError):
+                normalize_endpoint(value)
+        with self.assertRaises(ChannelError):
+            public_address(httpx.URL("https://127.0.0.1/v1"))
+
     def test_rejection_reports_business_code_without_leaking_credentials(self):
         for message in ("余额不足", "Bearer test-key", "https://media.example/signed"):
             with self.subTest(message=message):

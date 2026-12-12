@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,6 +19,7 @@ from app.jobs.segments import last_attempt, load_generation, record_result, reco
 from app.jobs.settings import WorkerSettings
 from app.media.delivery import GeneratedClip, assemble_delivery, review_generated_clip
 from app.media.intake import MAX_VIDEO_BYTES, MIB, MediaValidationError
+from app.providers.director_channel import DirectorChannel
 from app.providers.wan3 import Wan3Client, Wan3SubmissionUnknown, encode_product_references
 from app.storage.oss import OssStorage
 
@@ -28,6 +29,12 @@ class DirectorServices:
     settings: WorkerSettings
     storage: OssStorage
     client: httpx.Client
+    channel: dict | None = field(default=None, kw_only=True)
+
+    @property
+    def director_key(self) -> str | DirectorChannel:
+        key = self.settings.glm_api_key.get_secret_value()
+        return DirectorChannel(api_key=key, **self.channel) if self.channel else key
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +51,8 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
         }
         settings = services.settings.model_copy(update=overrides)
         wan = Wan3Client(services.client, settings.wan_api_key.get_secret_value())
-        services = GenerationServices(settings, services.storage, services.client, wan)
+        services = GenerationServices(settings, services.storage, services.client, wan,
+                                      channel=job.generation_config.get("director_channel"))
     if len(assets) < 2:
         raise MediaValidationError("任务素材不完整。")
     deadline = job.created_at + JOB_LIFETIME
@@ -95,7 +103,7 @@ def prepare_plan_media(
 ) -> tuple[PreparedVideoPlan, dict[int, str]]:
     paths = _download_assets(services.storage, assets, folder)
     plan = prepare_video_plan(
-        services.client, services.settings.glm_api_key.get_secret_value(), source=paths[0],
+        services.client, services.director_key, source=paths[0],
         product_paths=paths[1:], product_image_urls=_image_urls(services.storage, assets[1:], deadline),
         workdir=folder, settings=settings,
         publish_review_video=lambda path: publish_proxy(services.storage, prefix, path, deadline),
@@ -175,7 +183,7 @@ def _poll_segment(
     # 转写、代理片和审核服务故障重试同一任务，避免再次付费生成。
     duration = technical.info.duration_ms
     review = audit_delivery_clip(
-        services.client, services.settings.glm_api_key.get_secret_value(), clip=clip, review=technical,
+        services.client, services.director_key, clip=clip, review=technical,
         edit_spec=segment.edit_spec, voiceover=segment.voiceover, language=quote.language,
         image_urls=_image_urls(services.storage, images, deadline), workdir=folder,
         publish_proxy=lambda proxy: publish_proxy(services.storage, prefix, proxy, deadline),

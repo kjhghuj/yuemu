@@ -1,5 +1,6 @@
 import os
 from typing import Annotated, Literal
+from uuid import UUID
 
 from cryptography.fernet import Fernet
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
@@ -7,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
-from app.database.models import CostRecord, Order, ProviderAttempt, SystemSetting, VideoJob, VideoSegment
+from app.database.models import CostRecord, DirectorChannelSetting, Order, ProviderAttempt, SystemSetting, VideoJob, VideoSegment
 from app.providers.glm import MODEL as GLM_MODEL
 from app.providers.wan3 import MODEL as WAN_MODEL, RESOLUTIONS
 
@@ -97,7 +98,7 @@ def generation_options(database: Session) -> tuple[Director, list[str], dict]:
     return director, resolutions, models
 
 
-def generation_snapshot(database: Session, resolution: str, market: str, language: str) -> dict:
+def generation_snapshot(database: Session, owner_id: UUID, resolution: str, market: str, language: str) -> dict:
     director, resolutions, models = generation_options(database)
     if resolution not in resolutions:
         raise ApiError(409, "GENERATION_PAUSED", "当前清晰度已暂停接单，请稍后再试。")
@@ -109,6 +110,10 @@ def generation_snapshot(database: Session, resolution: str, market: str, languag
         "instruction": "\n".join(filter(None, (director.prompt, director.edit_rules))),
         "keys": {name: row["encrypted_key"] for name, row in models.items() if row.get("encrypted_key")},
     }
+    channel = database.get(DirectorChannelSetting, owner_id)
+    if channel:
+        snapshot["director_channel"] = {"endpoint": channel.endpoint, "model": channel.model}
+        snapshot["keys"]["glm"] = channel.encrypted_key
     retry = read_setting(database, "channels").get("wan_retry")
     if retry:
         snapshot["wan_retry"] = {

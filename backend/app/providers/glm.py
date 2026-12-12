@@ -5,8 +5,10 @@ from dataclasses import dataclass
 
 import httpx
 
+from app.providers.director_channel import DEFAULT_ENDPOINT, ChannelError, DirectorChannel
+
 MODEL = "glm-5.4"
-CHAT_URL = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+CHAT_URL = DEFAULT_ENDPOINT + "/chat/completions"
 
 
 class DirectorResponseError(RuntimeError):
@@ -30,20 +32,23 @@ class DirectorResponse:
 
 def request_director_json(
     client: httpx.Client,
-    api_key: str,
+    api_key: str | DirectorChannel,
     *,
     system_prompt: str,
     instruction: str,
     video_url: str | None,
     image_urls: Sequence[str],
 ) -> DirectorResponse:
+    channel = api_key if isinstance(api_key, DirectorChannel) else None
+    key = channel.api_key if channel else api_key
+    provider = "导演模型" if channel else "智谱"
     content = []
     if video_url is not None:
         content.append({"type": "video_url", "video_url": {"url": video_url}})
     content.extend({"type": "image_url", "image_url": {"url": url}} for url in image_urls)
     content.append({"type": "text", "text": f"{instruction}\n请返回 JSON 对象。"})
     payload = {
-        "model": MODEL,
+        "model": channel.model if channel else MODEL,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": content},
@@ -52,21 +57,23 @@ def request_director_json(
         "stream": False,
     }
     try:
-        response = client.post(
-            CHAT_URL, json=payload, headers={"Authorization": f"Bearer {api_key}"}, follow_redirects=False
+        response = channel.request(client.timeout, payload) if channel else client.post(
+            CHAT_URL, json=payload, headers={"Authorization": f"Bearer {key}"}, follow_redirects=False
         )
         response.raise_for_status()
         body = response.json()
         choice = body["choices"][0]
         finish = choice["finish_reason"]
         if finish in ("sensitive", "content_filter") or (finish != "stop" and body.get("content_filter")):
-            raise DirectorContentFiltered("智谱内容审核拦截了本次导演请求。")
+            raise DirectorContentFiltered(f"{provider}内容审核拦截了本次导演请求。")
         if finish != "stop":
-            raise DirectorResponseError("智谱未返回完整的导演方案。")
+            raise DirectorResponseError(f"{provider}未返回完整的导演方案。")
         answer = choice["message"]["content"]
-        if isinstance(answer, str) and api_key and api_key in answer:
+        if isinstance(answer, str) and key and key in answer:
             raise DirectorResponseError("导演答复含连接凭据，已拒绝。")
         document = json.loads(answer)
+    except ChannelError as error:
+        raise DirectorRejected(str(error)) from None
     except httpx.HTTPStatusError as error:
         status = error.response.status_code
         try:
@@ -75,15 +82,15 @@ def request_director_json(
             message = detail.get("message", "")
         except (ValueError, KeyError, TypeError, AttributeError):
             code, message = "", ""
-        suffix = f"（{code}）" if re.fullmatch(r"[0-9]+", code) else ""
-        if (not isinstance(message, str) or api_key in message or re.search(
+        suffix = f"（{code}）" if re.fullmatch(r"[0-9]+", code) and key not in code else ""
+        if (not isinstance(message, str) or key in message or re.search(
             r"https?://|data:|bearer|[A-Za-z0-9_-]{20,}", message, re.I,
         )):
             message = ""
         cls = DirectorRejected if 400 <= status < 500 else DirectorResponseError
-        raise cls(f"智谱 HTTP {status}{suffix}。{message}") from error
+        raise cls(f"{provider} HTTP {status}{suffix}。{message}") from error
     except (httpx.RequestError, IndexError, KeyError, TypeError, ValueError) as error:
-        raise DirectorResponseError("智谱未返回可读取的导演方案。") from error
+        raise DirectorResponseError(f"{provider}未返回可读取的导演方案。") from error
 
     if not isinstance(document, dict):
         raise DirectorResponseError("导演方案须为 JSON 对象。")

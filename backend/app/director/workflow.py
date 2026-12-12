@@ -12,6 +12,7 @@ from app.media.analysis import SourceCues, analyze_source
 from app.media.intake import MediaValidationError, VideoInfo, validate_product_images, validate_source_video
 from app.media.reference import WanReference, prepare_director_proxy, prepare_wan_reference
 from app.media.transcript import Transcript, read_srt, transcribe_source
+from app.providers.director_channel import DirectorChannel
 from app.providers.glm import DirectorRejected, DirectorResponseError
 
 
@@ -36,7 +37,7 @@ class PreparedVideoPlan:
 
 def prepare_video_plan(
     client: httpx.Client,
-    api_key: str,
+    api_key: str | DirectorChannel,
     *,
     source: Path,
     product_paths: Sequence[Path],
