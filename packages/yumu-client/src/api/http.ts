@@ -189,6 +189,12 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         listPrices: () => request("GET", "/admin/prices"),
         savePrices: (prices) => request("PUT", "/admin/prices", { prices }),
         listModels: () => request("GET", "/admin/models"),
+        generation: {
+            limits: () => request("GET", "/admin/limits"),
+            saveLimits: (body) => request("PUT", "/admin/limits", body),
+            channels: () => request("GET", "/admin/channels"),
+            saveChannels: (body) => request("PUT", "/admin/channels", body),
+        },
         saveModels: (models) => request("PUT", "/admin/models", { models }),
         listDirectors: () => request("GET", "/admin/directors"),
         saveDirectors: (directors) => request("PUT", "/admin/directors", { directors }),

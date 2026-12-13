@@ -6,11 +6,13 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import { admin, type ModelInfo, type ModelSave } from "@infinite-canvas/yumu-client";
 import { AdminPage, Field, ListState, Panel, useAdminAction, useAdminList } from "../../components/admin-ui";
+import { GenerationDialog } from "./components/generation-dialog";
 
 const toSave = ({ api_key_masked: _masked, ...model }: ModelInfo): ModelSave => model;
 
 export default function ModelsPage() {
     const { data, failed, reload } = useAdminList(admin.listModels);
+    const [settings, setSettings] = useState<"limits" | "channels">();
     const [draft, setDraft] = useState<{ model: ModelSave; masked: string | null } | null>(null);
     const { busy, run } = useAdminAction();
     const model = draft?.model;
@@ -18,8 +20,13 @@ export default function ModelsPage() {
     const patch = (value: Partial<ModelSave>) => setDraft((current) => current && { ...current, model: { ...current.model, ...value } });
     return (
         <AdminPage title="模型管理" description="视频生成使用的云端模型与渠道；密钥只在保存时写入，页面始终只显示脱敏后的末位。">
+            {admin.generation && <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setSettings("limits")}>接单限制</Button>
+                <Button variant="outline" onClick={() => setSettings("channels")}>余额与重做费用</Button>
+                {settings && <GenerationDialog mode={settings} api={admin.generation} onClose={() => setSettings(undefined)} />}
+            </div>}
             <ListState data={data} failed={failed} onRetry={reload}>
-                <div className="grid gap-4 xl:grid-cols-2">
+                <div className="grid w-full min-w-0 gap-4 xl:grid-cols-2">
                     {data?.map((item) => (
                         <Panel key={item.id} className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
                             <div className="min-w-0 flex-1 basis-64">
@@ -56,10 +63,10 @@ export default function ModelsPage() {
                                 <Input id="model-name" value={model.name} onChange={(event) => patch({ name: event.target.value })} />
                             </Field>
                             <Field label="渠道" htmlFor="model-provider">
-                                <Input id="model-provider" value={model.provider} onChange={(event) => patch({ provider: event.target.value })} />
+                                <Input id="model-provider" value={model.provider} readOnly={!!admin.generation} onChange={(event) => patch({ provider: event.target.value })} />
                             </Field>
                             <Field label="模型标识" htmlFor="model-id">
-                                <Input id="model-id" value={model.model} className="font-mono" onChange={(event) => patch({ model: event.target.value })} />
+                                <Input id="model-id" value={model.model} className="font-mono" readOnly={!!admin.generation} onChange={(event) => patch({ model: event.target.value })} />
                             </Field>
                             <Field label="说明" htmlFor="model-note">
                                 <Input id="model-note" value={model.note ?? ""} onChange={(event) => patch({ note: event.target.value || null })} />

@@ -66,6 +66,22 @@ export type JobOperations = {
 };
 export type AdminVideoOutput = VideoOutput & { user_email: string; review: "pending" | "approved" | "rejected" };
 export type Price = { resolution: string; unit_price_fen: number };
+export type GenerationLimits = {
+    site_concurrency: number;
+    user_concurrency: number;
+    daily_budget_fen: number | null;
+    paused_resolutions: string[];
+};
+export type ChannelSettings = {
+    balances: Partial<Record<"glm" | "wan", { balance_fen: number; alert_fen: number }>>;
+    wan_retry: { max_job_fen: number; unit_price_fen: Record<string, number> } | null;
+};
+export type GenerationSettings = {
+    limits(): Promise<GenerationLimits>;
+    saveLimits(body: GenerationLimits): Promise<GenerationLimits>;
+    channels(): Promise<ChannelSettings>;
+    saveChannels(body: ChannelSettings): Promise<ChannelSettings>;
+};
 /** 模型渠道：密钥只返回脱敏文本，前端不接触明文。 */
 export type ModelInfo = { id: string; name: string; provider: string; model: string; enabled: boolean; note: string | null; api_key_masked: string | null };
 /** 保存模型时 api_key 留空表示不更换密钥。 */
@@ -94,6 +110,7 @@ export type YumuAdminApi = {
     listPrices(): Promise<Price[]>;
     savePrices(prices: Price[]): Promise<Price[]>;
     listModels(): Promise<ModelInfo[]>;
+    generation?: GenerationSettings;
     saveModels(models: ModelSave[]): Promise<ModelInfo[]>;
     listDirectors(): Promise<DirectorInfo[]>;
     saveDirectors(directors: DirectorInfo[]): Promise<DirectorInfo[]>;
