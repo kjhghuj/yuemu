@@ -12,7 +12,7 @@ from app.api.errors import ApiError
 from app.api.videos import DownloadResponse, VideoJobResponse, VideoOutputResponse
 from app.billing.generation import job_details
 from app.database.models import (
-    DirectorPlan, Order, ProviderAttempt, User, VideoJob, VideoOutput, VideoSegment, WalletTransaction,
+    CostRecord, DirectorPlan, Order, ProviderAttempt, User, VideoJob, VideoOutput, VideoSegment, WalletTransaction,
 )
 from app.database.session import DatabaseSession
 from app.jobs.publication import OUTPUT_RETENTION, output_details
@@ -30,6 +30,8 @@ class AdminJob(VideoJobResponse):
     user_email: str
     lease_expires_at: datetime | None
     step_failures: int
+    reconciled: bool
+    refunded: bool
 
 
 class AdminOutput(VideoOutputResponse):
@@ -77,7 +79,13 @@ class ReviewDecision(BaseModel):
 @router.get("/jobs")
 def list_jobs(database: DatabaseSession) -> list[AdminJob]:
     rows = database.execute(
-        job_details().add_columns(User.email, VideoOutput.id, WalletTransaction.available_after_fen)
+        job_details().add_columns(
+            User.email, VideoOutput.id, WalletTransaction.available_after_fen,
+            select(CostRecord.order_id).where(CostRecord.order_id == Order.id).exists(),
+            select(WalletTransaction.id).where(
+                WalletTransaction.order_id == Order.id, WalletTransaction.type == "refund",
+            ).correlate(Order).exists(),
+        )
         .join(User, User.id == Order.owner_id).outerjoin(VideoOutput, VideoOutput.job_id == VideoJob.id)
         .outerjoin(WalletTransaction, and_(WalletTransaction.order_id == Order.id, WalletTransaction.type == "consume"))
         .order_by(VideoJob.created_at.desc(), VideoJob.id)
@@ -90,7 +98,8 @@ def list_jobs(database: DatabaseSession) -> list[AdminJob]:
         resolution=quote.resolution, charged_fen=quote.total_fen if output_id else None,
         available_balance_fen=balance, retention_days=OUTPUT_RETENTION.days if output_id else None,
         lease_expires_at=job.lease_expires_at, step_failures=job.step_failures,
-    ) for job, order, quote, email, output_id, balance in rows]
+        reconciled=reconciled, refunded=refunded,
+    ) for job, order, quote, email, output_id, balance, reconciled, refunded in rows]
 
 
 @router.get("/jobs/{job_id}")

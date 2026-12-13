@@ -29,6 +29,8 @@ export type AdminVideoJob = Omit<VideoJob, "status"> & {
     order_id?: string;
     lease_expires_at?: string | null;
     step_failures?: number;
+    reconciled?: boolean;
+    refunded?: boolean;
 };
 type Attempt = {
     id: string;
