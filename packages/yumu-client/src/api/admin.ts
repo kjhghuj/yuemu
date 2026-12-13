@@ -22,7 +22,48 @@ export type AdminOverview = {
 };
 export type AdminUser = User & { available_fen: number; frozen_fen: number; created_at: string; disabled: boolean };
 export type AdminTransaction = Transaction & { user_email: string };
-export type AdminVideoJob = Omit<VideoJob, "status"> & { status: VideoJob["status"] | "review"; user_id: string; user_email: string; order_id?: string };
+export type AdminVideoJob = Omit<VideoJob, "status"> & {
+    status: VideoJob["status"] | "review";
+    user_id: string;
+    user_email: string;
+    order_id?: string;
+    lease_expires_at?: string | null;
+    step_failures?: number;
+};
+type Attempt = {
+    id: string;
+    number: number;
+    task_id: string | null;
+    status: string;
+    message: string | null;
+    estimated_retry_fen: number | null;
+    review: { decision: string; technical?: string[]; manual_approval?: boolean } | null;
+};
+export type JobDetails = {
+    review_messages: (string | null)[];
+    segments: { id: string; ordinal: number; start_ms: number; end_ms: number; saved: boolean; attempts: Attempt[] }[];
+};
+export type JobDecision = { action: "release" } | { action: "approve_segment"; attempt_id: string }
+    | { action: "resume_task"; attempt_id: string; task_id: string };
+export type OrderCosts = { director_fen: number; storage_fen: number; platform_fen: number; attempts: Record<string, number> };
+export type OrderReport = {
+    order_id: string;
+    status: string;
+    finished_at: string | null;
+    charged_fen: number;
+    refunded_fen: number;
+    costs: OrderCosts | null;
+    total_cost_fen: number | null;
+    gross_profit_fen: number | null;
+};
+export type JobOperations = {
+    details(id: string): Promise<JobDetails>;
+    segmentUrl(id: string, segment: string): Promise<string>;
+    review(id: string, body: JobDecision): Promise<void>;
+    order(id: string): Promise<OrderReport>;
+    reconcile(id: string, costs: OrderCosts): Promise<OrderReport>;
+    refund(id: string, reason: string): Promise<OrderReport>;
+};
 export type AdminVideoOutput = VideoOutput & { user_email: string; review: "pending" | "approved" | "rejected" };
 export type Price = { resolution: string; unit_price_fen: number };
 /** 模型渠道：密钥只返回脱敏文本，前端不接触明文。 */
@@ -45,6 +86,7 @@ export type YumuAdminApi = {
     createCodes(priceFen: number, count: number): Promise<RedeemCode[]>;
     disableCodes(ids: string[]): Promise<void>;
     listJobs(): Promise<AdminVideoJob[]>;
+    jobs?: JobOperations;
     listOutputs(): Promise<AdminVideoOutput[]>;
     /** 成片播放地址，审核预览时按需换取。 */
     outputUrl(id: string): Promise<string>;

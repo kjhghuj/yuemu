@@ -1,14 +1,17 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@infinite-canvas/plugin-sdk/ui/table";
 import { admin, formatFen, formatTime, JOB_POLL_MS } from "@infinite-canvas/yumu-client";
 import { AdminPage, ListState, Panel, StatusBadge, jobMessage, jobSpec, useAdminList } from "../../components/admin-ui";
+import { JobDialog } from "./components/job-dialog";
 
 const cell = "whitespace-nowrap";
 
 export default function JobsPage() {
     const { data, failed, reload } = useAdminList(admin.listJobs);
+    const [selected, select] = useState<string>();
+    const current = data?.find((job) => job.job_id === selected);
     // 有进行中的任务时定时刷新，与前台任务进度的刷新间隔一致。
     const active = data?.some((job) => job.status === "queued" || job.status === "generating") ?? false;
     useEffect(() => {
@@ -19,7 +22,7 @@ export default function JobsPage() {
     return (
         <AdminPage title="视频任务" description="全部用户的生成任务；失败原因与分段进度直接来自任务状态。">
             <Button variant="outline" size="sm" onClick={reload}><RefreshCw />刷新</Button>
-            <Panel>
+            <Panel className="w-full min-w-0">
                 <ListState data={data} failed={failed} onRetry={reload}>
                     <Table>
                         <TableHeader>
@@ -31,6 +34,7 @@ export default function JobsPage() {
                                 <TableHead className={cell}>规格</TableHead>
                                 <TableHead>说明</TableHead>
                                 <TableHead className={`${cell} text-right`}>冻结金额</TableHead>
+                                {admin.jobs && <TableHead className="text-right">操作</TableHead>}
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -55,12 +59,21 @@ export default function JobsPage() {
                                         ) : null}
                                     </TableCell>
                                     <TableCell className={`${cell} text-right tabular-nums`}>{job.frozen_fen === null ? "—" : formatFen(job.frozen_fen)}</TableCell>
+                                    {admin.jobs && <TableCell className="text-right">
+                                        <Button size="sm" variant="outline" onClick={() => select(job.job_id)}>
+                                            {job.status === "review" ? "核查" : "详情与账单"}
+                                        </Button>
+                                    </TableCell>}
                                 </TableRow>
                             ))}
                         </TableBody>
                     </Table>
                 </ListState>
             </Panel>
+            {current?.order_id && admin.jobs && (
+                <JobDialog key={`${current.job_id}:${current.status}:${current.current_segment}`} job={current} orderId={current.order_id} operations={admin.jobs}
+                    onClose={() => { select(undefined); reload(); }} />
+            )}
         </AdminPage>
     );
 }
