@@ -27,12 +27,12 @@ export default function ReviewsPage() {
     const [rejecting, setRejecting] = useState<AdminVideoOutput | null>(null);
     const { data, failed, reload } = useAdminList(admin.listOutputs);
     const { busy, run } = useAdminAction();
-    const rows = data?.filter((output) => output.review === filter);
+    const rows = data?.filter((output) => output.review === filter && Date.parse(output.expires_at) > Date.now());
     const review = (output: AdminVideoOutput, approved: boolean, after?: () => void) =>
         run(() => admin.reviewOutput(output.output_id, approved), approved ? "已通过审核" : "已驳回", after);
     return (
         <>
-            <AdminPage title="成片审核" description="预览用户生成的成片并人工处理；被驳回的成片不再对用户展示。" />
+            <AdminPage title="成片审核" description="仅展示保留期内的成片。驳回后，成片从用户的历史作品中隐藏。" />
             <Tabs value={filter} onValueChange={(value) => setFilter(value as typeof filter)}>
                 <TabsList>
                     {filters.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}

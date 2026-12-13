@@ -173,7 +173,7 @@ def list_video_outputs(
     response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage,
 ) -> list[VideoOutputResponse]:
     rows = database.execute(
-        output_details().where(Order.owner_id == user.id, Order.status == "settled")
+        output_details().where(Order.owner_id == user.id, Order.status == "settled", VideoOutput.review != "rejected")
         .order_by(VideoOutput.created_at.desc(), VideoOutput.id.desc())
     )
     now = datetime.now(UTC)
@@ -181,7 +181,7 @@ def list_video_outputs(
     return [VideoOutputResponse(
         output_id=output.id, job_id=job.id, project_id=quote.project_id, duration_ms=output.duration_ms,
         cover_url=storage.sign_download(output.cover_key, output.expires_at)
-        if output.expires_at > now and output.review != "rejected" else None,
+        if output.expires_at > now else None,
         resolution=quote.resolution, ratio=quote.ratio, charged_fen=quote.total_fen, created_at=output.created_at,
         expires_at=output.expires_at, retention_days=OUTPUT_RETENTION.days,
     ) for output, job, quote in rows]

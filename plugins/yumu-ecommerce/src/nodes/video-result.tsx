@@ -30,30 +30,32 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
     const { job, error: pollError } = useJob(sourceData.jobId ?? null);
     const running = Boolean(job && JOB_ACTIVE.includes(job.status));
     const output = useOutput(outputId);
-    const url = useOutputUrl(outputId);
-    const [busy, setBusy] = useState(false);
+    const expiry = output ? expiryOf(output) : null;
+    const url = useOutputUrl(expiry?.expired ? null : output?.output_id);
+    const [busy, setBusy] = useState<"download" | "generate" | null>(null);
     const [error, setError] = useState("");
 
-    const regenerate = async () => {
-        if (!source) return;
-        setBusy(true);
+    const perform = async (action: "download" | "generate") => {
+        setBusy(action);
         setError("");
         try {
-            await startJob(ctx, source.id);
+            if (action === "download" && output) await downloadOutput(output);
+            if (action === "generate" && source) await startJob(ctx, source.id);
         } catch (error: unknown) {
             setError(errorMessage(error));
         } finally {
-            setBusy(false);
+            setBusy(null);
         }
     };
 
     const { theme } = ctx;
-    const expiry = output ? expiryOf(output) : null;
     return (
         <NodeFrame ctx={ctx} icon={<Film className="size-3.5" />} label="生成结果" status={history.length > 1 ? <span>{history.length} 个版本</span> : undefined}>
             <div className="flex min-h-0 flex-1 flex-col gap-2">
                 {running ? (
                     <JobProgress job={job} error={pollError} theme={theme} />
+                ) : expiry?.expired ? (
+                    <p className="grid flex-1 place-items-center text-muted-foreground">成片已过期，无法预览或下载。</p>
                 ) : url && output ? (
                     <VideoPreview src={url} poster={output.cover_url ?? undefined} className="flex-1" />
                 ) : output ? (
@@ -70,12 +72,12 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
                 ) : null}
                 {error ? <p role="alert" className="text-destructive">{error}</p> : null}
                 <div className="flex items-center gap-1.5">
-                    <Button type="button" size="sm" className={`flex-1 ${primaryAction}`} disabled={!url || !output || Boolean(expiry?.expired)} onClick={() => void downloadOutput(output!)}>
-                        <Download />
+                    <Button type="button" size="sm" className={`flex-1 ${primaryAction}`} disabled={!url || !output || !!busy} onClick={() => void perform("download")}>
+                        {busy === "download" ? <Spinner /> : <Download />}
                         下载 MP4
                     </Button>
-                    <Button type="button" size="sm" variant="outline" disabled={!source || running || busy} onClick={() => void regenerate()}>
-                        {busy ? <Spinner /> : <RefreshCw />}
+                    <Button type="button" size="sm" variant="outline" disabled={!source || running || !!busy} onClick={() => void perform("generate")}>
+                        {busy === "generate" ? <Spinner /> : <RefreshCw />}
                         再次生成
                     </Button>
                     {history.length ? (
@@ -106,7 +108,7 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
                         </Popover>
                     ) : null}
                 </div>
-                {expiry ? <p className={`text-[11px] ${expiry.expired ? "text-destructive" : "text-muted-foreground"}`}>{expiry.expired ? "成片已过期，无法继续下载。" : `成片保留至 ${expiry.date}，请及时下载。`}</p> : null}
+                {expiry && !expiry.expired && <p className="text-[11px] text-muted-foreground">成片保留至 {expiry.date}，请及时下载。</p>}
             </div>
         </NodeFrame>
     );

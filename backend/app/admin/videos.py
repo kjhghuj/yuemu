@@ -199,8 +199,8 @@ def preview_output(
 @router.post("/outputs/{output_id}/review", status_code=204, response_model=None)
 def review_output(output_id: UUID, body: OutputDecision, database: DatabaseSession, admin: Admin) -> None:
     output = database.get(VideoOutput, output_id, with_for_update=True)
-    if output is None:
-        raise ApiError(404, "OUTPUT_UNAVAILABLE", "成片不存在。")
+    if output is None or output.expires_at <= datetime.now(UTC):
+        raise ApiError(404, "OUTPUT_UNAVAILABLE", "成片不可用或已过期。")
     output.review = "approved" if body.approved else "rejected"
     audit(database, admin, "成片审核通过" if body.approved else "成片审核驳回", str(output_id))
     database.commit()

@@ -1,6 +1,6 @@
 // 成片列表与播放地址：列表短暂缓存，播放与下载按需向后端换取签名地址。
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { api, type VideoOutput } from "@infinite-canvas/yumu-client";
+import { api, formatTime, type VideoOutput } from "@infinite-canvas/yumu-client";
 import { createCachedList } from "./cached-list";
 
 const listing = createCachedList(() => api.listOutputs(), 30_000);
@@ -9,8 +9,7 @@ export const useOutputList = listing.useList;
 
 /** 成片到期后无法再下载，按后端返回的到期时间提示。 */
 export const expiryOf = (output: VideoOutput) => {
-    const expires = new Date(output.expires_at);
-    return { expired: expires.getTime() <= Date.now(), date: expires.toLocaleDateString("zh-CN") };
+    return { expired: Date.parse(output.expires_at) <= Date.now(), date: formatTime(output.expires_at) };
 };
 
 /** 先读成文件再触发保存；存储未开放跨域读取时，改为在新标签页打开签名地址。 */

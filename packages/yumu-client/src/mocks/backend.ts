@@ -315,11 +315,13 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             await ready;
             const userId = (await currentUser()).id;
             await settleDue();
-            return owned(state.outputs, userId).map(({ owner: _owner, review: _review, ...output }) => output).sort((a, b) => b.created_at.localeCompare(a.created_at));
+            return owned(state.outputs, userId).filter((item) => item.review !== "rejected")
+                .map(({ owner: _owner, review: _review, ...output }) => output).sort((a, b) => b.created_at.localeCompare(a.created_at));
         },
         async outputDownloadUrl(id) {
             await ready;
-            if (!owned(state.outputs, (await currentUser()).id).some((item) => item.output_id === id)) fail(404, "成片不存在或已过期");
+            const output = owned(state.outputs, (await currentUser()).id).find((item) => item.output_id === id);
+            if (!output || output.review === "rejected" || Date.parse(output.expires_at) <= Date.now()) fail(404, "成片不存在或已过期");
             return (await objectUrl(`output:${id}`)) ?? fail(404, "成片文件已过期");
         },
         async getWallet() {
