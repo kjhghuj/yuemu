@@ -18,6 +18,10 @@ Compose 使用 PostgreSQL 17。数据库就绪后，服务先执行 Alembic 迁�
 
 ## 前后端联调
 
+在 `backend/` 可用 `docker compose --profile web up --build` 同时启动数据库、API 和悦目助手前后台。需要视频生成时，先配置模型和 OSS，再加 `--profile worker`。默认仅绑定本机，访问 [前台](http://127.0.0.1:3000/) 和 [管理后台](http://127.0.0.1:3000/admin/)。如果使用此方式，请勿同时运行占用相同端口的 Vite 服务。
+
+部署验收时直接打开并刷新 `/canvas` 和 `/admin/jobs`，确认两套应用分别加载、登录后能回到目标页面。检查 `/api/v1/health` 返回 JSON，缺失的静态资源返回 404。公网部署前还需验证域名、TLS、代理来源、导演长请求及大画布保存。
+
 在仓库根目录分别运行 `pnpm dev:admin` 和 `pnpm dev:web`，通过 [前台](http://127.0.0.1:3000/) 和 [管理后台](http://127.0.0.1:3000/admin/) 访问。两个开发入口默认把 `/api/v1` 转发到本机 8000 端口。生产部署也需将该路径代理至 API。
 
 自定义 `VITE_YUMU_API_BASE` 时需包含 `/api/v1` 前缀。仅显式设为 `mock` 时使用浏览器演示数据，API 断线时保留云端模式。真实登录、上传和生成需要分别配置邮件、OSS 和 Worker。

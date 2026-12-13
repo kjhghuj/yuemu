@@ -8,12 +8,23 @@ COPY . .
 RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts --store-dir=/pnpm/store
 RUN pnpm --filter @infinite-canvas/web build
 
-# 运行镜像：只启动静态前端，AI 请求由浏览器前台直连用户自己的接口。
-FROM nginx:1.27-alpine
+FROM web-build AS admin-build
+RUN pnpm --filter @infinite-canvas/admin build
+
+FROM nginx:1.27-alpine AS static-web
 
 COPY --from=web-build /app/apps/web/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY apps/web/docker-entrypoint.sh /docker-entrypoint.d/40-runtime-config.sh
-RUN chmod +x /docker-entrypoint.d/40-runtime-config.sh
+RUN sed -i 's/\r$//' /docker-entrypoint.d/40-runtime-config.sh \
+    && chmod +x /docker-entrypoint.d/40-runtime-config.sh
 
 EXPOSE 3000
+
+# 悦目助手与 API 在同一个 Compose 网络内运行。
+FROM static-web AS yumu
+COPY --from=admin-build /app/apps/admin/dist /usr/share/nginx/html/admin
+COPY backend/nginx.conf /etc/nginx/conf.d/default.conf
+
+# 保持仓库原有的独立静态镜像作为默认目标。
+FROM static-web AS standalone

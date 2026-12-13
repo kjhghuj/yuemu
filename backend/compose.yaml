@@ -25,6 +25,17 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health').close()"]
 
+  web:
+    profiles: ["web"]
+    build:
+      context: ..
+      target: yumu
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+
   worker:
     profiles: ["worker"]
     build: .

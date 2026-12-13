@@ -15,3 +15,6 @@ apps/web/out
 *.log
 .env*
 !.env.example
+**/.env*
+**/.venv
+**/__pycache__
