@@ -107,7 +107,13 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 登录后调用 `POST /api/v1/assets/upload-url` 申请 HTTPS PUT 地址，上传后把 `asset_id` 提交给 `POST /api/v1/assets/complete`。完成接口读取实际文件，校验视频格式与时长，或商品图片的格式和尺寸。通过后的文件写入 `assets/`，校验不通过返回 `rejected` 和原因说明。`GET /api/v1/assets` 列出账号下未过期的素材，通过校验的素材在每次读取时返回新的签名地址。
 
-输入素材自申请起保留七天，下载签名最晚到素材到期。浏览器写入的 `staging/` 对象可在 OSS 中设置七天生命周期。`assets/` 对象到期后从用户列表隐藏，物理删除需要结合视频任务引用执行。
+输入素材自申请起保留七天，下载签名最晚到素材到期。到期后素材从用户列表隐藏。
+
+## 到期文件清理
+
+应用数据库迁移后，在连接目标工作区的后端环境运行 `python -m app.jobs.cleanup` 可预览待清理记录数。核对数据库和私有 Bucket 后，可在部署环境的定时任务中运行 `python -m app.jobs.cleanup --apply`。Compose 环境使用 `docker compose exec -T api python -m app.jobs.cleanup`，执行删除时在末尾追加 `--apply`。清理账号需要对应对象的 OSS 删除权限。
+
+清理按数据库到期时间处理原片、商品图片及对应暂存对象，以及成片和封面。排队、生成、待人工核查等仍冻结的订单会保护关联素材。正在被锁定的记录留到下次处理。对象全部删除成功后记录清理时间，保留历史和资金流水。删除失败时命令返回非零，下次执行重新处理未完成记录。此命令不清理 `job-work/`。
 
 ## 视频报价和钱包
 

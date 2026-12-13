@@ -60,6 +60,12 @@ class OssStorage:
         except BaseError as error:
             raise _storage_unavailable() from error
 
+    def delete_object(self, key: str) -> None:
+        try:
+            self.client.delete_object(oss.DeleteObjectRequest(bucket=self.bucket, key=key))
+        except BaseError as error:
+            raise _storage_unavailable() from error
+
     def download_upload(self, key: str, path: Path, size: int) -> None:
         self.download_object(key, path, size, pending_upload=True)
 
