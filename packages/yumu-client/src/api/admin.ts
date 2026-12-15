@@ -85,9 +85,12 @@ export type GenerationSettings = {
     saveChannels(body: ChannelSettings): Promise<ChannelSettings>;
 };
 /** 模型渠道：密钥只返回脱敏文本，前端不接触明文。 */
-export type ModelInfo = { id: string; name: string; provider: string; model: string; enabled: boolean; note: string | null; api_key_masked: string | null };
-/** 保存模型时 api_key 留空表示不更换密钥。 */
-export type ModelSave = Omit<ModelInfo, "api_key_masked"> & { api_key?: string };
+export type ModelInfo = {
+    id: string; name: string; provider: string; model: string; enabled: boolean; note: string | null;
+    endpoint?: string; default_endpoint?: string; default_model?: string; api_key_masked: string | null;
+};
+/** 保留原端点时可省略密钥，切换端点必须重新提供。 */
+export type ModelSave = Omit<ModelInfo, "api_key_masked" | "default_endpoint" | "default_model"> & { api_key?: string };
 /** 导演配置：提示词、适用的语言与市场、剪辑规则。 */
 export type DirectorInfo = { id: string; name: string; enabled: boolean; note: string | null; prompt: string; languages: string[]; markets: string[]; edit_rules: string };
 /** 网站设置含充值商品的购买链接；前台只读取其中的 Logo、公告与客服。 */
