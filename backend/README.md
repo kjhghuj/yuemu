@@ -77,7 +77,8 @@ Wan3 适配器沿用 SV3.0 的 SavorHeart 请求字段，凭同一供应商任�
 - 登录后通过 `GET/PUT/DELETE /api/v1/videos/director/settings` 查询、保存或清除当前账号的个人设置。提交 `endpoint`、`model` 和 `api_key`，仅在个人端点未变时可留空沿用密钥。只返回端点、模型和个人密钥配置状态。清除后恢复平台默认导演，已提交任务沿用各自的配置快照。
 - `POST /api/v1/videos/director/models` 接收 `endpoint` 和 `api_key`，按 OpenAI 兼容协议读取 `GET /models` 中的 `data[].id`，不保存设置。API 进程沿用 `YUMU_WORKER_REQUEST_TIMEOUT_SECONDS`，拉取列表不要求配置 Worker 模型密钥。使用公网 HTTPS 基础地址，包含服务所需的版本路径。模型须支持 `/chat/completions`、`video_url`、`image_url` 和 JSON 对象回复。自定义渠道会收到导演指令、创作资料、商品图及无声视频的限时链接，也用于分段审核。仅在信任该渠道的环境中使用。
 
-- 登录后向 `POST /api/v1/videos/director/chat` 提交与报价相同的字段及 `messages`，每条含 `role`（user 或 assistant）和 `text`。导演读取无声参考片和有序商品图，返回答复 `reply` 与更新后的创作要求 `brief`。
+- 登录后向 `POST /api/v1/videos/director/chat` 提交与报价相同的字段及 `messages`，每条含 `role`（user 或 assistant）和 `text`，导演历史消息可带 `questions`。对话请求启用上游流式输出，若渠道直接返回普通 JSON 则一次显示完整回复。
+- 对话响应为 `application/x-ndjson`，按行读取 JSON。`type` 为 `status` 时展示 `text` 进度，为 `delta` 时追加 `text` 正文。仅 `done` 可保存完整的 `reply`、`questions`（每项含 `question` 和 `options`）和 `brief`。收到 `error` 时显示 `message`，中途断流不得采用未完成的方案。
 - 用整理好的 `brief` 向 `POST /api/v1/videos/director/preview` 提交报价参数。响应包含逐段起止毫秒、Wan3 提示词、核对事项和警告。只有所有分段都通过校验时才返回可采用的 `preview_id`。
 - 用相同参数重新报价，创建任务时附上 `preview_id`。服务端核对项目、素材顺序、参数、创作要求和导演指令，直接复用预览的无声参考片与提示词。任一项不匹配时拒绝接单。省略编号时沿用自动导演流程。
 

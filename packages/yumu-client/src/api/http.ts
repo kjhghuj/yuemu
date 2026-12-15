@@ -15,6 +15,36 @@ export class ApiError extends Error {
     }
 }
 
+type ChatUpdate = { type: "status" | "delta"; text: string };
+type ChatEvent = ChatUpdate | ({ type: "done" } & DirectorReply) | { type: "error"; status: number; code: string; message: string };
+
+async function readChat(response: Response, update: (event: ChatUpdate) => void): Promise<DirectorReply> {
+    const interrupted = new ApiError(502, "导演回复中断，请重新发送。");
+    if (!response.body) throw interrupted;
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) throw interrupted;
+            const lines = (buffer + value).split("\n");
+            buffer = lines.pop()!;
+            for (const line of lines) {
+                if (!line.trim()) continue;
+                const event: ChatEvent = JSON.parse(line);
+                if (event.type === "error") throw new ApiError(event.status, event.message, event.code);
+                if (event.type === "done") return event;
+                update(event);
+            }
+        }
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw interrupted;
+    } finally {
+        void reader.cancel().catch(() => undefined);
+    }
+}
+
 export type YumuApi = {
     sendCode(email: string): Promise<void>;
     login(email: string, code: string): Promise<{ token: string; user: User }>;
@@ -31,7 +61,7 @@ export type YumuApi = {
     getVideoOptions(): Promise<VideoOptions>;
     quoteVideo(request: VideoQuoteRequest): Promise<VideoQuote>;
     directorChannel: ChannelAdapter;
-    directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[] }, signal?: AbortSignal): Promise<DirectorReply>;
+    directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[] }, update: (event: ChatUpdate) => void, signal?: AbortSignal): Promise<DirectorReply>;
     directorPreview(body: VideoQuoteRequest, signal?: AbortSignal): Promise<DirectorPreview>;
     createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
@@ -88,7 +118,7 @@ function putFile(url: string, file: Blob, headers: Record<string, string> | unde
 export function createHttpApi(baseUrl: string, getToken: () => string | null, onError?: (error: ApiError) => void): { api: YumuApi; admin: YumuAdminApi } {
     const base = baseUrl.replace(/\/+$/, "");
 
-    async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    async function requestResponse(method: string, path: string, body?: unknown, signal?: AbortSignal) {
         const token = getToken();
         const response = await fetch(base + path, {
             method,
@@ -105,6 +135,10 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
             if (token && token === getToken()) onError?.(error);
             throw error;
         }
+        return response;
+    }
+    async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+        const response = await requestResponse(method, path, body, signal);
         return response.status === 204 ? (undefined as T) : response.json();
     }
     const param = (value: string) => encodeURIComponent(value);
@@ -150,7 +184,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
                 return directorChannels(settings);
             },
         },
-        directorChat: (body, signal) => request("POST", "/videos/director/chat", body, signal),
+        directorChat: async (body, update, signal) => readChat(await requestResponse("POST", "/videos/director/chat", body, signal), update),
         directorPreview: (body, signal) => request("POST", "/videos/director/preview", body, signal),
         createJob: (quoteId, idempotencyKey, previewId) => request("POST", "/videos/jobs", {
             quote_id: quoteId, idempotency_key: idempotencyKey, preview_id: previewId,

@@ -10,7 +10,7 @@ from pydantic import SecretStr
 from app.api.director_settings import ChannelInput, list_models
 from app.providers.director_channel import DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint, public_address
-from app.providers.glm import DirectorRejected, DirectorResponseError, request_director_json
+from app.providers.glm import DirectorContentFiltered, DirectorRejected, DirectorResponseError, director_events, request_director_json
 from app.providers.wan3 import Wan3Client, Wan3SubmissionUnknown
 
 
@@ -155,7 +155,10 @@ class GlmProtocolTest(unittest.TestCase):
         ):
             self.assertEqual(channel.list_models(client.timeout), ["vision-pro"])
             request_director_json(client, channel, system_prompt="导演", instruction="分镜", video_url=None, image_urls=[])
-        self.assertEqual(calls, [("GET", "/custom/v1/models"), ("POST", "/custom/v1/chat/completions")])
+            # 兼容端点忽略 stream 而返回普通 JSON 时，直接读取同一次请求的结果。
+            result, = director_events(client, channel, system_prompt="导演", instruction="对话", video_url=None, image_urls=[])
+            self.assertEqual(result.document, {})
+        self.assertEqual(calls, [("GET", "/custom/v1/models")] + [("POST", "/custom/v1/chat/completions")] * 2)
 
     def test_custom_channel_refuses_private_network_and_credentials_in_endpoint(self):
         for value in ("http://host/v1", "https://user:pass@host/v1", "https://host/v1?key=secret"):
@@ -175,12 +178,52 @@ class GlmProtocolTest(unittest.TestCase):
                         self.request(client)
                 self.assertEqual(message in str(caught.exception), message == "余额不足")
 
+    def stream_chat(self, chunks, finish="stop"):
+        def handle(request):
+            self.assertTrue(json.loads(request.content)["stream"])
+            rows = [{"choices": [{"delta": {"reasoning_content": "隐藏思考"}}]}]
+            rows.extend({"choices": [{"delta": {"content": text}}]} for text in chunks)
+            if finish:
+                rows.append({"choices": [{"delta": {}, "finish_reason": finish}]})
+            rows.append({"choices": [], "usage": {"completion_tokens": 9}})
+            data = "".join("data: " + json.dumps(row, ensure_ascii=False) + "\n\n" for row in rows)
+            raw = (data + "data: [DONE]\n\n").encode()
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                                  content=(raw[i:i+1] for i in range(len(raw))))
+
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            yield from director_events(client, "test-key", system_prompt="导演", instruction="分析", video_url=None, image_urls=[])
+
+    def test_stream_yields_reply_before_brief_and_questions(self):
+        chunks = ['{"rep', 'ly":"主图', '为白色', '，保留手部。","questions":[{"question":"字幕？",',
+                  '"options":["保留","去除"]}],"brief":"保持遮挡"}']
+        stream = self.stream_chat(chunks)
+        self.assertEqual(next(stream), "主图")
+        self.assertEqual(next(stream), "为白色")
+        self.assertEqual(next(stream), "，保留手部。")
+        result, = stream
+        self.assertEqual(result.document["questions"][0]["options"], ["保留", "去除"])
+        self.assertEqual(result.document["brief"], "保持遮挡")
+
+    def test_stream_rejects_cutoff_filtered_and_split_secrets(self):
+        for reason in (None, "length", "content_filter"):
+            with self.subTest(reason=reason), self.assertRaises(
+                DirectorContentFiltered if reason == "content_filter" else DirectorResponseError,
+            ):
+                list(self.stream_chat(['{"reply":"商品","brief":"替换"}'], reason))
+        for prefix, rest in (("test-", "key"), ("htt", "ps://media.example/signed"), ("da", "ta:video")):
+            stream = self.stream_chat(['{"reply":"安全', prefix, rest, '"}'])
+            self.assertEqual(next(stream), "安全")
+            with self.assertRaises(DirectorResponseError):
+                next(stream)
+
     def test_standard_api_sends_video_followed_by_images_and_reads_json_usage(self):
         def handle(request):
             self.assertEqual(str(request.url), "https://open.bigmodel.cn/api/paas/v4/chat/completions")
             self.assertEqual(request.headers["Authorization"], "Bearer test-key")
             payload = json.loads(request.content)
             self.assertEqual(payload["model"], "glm-5.4")
+            self.assertFalse(payload["stream"])
             self.assertEqual(payload["response_format"], {"type": "json_object"})
             self.assertEqual(payload["messages"][1]["content"][:2], [
                 {"type": "video_url", "video_url": {"url": "https://media.example/source.mp4"}},

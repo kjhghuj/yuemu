@@ -1,12 +1,14 @@
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 import httpx
+from httpx_sse import EventSource
+from pydantic_core import from_json
 
 from app.providers.director_channel import DEFAULT_ENDPOINT, DirectorChannel
-from app.providers.endpoint import ChannelError
+from app.providers.endpoint import ChannelError, public_stream
 
 MODEL = "glm-5.4"
 CHAT_URL = DEFAULT_ENDPOINT + "/chat/completions"
@@ -31,7 +33,35 @@ class DirectorResponse:
     usage: dict | None
 
 
-def request_director_json(
+def request_director_json(client: httpx.Client, api_key: str | DirectorChannel, **inputs) -> DirectorResponse:
+    result = next(director_events(client, api_key, stream=False, **inputs))
+    assert isinstance(result, DirectorResponse)
+    return result
+
+
+def _safe_reply(answer: str, key: str) -> str:
+    # 只展示 reply 的可解析部分，跨分片的敏感前缀先扣留。
+    document = from_json(answer, allow_partial="trailing-strings")
+    text = document.get("reply", "") if isinstance(document, dict) else ""
+    if not isinstance(text, str):
+        return ""
+    lower = text.lower()
+    for marker in (key.lower(), "https://", "http://", "data:", "\x00"):
+        if marker and marker in lower:
+            raise DirectorResponseError("导演回复包含无法保存的链接或内容。")
+        if any(lower.endswith(marker[:i]) for i in range(1, len(marker))):
+            return ""
+    return text
+
+
+def _check_finish(finish: str | None, body: dict, provider: str) -> None:
+    if finish in ("sensitive", "content_filter") or (finish != "stop" and body.get("content_filter")):
+        raise DirectorContentFiltered(f"{provider}内容审核拦截了本次导演请求。")
+    if finish != "stop":
+        raise DirectorResponseError(f"{provider}未返回完整的导演方案。")
+
+
+def director_events(
     client: httpx.Client,
     api_key: str | DirectorChannel,
     *,
@@ -39,7 +69,8 @@ def request_director_json(
     instruction: str,
     video_url: str | None,
     image_urls: Sequence[str],
-) -> DirectorResponse:
+    stream: bool = True,
+) -> Iterator[str | DirectorResponse]:
     channel = api_key if isinstance(api_key, DirectorChannel) else None
     key = channel.api_key if channel else api_key
     provider = "导演模型" if channel else "智谱"
@@ -55,24 +86,54 @@ def request_director_json(
             {"role": "user", "content": content},
         ],
         "response_format": {"type": "json_object"},
-        "stream": False,
+        "stream": stream,
     }
     try:
-        response = channel.request(client.timeout, payload) if channel else client.post(
-            CHAT_URL, json=payload, headers={"Authorization": f"Bearer {key}"}, follow_redirects=False
+        connection = public_stream(
+            "POST", channel.endpoint + "/chat/completions", key, client.timeout, payload,
+        ) if channel else client.stream(
+            "POST", CHAT_URL, json=payload, headers={"Authorization": f"Bearer {key}"}, follow_redirects=False
         )
-        response.raise_for_status()
-        body = response.json()
-        choice = body["choices"][0]
-        finish = choice["finish_reason"]
-        if finish in ("sensitive", "content_filter") or (finish != "stop" and body.get("content_filter")):
-            raise DirectorContentFiltered(f"{provider}内容审核拦截了本次导演请求。")
-        if finish != "stop":
-            raise DirectorResponseError(f"{provider}未返回完整的导演方案。")
-        answer = choice["message"]["content"]
+        with connection as response:
+            if not response.is_success:
+                response.read()
+                response.raise_for_status()
+            if stream and "text/event-stream" in response.headers.get("content-type", ""):
+                answer, shown, finish, body = "", "", None, {}
+                for event in EventSource(response).iter_sse():
+                    if event.data.strip() == "[DONE]":
+                        break
+                    if not event.data.strip():
+                        continue
+                    body = event.json()
+                    if not isinstance(body, dict) or "error" in body:
+                        raise DirectorResponseError(f"{provider}对话流异常中断。")
+                    if not body.get("choices"):
+                        continue
+                    choice = body["choices"][0]
+                    if choice.get("finish_reason"):
+                        finish = choice["finish_reason"]
+                        _check_finish(finish, body, provider)
+                    chunk = (choice.get("delta") or {}).get("content")
+                    if chunk:
+                        answer += chunk
+                        if answer.strip():
+                            partial = _safe_reply(answer, key)
+                            if partial.startswith(shown) and partial != shown:
+                                yield partial[len(shown):]
+                                shown = partial
+                _check_finish(finish, body, provider)
+            else:
+                response.read()
+                body = response.json()
+                choice = body["choices"][0]
+                _check_finish(choice["finish_reason"], body, provider)
+                answer = choice["message"]["content"]
         if isinstance(answer, str) and key and key in answer:
             raise DirectorResponseError("导演答复含连接凭据，已拒绝。")
         document = json.loads(answer)
+        if key and key in json.dumps(document, ensure_ascii=False):
+            raise DirectorResponseError("导演答复含连接凭据，已拒绝。")
     except ChannelError as error:
         raise DirectorRejected(str(error)) from None
     except httpx.HTTPStatusError as error:
@@ -90,13 +151,13 @@ def request_director_json(
             message = ""
         cls = DirectorRejected if 400 <= status < 500 else DirectorResponseError
         raise cls(f"{provider} HTTP {status}{suffix}。{message}") from error
-    except (httpx.RequestError, IndexError, KeyError, TypeError, ValueError) as error:
+    except (httpx.RequestError, IndexError, KeyError, TypeError, ValueError, AttributeError) as error:
         raise DirectorResponseError(f"{provider}未返回可读取的导演方案。") from error
 
     if not isinstance(document, dict):
         raise DirectorResponseError("导演方案须为 JSON 对象。")
     request_id = body.get("request_id") or body.get("id")
     usage = body.get("usage")
-    return DirectorResponse(
+    yield DirectorResponse(
         document, request_id if isinstance(request_id, str) else None, usage if isinstance(usage, dict) else None
     )

@@ -47,6 +47,8 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const [text, setText] = useState("");
     const [choices, setChoices] = useState<Record<number, string>>({});
     const [sent, setSent] = useState("");
+    const [partial, setPartial] = useState("");
+    const [status, setStatus] = useState("");
     const [busy, setBusy] = useState<"chat" | "preview" | "apply" | "reset" | null>(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
@@ -76,7 +78,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     }, []);
     useEffect(() => {
         if (tab === "chat" && history.current) history.current.scrollTop = history.current.scrollHeight;
-    }, [tab, draft.messages, busy]);
+    }, [tab, draft.messages, busy, partial, status]);
 
     async function run(action: NonNullable<typeof busy>) {
         if (scope.aborted || running.current || (action === "reset" ? jobActive : locked)) return;
@@ -86,6 +88,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
         if (action === "chat") {
             input.current?.focus({ preventScroll: true });
             setSent(message);
+            setStatus("正在提交要求…");
             setText("");
         }
         const controller = new AbortController();
@@ -112,7 +115,17 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
             let next: DirectorSession;
             if (action === "chat") {
                 const messages: DirectorTurn[] = [...draft.messages, { role: "user", text: message }];
-                const result = await api.directorChat({ ...current, brief, messages }, signal);
+                const result = await api.directorChat({ ...current, brief, messages }, (event) => {
+                    if (signal.aborted) return;
+                    if (event.type === "status") setStatus(event.text);
+                    else {
+                        setStatus("导演正在回复…");
+                        setPartial((value) => value + event.text);
+                    }
+                }, signal);
+                signal.throwIfAborted();
+                setPartial(result.reply);
+                setStatus("正在保存…");
                 const reply: DirectorTurn = { role: "assistant", text: result.reply, questions: result.questions };
                 next = { context, messages: [...messages, reply], brief: result.brief.trim() };
             } else {
@@ -136,6 +149,8 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
             running.current = null;
             if (!signal.aborted) {
                 setSent("");
+                setPartial("");
+                setStatus("");
                 setBusy(null);
             }
         }
@@ -222,7 +237,12 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                     ))}
                                 </div>
                             ))}
-                            {busy === "chat" && <p role="status" className="flex items-center gap-2" style={{ color: theme.node.muted }}><Spinner />导演正在分析素材…</p>}
+                            {sent && <div className="pr-2" aria-busy="true">
+                                <p className="mb-1 flex items-center gap-2 text-xs font-medium" style={{ color: theme.node.muted }}>
+                                    <Spinner />{status}
+                                </p>
+                                <p className="whitespace-pre-wrap break-words">{partial}</p>
+                            </div>}
                         </div>
                         <div className="shrink-0 rounded-2xl border p-3 focus-within:ring-1 focus-within:ring-ring" style={{ borderColor: theme.node.stroke, background: theme.canvas.background }}>
                             <p className="mb-2 flex items-center gap-2" style={{ color: theme.node.muted }}>
