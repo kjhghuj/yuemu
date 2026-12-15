@@ -8,12 +8,43 @@ import httpx
 from pydantic import SecretStr
 
 from app.api.director_settings import ChannelInput, list_models
-from app.providers.director_channel import ChannelError, DirectorChannel, normalize_endpoint, public_address
+from app.providers.director_channel import DirectorChannel
+from app.providers.endpoint import ChannelError, normalize_endpoint, public_address
 from app.providers.glm import DirectorRejected, DirectorResponseError, request_director_json
 from app.providers.wan3 import Wan3Client, Wan3SubmissionUnknown
 
 
 class Wan3ProtocolTest(unittest.TestCase):
+    def test_custom_endpoint_keeps_its_model_and_base_path_through_download(self):
+        calls = []
+
+        def handle(request):
+            self.assertEqual(request.url.host, "8.8.8.8")
+            self.assertEqual(request.headers["Host"], "video.example")
+            self.assertEqual(request.extensions["sni_hostname"], "video.example")
+            self.assertEqual(request.headers["Authorization"], "Bearer video-key")
+            calls.append(request.url.path)
+            if request.method == "POST":
+                self.assertEqual(json.loads(request.content)["model"], "custom-wan")
+                return httpx.Response(200, json={"id": "clip1"})
+            if request.url.path.endswith("/content"):
+                return httpx.Response(200, content=b"video")
+            return httpx.Response(200, json={"status": "completed"})
+
+        factory = httpx.Client
+        with factory(trust_env=False) as client, patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", ("8.8.8.8", 443))]), patch(
+            "app.providers.endpoint.httpx.Client",
+            side_effect=lambda **kwargs: factory(transport=httpx.MockTransport(handle), **kwargs),
+        ):
+            endpoint = normalize_endpoint("https://video.example/custom/v1/videos/", video=True)
+            wan = Wan3Client(client, "video-key", endpoint=endpoint, model="custom-wan")
+            task = wan.submit(prompt="展示商品", seconds=5, resolution="720p", ratio="9:16",
+                              images=("data:image/jpeg;base64,aGVsbG8=",), silent_video_url="https://media.example/ref.mp4")
+            self.assertEqual(wan.get_status(task).status, "completed")
+            with wan.open_output(task) as output:
+                self.assertEqual(output.read(), b"video")
+        self.assertEqual(calls, ["/custom/v1/videos", "/custom/v1/videos/clip1", "/custom/v1/videos/clip1/content"])
+
     def test_submit_poll_and_download_from_the_original_task(self):
         calls = []
 
@@ -119,7 +150,7 @@ class GlmProtocolTest(unittest.TestCase):
 
         factory = httpx.Client
         with factory(trust_env=False) as client, patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", ("8.8.8.8", 443))]), patch(
-            "app.providers.director_channel.httpx.Client",
+            "app.providers.endpoint.httpx.Client",
             side_effect=lambda **kwargs: factory(transport=httpx.MockTransport(handle), **kwargs),
         ):
             self.assertEqual(channel.list_models(client.timeout), ["vision-pro"])

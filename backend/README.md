@@ -137,7 +137,9 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 填写数据库、OSS、模型加密密钥和下列 Worker 运行参数，在 `backend/` 下运行 `docker compose --profile worker up --build`。仅启动 API 时，已提交的任务会留在队列中。独立运行时先执行 `alembic upgrade head`，将配置导入进程环境，再运行 `python -m app.jobs.worker`。收到 SIGINT 或 SIGTERM 后，Worker 在当前步骤结束后退出。
 
-在管理后台的「模型管理 → 生成服务密钥」填写智谱 GLM 和 SavorHeart Wan3 密钥。后台保存的密钥会加密写入任务配置。若使用环境变量，请在 API 和 Worker 同时配置对应的 `YUMU_WORKER_GLM_API_KEY` 和 `YUMU_WORKER_WAN_API_KEY`。缺少必需密钥时，新提交会在冻结余额前被拒绝。已排队的任务只补齐缺失的密钥，配置齐全后由运行中的 Worker 自动领取，无需重新提交。保存密钥不验证供应商额度。
+在管理后台的「模型管理 → 模型端点与密钥」分别配置导演大模型与 Wan3，默认使用智谱 GLM 和 SavorHeart Wan3。填写含版本路径的公网 HTTPS 基础地址、模型 ID 和对应的 API Key。导演端点会追加 `/chat/completions`，需支持多模态输入和 JSON 回复。Wan3 端点会追加 `/videos`，需支持原协议的提交、查询和下载。服务会收到创作素材，请只使用可信端点。点击「恢复默认」会还原该组地址和模型 ID，点击「保存配置」后生效。切换地址时必须重新填写对应密钥。
+
+个人导演配置优先于后台设置。已配置的任务沿用提交时的渠道，后台保存的密钥会加密写入任务配置。默认渠道也可在 API 和 Worker 同时配置对应的 `YUMU_WORKER_GLM_API_KEY` 和 `YUMU_WORKER_WAN_API_KEY`。缺少必需密钥时，新提交会在冻结余额前被拒绝。已排队的任务只补齐缺失密钥及对应的渠道，配置齐全后由运行中的 Worker 自动领取，无需重新提交。保存配置不验证供应商额度。
 
 - `LEASE_SECONDS` 是租约时长，`HEARTBEAT_SECONDS` 是续租间隔且须小于租约时长。`POLL_SECONDS` 控制空闲轮询、模型续查和故障重试间隔。`REQUEST_TIMEOUT_SECONDS` 用于模型 HTTP 请求。以上均以秒计，使用完整的 `YUMU_WORKER_` 前缀。
 - `STEP_ATTEMPTS` 限定每段导演草案的尝试次数和处理步骤连续失败次数。`WAN_ATTEMPTS` 限定每段视频的生成次数。两者均包含首次执行。草案仍不可用时转人工核查，生成或处理最终失败时全额解冻。
@@ -175,7 +177,7 @@ Worker 先保存导演方案和无声参考片，再逐段向 Wan3 提交。已�
 
 ## 模型与接单设置
 
-- `GET/PUT /api/v1/admin/models` 管理智谱 GLM 和 SavorHeart Wan3。仅支持已实现的模型与渠道组合。密钥留空保留原配置，查询只返回脱敏结果。后台未设置时读取对应的环境变量。更新密钥前在 API 和 Worker 中配置相同的 `YUMU_MODEL_ENCRYPTION_KEY`，可用 `cryptography.fernet.Fernet.generate_key()` 生成。数据库仅保存密文和脱敏末位。保管好加密密钥，直接更换会使原配置和在途任务中的密文无法解密。
+- `GET/PUT /api/v1/admin/models` 管理导演和 Wan3 的端点、模型 ID 和密钥。按渠道保留原协议，`endpoint` 须为公网 HTTPS 地址，不含账号、查询参数或片段。端点不变时密钥留空保留原配置，查询只返回脱敏密钥和当前、默认端点与模型 ID 等配置。后台未设置密钥时读取对应的环境变量。更新密钥前在 API 和 Worker 中配置相同的 `YUMU_MODEL_ENCRYPTION_KEY`，可用 `cryptography.fernet.Fernet.generate_key()` 生成。数据库仅保存密文和脱敏末位。保管好加密密钥，直接更换会使原配置和在途任务中的密文无法解密。
 - `GET/PUT /api/v1/admin/directors` 管理 SV3.0 导演、提示词、编辑规则、市场和语言。市场和语言列表为空时使用全部选项。停用导演或任一必需的模型将暂停接单。迁移 `0011_generation_config` 为新任务保存提交时的导演要求和后台设置的加密渠道密钥。
 - `GET/PUT /api/v1/admin/limits` 读取或整体保存接单规则。site_concurrency 默认 3，user_concurrency 默认 1，超出配额排队，调低配额不会中断已在运行的任务。paused_resolutions 指定暂停接单的清晰度。
 - daily_budget_fen 默认空，不设金额。达到预算后禁止新报价和新接单，已提交的任务继续处理，幂等重放仍可取回原任务。预算依据北京时间当日结束订单的已核对模型费用，未对账费用和在途任务可能导致实际采购金额超过预算。

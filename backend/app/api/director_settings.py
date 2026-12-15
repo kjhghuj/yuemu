@@ -10,9 +10,8 @@ from app.database.models import DirectorChannelSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import model_cipher
 from app.jobs.settings import ModelRequestSettings
-from app.providers.director_channel import (
-    DEFAULT_ENDPOINT, ChannelError, DirectorChannel, normalize_endpoint, public_address,
-)
+from app.providers.director_channel import DEFAULT_ENDPOINT, DirectorChannel
+from app.providers.endpoint import ChannelError, normalize_endpoint, public_address
 from app.providers.glm import MODEL
 
 router = APIRouter(prefix="/videos/director", tags=["AI 导演"])

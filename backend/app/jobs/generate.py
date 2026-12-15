@@ -39,15 +39,20 @@ class DirectorServices:
 
 @dataclass(frozen=True, slots=True)
 class GenerationServices(DirectorServices):
+    wan_channel: dict = field(default_factory=dict, kw_only=True)
+
     @property
     def wan(self) -> Wan3Client:
-        return Wan3Client(self.client, model_key(self.keys, "wan"))
+        return Wan3Client(self.client, model_key(self.keys, "wan"), **self.wan_channel)
 
 
 def process_generation(database: Session, lease: JobLease, services: GenerationServices) -> None:
     job, quote, assets, segments = load_generation(database, lease)
-    services = replace(services, keys=job.generation_config.get("keys", {}),
-                       channel=job.generation_config.get("director_channel"))
+    services = replace(
+        services, keys=job.generation_config.get("keys", {}),
+        channel=job.generation_config.get("director_channel"),
+        wan_channel=job.generation_config.get("wan_channel", {}),
+    )
     if len(assets) < 2:
         raise MediaValidationError("任务素材不完整。")
     deadline = job.created_at + JOB_LIFETIME

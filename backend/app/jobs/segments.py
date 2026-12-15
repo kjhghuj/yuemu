@@ -90,7 +90,8 @@ def reserve_attempt(
             mark_review(job, f"第 {segment.ordinal} 段需要人工核对提交记录。")
             return None
         request = {
-            "model": MODEL, "seconds": seconds, "resolution": resolution,
+            "model": job.generation_config.get("wan_channel", {}).get("model", MODEL),
+            "seconds": seconds, "resolution": resolution,
             "ratio": ratio, "reference_key": segment.reference_key,
         }
         retry = job.generation_config.get("wan_retry")

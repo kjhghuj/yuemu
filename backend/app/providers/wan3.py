@@ -11,6 +11,7 @@ import httpx
 from PIL import Image, ImageOps
 
 from app.media.intake import MAX_PRODUCT_IMAGES
+from app.providers.endpoint import ChannelError, public_stream
 
 MODEL = "wan-3.0-value2"
 RESOLUTIONS = ("480p", "720p", "1080p")
@@ -50,9 +51,11 @@ def encode_product_references(paths: Sequence[Path]) -> tuple[str, ...]:
 
 
 class Wan3Client:
-    def __init__(self, client: httpx.Client, api_key: str):
+    def __init__(self, client: httpx.Client, api_key: str, *, endpoint: str = BASE_URL, model: str = MODEL):
         self.client = client
-        self.headers = {"Authorization": f"Bearer {api_key}"}
+        self.api_key = api_key
+        self.endpoint = endpoint
+        self.model = model
 
     def submit(
         self,
@@ -75,7 +78,7 @@ class Wan3Client:
             raise ValueError("请提供已校验无声参考片的 HTTPS 地址。")
 
         payload = {
-            "model": MODEL,
+            "model": self.model,
             "prompt": prompt,
             "seconds": seconds,
             "resolution": resolution,
@@ -84,7 +87,7 @@ class Wan3Client:
             "videos": [silent_video_url],
         }
         try:
-            body = self._request_json("POST", f"{BASE_URL}/videos", payload)
+            body = self._request_json("POST", f"{self.endpoint}/videos", payload)
             task_id = body.get("id")
             if not isinstance(task_id, str) or not TASK_ID.fullmatch(task_id):
                 raise Wan3Error("提交响应缺少有效任务号。")
@@ -108,28 +111,30 @@ class Wan3Client:
 
     @contextmanager
     def open_output(self, task_id: str) -> Iterator[httpx.Response]:
-        with self.client.stream(
-            "GET", f"{self._task_url(task_id)}/content", headers=self.headers, follow_redirects=False
-        ) as response:
+        with self._stream("GET", f"{self._task_url(task_id)}/content") as response:
             response.raise_for_status()
             yield response
 
-    @staticmethod
-    def _task_url(task_id: str) -> str:
+    def _task_url(self, task_id: str) -> str:
         if not TASK_ID.fullmatch(task_id):
             raise ValueError("Wan3 任务号无效。")
-        return f"{BASE_URL}/videos/{task_id}"
+        return f"{self.endpoint}/videos/{task_id}"
+
+    def _stream(self, method: str, url: str, payload: dict | None = None):
+        if self.endpoint != BASE_URL:
+            return public_stream(method, url, self.api_key, self.client.timeout, payload)
+        return self.client.stream(method, url, json=payload, follow_redirects=False,
+                                  headers={"Authorization": f"Bearer {self.api_key}"})
 
     def _request_json(self, method: str, url: str, payload: dict | None = None) -> dict:
         try:
-            response = self.client.request(
-                method, url, json=payload, headers=self.headers, follow_redirects=False
-            )
-            response.raise_for_status()
-            body = response.json()
+            with self._stream(method, url, payload) as response:
+                response.raise_for_status()
+                response.read()
+                body = response.json()
         except httpx.HTTPStatusError as error:
             raise Wan3Error(f"SavorHeart 请求返回 HTTP {error.response.status_code}。") from error
-        except (httpx.RequestError, ValueError) as error:
+        except (ChannelError, httpx.RequestError, ValueError) as error:
             raise Wan3Error("SavorHeart 暂未返回可读取的响应。") from error
         if not isinstance(body, dict) or body.get("error"):
             raise Wan3Error("SavorHeart 返回了错误响应。")

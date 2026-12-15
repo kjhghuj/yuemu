@@ -5,7 +5,8 @@ from dataclasses import dataclass
 
 import httpx
 
-from app.providers.director_channel import DEFAULT_ENDPOINT, ChannelError, DirectorChannel
+from app.providers.director_channel import DEFAULT_ENDPOINT, DirectorChannel
+from app.providers.endpoint import ChannelError
 
 MODEL = "glm-5.4"
 CHAT_URL = DEFAULT_ENDPOINT + "/chat/completions"

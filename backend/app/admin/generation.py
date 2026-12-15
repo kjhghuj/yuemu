@@ -1,6 +1,7 @@
 import os
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter
 from pydantic import BaseModel, Field, SecretStr, StrictBool
 from sqlalchemy.dialects.postgresql import insert
@@ -10,8 +11,9 @@ from app.api.errors import ApiError
 from app.database.models import SystemSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import (
-    LANGUAGES, MARKETS, MODELS, ChannelSettings, Director, GenerationLimits, model_cipher, read_setting,
+    ENDPOINTS, LANGUAGES, MARKETS, MODELS, ChannelSettings, Director, GenerationLimits, model_cipher, read_setting,
 )
+from app.providers.endpoint import ChannelError, normalize_endpoint, public_address
 
 router = APIRouter()
 
@@ -20,6 +22,7 @@ class ModelInfo(BaseModel):
     id: Literal["glm", "wan"]
     name: str = Field(pattern=r"\S")
     provider: str
+    endpoint: str
     model: str
     enabled: StrictBool
     note: str | None = None
@@ -27,6 +30,8 @@ class ModelInfo(BaseModel):
 
 class ModelResponse(ModelInfo):
     api_key_masked: str | None
+    default_endpoint: str
+    default_model: str
 
 
 class ModelUpdate(ModelInfo):
@@ -59,7 +64,8 @@ def list_models(database: DatabaseSession) -> list[ModelResponse]:
     for name, (provider, model) in MODELS.items():
         saved = read_setting(database, name)
         response.append(ModelResponse(
-            id=name, name=saved.get("name", model), provider=provider, model=model,
+            id=name, name=saved.get("name", model), provider=provider, model=saved.get("model", model),
+            endpoint=saved.get("endpoint", ENDPOINTS[name]), default_endpoint=ENDPOINTS[name], default_model=model,
             enabled=saved.get("enabled", True), note=saved.get("note"),
             api_key_masked=saved.get("mask") or _mask(os.getenv(f"YUMU_WORKER_{name.upper()}_API_KEY", "")),
         ))
@@ -71,14 +77,32 @@ def save_models(body: ModelInput, database: DatabaseSession, admin: Admin) -> li
     if len({item.id for item in body.models}) != len(body.models):
         raise ApiError(422, "DUPLICATE_MODEL", "请勿重复配置同一模型。")
     for item in sorted(body.models, key=lambda row: row.id):
-        if (item.provider, item.model) != MODELS[item.id]:
-            raise ApiError(422, "MODEL_UNSUPPORTED", "当前仅支持已接入的智谱和 SavorHeart 模型。")
+        if item.provider != MODELS[item.id][0]:
+            raise ApiError(422, "MODEL_UNSUPPORTED", "不支持该模型协议。")
+        model = item.model.strip()
+        if not model or not model.isprintable() or " " in model:
+            raise ApiError(422, "INVALID_MODEL_ID", "请填写不含空格的模型 ID。")
+        try:
+            endpoint = normalize_endpoint(item.endpoint, video=item.id == "wan")
+        except ChannelError as error:
+            raise ApiError(422, "MODEL_ENDPOINT", str(error)) from None
+        key = item.api_key.get_secret_value().strip() if item.api_key else ""
+        if key and (not key.isascii() or not key.isprintable() or " " in key):
+            raise ApiError(422, "INVALID_MODEL_KEY", "请检查密钥是否含有空格或非法字符。")
+        if key and any(key in value for value in (item.endpoint, model, item.name, item.note or "")):
+            raise ApiError(422, "INVALID_MODEL_KEY", "密钥只能填入 API Key 输入框。")
         database.execute(insert(SystemSetting).values(key=item.id, value={}).on_conflict_do_nothing())
         row = database.get(SystemSetting, item.id, with_for_update=True)
-        values = {**row.value, "name": item.name, "enabled": item.enabled, "note": item.note}
-        if item.api_key and (key := item.api_key.get_secret_value().strip()):
-            if not key.isascii() or not key.isprintable():
-                raise ApiError(422, "INVALID_MODEL_KEY", "请检查密钥是否含有非法字符。")
+        if endpoint != row.value.get("endpoint", ENDPOINTS[item.id]):
+            if not key:
+                raise ApiError(422, "MODEL_KEY_REQUIRED", "切换端点时请重新填写对应的 API Key。")
+            try:
+                public_address(httpx.URL(endpoint))
+            except ChannelError as error:
+                raise ApiError(422, "MODEL_ENDPOINT", str(error)) from None
+        values = {**row.value, "name": item.name, "enabled": item.enabled, "note": item.note,
+                  "endpoint": endpoint, "model": model}
+        if key:
             values.update(encrypted_key=model_cipher().encrypt(key.encode()).decode(), mask=_mask(key))
         row.value = values
         audit(database, admin, "更新模型渠道", item.id)

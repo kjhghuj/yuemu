@@ -9,12 +9,14 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.database.models import CostRecord, DirectorChannelSetting, Order, ProviderAttempt, SystemSetting, VideoJob, VideoSegment
+from app.providers.director_channel import DEFAULT_ENDPOINT
 from app.providers.glm import MODEL as GLM_MODEL
-from app.providers.wan3 import MODEL as WAN_MODEL, RESOLUTIONS
+from app.providers.wan3 import BASE_URL, MODEL as WAN_MODEL, RESOLUTIONS
 
 MARKETS = {"PH": "菲律宾", "MY": "马来西亚", "TH": "泰国", "VN": "越南", "SG": "新加坡", "": "未指定"}
 LANGUAGES = {"en": "英语", "zh": "中文", "th": "泰语", "vi": "越南语", "ms": "马来语"}
 MODELS = {"glm": ("智谱", GLM_MODEL), "wan": ("SavorHeart", WAN_MODEL)}
+ENDPOINTS = {"glm": DEFAULT_ENDPOINT, "wan": BASE_URL}
 
 
 class GenerationLimits(BaseModel):
@@ -110,6 +112,16 @@ def generation_options(database: Session) -> tuple[Director, list[str], dict]:
     return director, resolutions, models
 
 
+def apply_model_channel(snapshot: dict, name: str, row: dict) -> None:
+    if token := row.get("encrypted_key"):
+        snapshot["keys"][name] = token
+    endpoint = row.get("endpoint", ENDPOINTS[name])
+    model = row.get("model", MODELS[name][1])
+    if endpoint != ENDPOINTS[name] or model != MODELS[name][1]:
+        field = "director_channel" if name == "glm" else "wan_channel"
+        snapshot[field] = {"endpoint": endpoint, "model": model}
+
+
 def generation_snapshot(database: Session, owner_id: UUID, resolution: str, market: str, language: str) -> dict:
     director, resolutions, models = generation_options(database)
     if resolution not in resolutions:
@@ -120,8 +132,10 @@ def generation_snapshot(database: Session, owner_id: UUID, resolution: str, mark
         raise ApiError(422, "DIRECTOR_UNAVAILABLE", "当前导演不支持该市场或语言。")
     snapshot = {
         "instruction": "\n".join(filter(None, (director.prompt, director.edit_rules))),
-        "keys": {name: row["encrypted_key"] for name, row in models.items() if row.get("encrypted_key")},
+        "keys": {},
     }
+    for name, row in models.items():
+        apply_model_channel(snapshot, name, row)
     channel = database.get(DirectorChannelSetting, owner_id)
     if channel:
         snapshot["director_channel"] = {"endpoint": channel.endpoint, "model": channel.model}
