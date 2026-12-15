@@ -51,7 +51,14 @@ export type DirectorReply = { reply: string; brief: string; questions: DirectorQ
 export type DirectorPreview = {
     preview_id: string | null;
     warnings: string[];
-    segments: { ordinal: number; start_ms: number; end_ms: number; prompt: string | null; issue: string | null }[];
+    segments: {
+        ordinal: number;
+        start_ms: number;
+        end_ms: number;
+        prompt: string | null;
+        issue: string | null;
+        parameters: { model: string; seconds: number; resolution: string; aspect_ratio: string };
+    }[];
 };
 
 export type VideoQuote = {

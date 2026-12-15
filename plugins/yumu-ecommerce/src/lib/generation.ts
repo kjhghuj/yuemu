@@ -4,7 +4,7 @@ import { ApiError, api, useWalletStore, type VideoJob, type VideoQuote, type Vid
 import { optionsOf, read, saveNode, type GeneratorData, type ProductImagesData, type ReferenceVideoData } from "./node-data";
 import { TYPES } from "./types";
 
-export type Inputs = { videoAssetId?: string; imageAssetIds: string[] };
+export type Inputs = { videoAssetId?: string; imageAssetIds: string[]; imageNotes?: string };
 export const inputsReady = (inputs: Inputs) => Boolean(inputs.videoAssetId && inputs.imageAssetIds.length);
 
 /** 生成节点当前接入的素材：上游参考视频与商品图片的素材编号，顺序即主图在前的顺序。 */
@@ -15,13 +15,16 @@ export function readInputs(ctx: CanvasNodeContext, generatorId = ctx.node.id): I
         if (!sources.has(node.id)) continue;
         if (node.type === TYPES.referenceVideo) inputs.videoAssetId ??= read<ReferenceVideoData>(node).assetId;
         else if (node.type === TYPES.productImages) {
-            inputs.imageAssetIds = (read<ProductImagesData>(node).images ?? []).flatMap((image) => (image.assetId ? [image.assetId] : []));
+            const images = (read<ProductImagesData>(node).images ?? []).filter((image) => image.assetId);
+            inputs.imageAssetIds = images.map((image) => image.assetId!);
+            inputs.imageNotes = images.flatMap((image, index) =>
+                index && image.purpose ? [`<图片${index + 1}> 仅参考${image.purpose}`] : []).join("，");
         }
     }
     return inputs;
 }
 
-export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.id): VideoQuoteRequest {
+export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.id) {
     const generator = ctx.getNode(generatorId) ?? ctx.node;
     const inputs = readInputs(ctx, generatorId);
     const { market, language, resolution, ratio } = optionsOf(generator);
@@ -29,6 +32,7 @@ export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.i
         project_id: ctx.getSnapshot().projectId,
         video_asset_id: inputs.videoAssetId ?? "",
         image_asset_ids: inputs.imageAssetIds,
+        imageNotes: inputs.imageNotes,
         market,
         language,
         resolution,
@@ -37,12 +41,18 @@ export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.i
     };
 }
 
-export function directorContext(input: VideoQuoteRequest) {
-    return JSON.stringify([input.project_id, input.video_asset_id, input.image_asset_ids, input.market, input.language, input.resolution, input.ratio]);
+export function directorContext(input: ReturnType<typeof generationInput>) {
+    const context = [input.project_id, input.video_asset_id, input.image_asset_ids, input.market, input.language, input.resolution, input.ratio];
+    if (input.imageNotes) context.push(input.imageNotes);
+    return JSON.stringify(context);
+}
+
+export function withImageNotes({ imageNotes, ...input }: ReturnType<typeof generationInput>): VideoQuoteRequest {
+    return imageNotes ? { ...input, brief: [input.brief, `辅助图用途：${imageNotes}。`].filter(Boolean).join("\n") } : input;
 }
 
 export function fetchQuote(ctx: CanvasNodeContext, generatorId = ctx.node.id): Promise<VideoQuote> {
-    return api.quoteVideo(generationInput(ctx, generatorId));
+    return api.quoteVideo(withImageNotes(generationInput(ctx, generatorId)));
 }
 
 const submissions = new Map<string, Promise<VideoJob>>();

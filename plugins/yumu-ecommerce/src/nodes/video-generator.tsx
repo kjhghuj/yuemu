@@ -62,7 +62,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const { market, language, resolution, ratio } = optionsOf(ctx.node);
     const active = Boolean(job && JOB_ACTIVE.includes(job.status));
     const pending = Boolean(data.pendingKey && data.pendingQuoteId);
-    const signature = JSON.stringify([inputs.videoAssetId, inputs.imageAssetIds, market, language, resolution, ratio, data.brief]);
+    const signature = JSON.stringify([inputs.videoAssetId, inputs.imageAssetIds, inputs.imageNotes, market, language, resolution, ratio, data.brief]);
     const supported = options?.markets.some((item) => item.value === market) && options.languages.some((item) => item.value === language)
         && options.resolutions.some((item) => item.value === resolution) && options.ratios.includes(ratio);
     const patch = (value: Partial<GeneratorData>) => void save<GeneratorData>(ctx, value).catch(() => undefined);

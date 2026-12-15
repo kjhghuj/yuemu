@@ -1,4 +1,4 @@
-import { ArrowUp, Bot, Check, Film, Images, ListVideo, MessageSquare, Settings2, X } from "lucide-react";
+import { ArrowUp, Bot, Check, Copy, Film, Images, ListVideo, MessageSquare, Settings2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -6,7 +6,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@infinit
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import { api, type DirectorTurn, type VideoQuoteRequest } from "@infinite-canvas/yumu-client";
-import { directorContext, generationInput } from "../lib/generation";
+import { directorContext, generationInput, withImageNotes } from "../lib/generation";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { Spinner } from "./asset-picker";
@@ -58,13 +58,24 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const settingsVersion = useRef(0);
     const assetReady = !!request.video_asset_id && request.image_asset_ids.length > 0;
     const locked = !!busy || jobActive || !assetReady;
-    const preview = draft.preview;
+    const preview = draft.preview?.segments.every((segment) => segment.parameters) ? draft.preview : undefined;
     const adopted = !!preview?.preview_id && data.approvedPreviewId === preview.preview_id;
     const { theme } = ctx;
     const scope = ctx.scope.signal;
     const answers = draft.messages.at(-1)?.questions?.flatMap(({ question }, i) =>
         choices[i] ? [`${question} ${choices[i]}`] : []) ?? [];
     const message = [...answers, text.trim()].filter(Boolean).join("\n");
+
+    async function copy(value: string, label: string) {
+        setNotice("");
+        setError("");
+        try {
+            await navigator.clipboard.writeText(value);
+            setNotice(`已复制${label}。`);
+        } catch {
+            setError("无法访问剪贴板，请选中内容手动复制。");
+        }
+    }
 
     useLayoutEffect(() => () => running.current?.abort(), []);
     useEffect(() => {
@@ -115,7 +126,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
             let next: DirectorSession;
             if (action === "chat") {
                 const messages: DirectorTurn[] = [...draft.messages, { role: "user", text: message }];
-                const result = await api.directorChat({ ...current, brief, messages }, (event) => {
+                const result = await api.directorChat({ ...withImageNotes({ ...current, brief }), messages }, (event) => {
                     if (signal.aborted) return;
                     if (event.type === "status") setStatus(event.text);
                     else {
@@ -129,7 +140,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                 const reply: DirectorTurn = { role: "assistant", text: result.reply, questions: result.questions };
                 next = { context, messages: [...messages, reply], brief: result.brief.trim() };
             } else {
-                const plan = await api.directorPreview({ ...current, brief }, signal);
+                const plan = await api.directorPreview(withImageNotes({ ...current, brief }), signal);
                 next = { ...draft, brief, preview: plan };
             }
             signal.throwIfAborted();
@@ -243,6 +254,19 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                 </p>
                                 <p className="whitespace-pre-wrap break-words">{partial}</p>
                             </div>}
+                            {!sent && draft.brief.trim() && <div className="flex flex-wrap items-center gap-2">
+                                <Button type="button" variant="ghost" size="sm" className="border"
+                                    style={{ borderColor: theme.node.stroke }} disabled={!!busy || (!preview && (locked || !!message))}
+                                    onClick={() => {
+                                        setTab("plan");
+                                        if (!preview) void run("preview");
+                                    }}>
+                                    <ListVideo />{preview ? "查看 Wan3 提示词和参数" : "输出 Wan3 提示词"}
+                                </Button>
+                                {!preview && <span className="text-xs" style={{ color: theme.node.muted }}>
+                                    {message ? "请先发送本轮修改" : "按镜头分段，可复制五层正文和建议参数"}
+                                </span>}
+                            </div>}
                         </div>
                         <div className="shrink-0 rounded-2xl border p-3 focus-within:ring-1 focus-within:ring-ring" style={{ borderColor: theme.node.stroke, background: theme.canvas.background }}>
                             <p className="mb-2 flex items-center gap-2" style={{ color: theme.node.muted }}>
@@ -270,24 +294,53 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                         <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1 py-3">
                             <label className="block space-y-1.5 text-sm font-medium">
                                 <span>创作要求</span>
-                                <Textarea className="min-h-24 text-sm leading-relaxed" readOnly={locked}
+                                <Textarea className="max-h-44 min-h-24 overflow-y-auto text-sm leading-relaxed" readOnly={locked}
                                     value={draft.brief} placeholder="对话后会整理到这里，也可直接填写。"
                                     onChange={(event) => { setDraft({ ...draft, brief: event.target.value, preview: undefined }); setNotice(""); }} />
                             </label>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <h3 className="text-sm font-medium">Wan3 分段提示词</h3>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="mr-auto text-sm font-medium">Wan3 五层提示词</h3>
+                                {preview?.preview_id && <Button type="button" size="xs" variant="ghost" disabled={!!busy} onClick={() => void copy(
+                                    preview.segments.map((s) => `第 ${s.ordinal} 段\n\n${s.prompt}\n\n建议参数\n${JSON.stringify(s.parameters, null, 2)}`).join("\n\n"),
+                                    "全部提示词和参数",
+                                )}><Copy />复制全部</Button>}
                                 <Button type="button" size="xs" variant="ghost" disabled={locked || !draft.brief.trim() || !!message} onClick={() => void run("preview")}>
-                                    {busy === "preview" ? <><Spinner />正在分镜…</> : preview ? "重新预览" : "预览提示词"}
+                                    {busy === "preview" ? <><Spinner />正在分镜…</> : preview ? "重新预览" : "输出 Wan3 提示词"}
                                 </Button>
                             </div>
                             {!!message && !sent && <p className="text-xs" style={{ color: theme.node.muted }}>请先发送或清空对话里的草稿和选项。</p>}
-                            {!preview && !message && <p className="text-xs" style={{ color: theme.node.muted }}>预览后可按原片时间轴核对剪点、镜头和口播。</p>}
+                            {!preview && !message && <p className="text-xs" style={{ color: theme.node.muted }}>按原片逐段整理商品替换、文字清除、字幕、声音和画面约束。</p>}
+                            {preview && <p className="text-xs leading-relaxed" style={{ color: theme.node.muted }}>
+                                每段单独使用。视频 1 为对应的无声片段，图片 1 为商品主图。建议参数按当前视频渠道填写，段内时间从零开始。
+                            </p>}
                             {preview?.warnings.map((warning, index) => <p key={index} className="text-xs" style={{ color: theme.node.muted }}>{warning}</p>)}
                             {preview?.segments.map((segment) => (
                                 <article key={segment.ordinal} className="space-y-2 border-t pt-3 text-sm" style={{ borderColor: theme.node.stroke }}>
-                                    <h4 className="flex flex-wrap justify-between gap-1 font-medium"><span>第 {segment.ordinal} 段</span><span className="tabular-nums" style={{ color: theme.node.muted }}>{segment.start_ms / 1000} – {segment.end_ms / 1000} 秒</span></h4>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h4 className="font-medium">第 {segment.ordinal} 段</h4>
+                                        <span className="mr-auto text-xs tabular-nums" style={{ color: theme.node.muted }}>
+                                            原片 {(segment.start_ms / 1000).toFixed(3)} – {(segment.end_ms / 1000).toFixed(3)} 秒
+                                        </span>
+                                        {segment.prompt && <Button type="button" size="sm" variant="ghost" disabled={!!busy}
+                                            onClick={() => void copy(segment.prompt!, `第 ${segment.ordinal} 段提示词`)}><Copy />复制提示词</Button>}
+                                    </div>
                                     {segment.issue && <p className="text-destructive">{segment.issue}</p>}
-                                    <p className="whitespace-pre-wrap break-words leading-relaxed">{segment.prompt}</p>
+                                    {segment.prompt && <>
+                                        <div className="rounded-xl px-3 py-2 text-xs" style={{ background: theme.canvas.background }}>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-medium">建议参数</span>
+                                                <Button type="button" size="xs" variant="ghost" disabled={!!busy} title="复制 JSON 参数"
+                                                    onClick={() => void copy(JSON.stringify(segment.parameters, null, 2), `第 ${segment.ordinal} 段参数`)}><Copy />复制参数</Button>
+                                            </div>
+                                            <div className="flex flex-wrap gap-x-4 gap-y-1 py-1 tabular-nums">
+                                                <span className="min-w-0 break-all">{segment.parameters.model}</span>
+                                                <span>{segment.parameters.aspect_ratio}</span><span>{segment.parameters.resolution}</span>
+                                                <span>有效 {((segment.end_ms - segment.start_ms) / 1000).toFixed(3)} 秒</span>
+                                                <span>请求 {segment.parameters.seconds} 秒</span>
+                                            </div>
+                                        </div>
+                                        <p className="whitespace-pre-wrap break-words leading-relaxed">{segment.prompt}</p>
+                                    </>}
                                 </article>
                             ))}
                         </div>

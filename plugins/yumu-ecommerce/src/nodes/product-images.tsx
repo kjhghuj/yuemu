@@ -65,7 +65,7 @@ function ProductImagesContent({ ctx }: CanvasNodeContentProps) {
         if (lid) uploads.current.get(lid)?.abort();
         void writeImages(ctx, images.filter((_, position) => position !== index));
     };
-    // 用途标记随画布保存，不参与报价请求；留空即取消标记。
+    // 用途标记随画布保存，按已上传图片的顺序写入导演要求。
     const mark = (index: number, purpose: string) => void writeImages(ctx, images.map((image, position) => (position === index ? { ...image, purpose: purpose || undefined } : image)));
     // 第一张即主图，拖动调整顺序。
     const reorder = (from: number | null, to: number) => {

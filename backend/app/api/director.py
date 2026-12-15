@@ -28,6 +28,7 @@ from app.jobs.settings import WorkerSettings
 from app.media.intake import validate_source_video
 from app.media.reference import prepare_director_proxy
 from app.providers.glm import DirectorContentFiltered, DirectorRejected, DirectorResponseError, director_events
+from app.providers.wan3 import MODEL as WAN_MODEL, WanParameters
 from app.storage.oss import OssStorage, get_oss_storage
 
 router = APIRouter(prefix="/videos/director", tags=["AI 导演"])
@@ -67,6 +68,7 @@ class PreviewSegment(BaseModel):
     end_ms: int
     prompt: str | None
     issue: str | None
+    parameters: WanParameters
 
 
 class Preview(BaseModel):
@@ -147,7 +149,9 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs):
                 "认真观察随附无声视频和有序商品图。以第一张图为主图，区分画面证据和用户要求。"
                 "用中文简明回应最新问题，说明看到的关键动作和修改建议。不能确认的细节向用户提问，不编造商品功效。"
                 "同时整理一份可直接交给分镜导演的完整中文要求，保留历次确认的细节，以最新修改为准。"
-                "按商品外观基准、逐镜替换动作、保留区域、字幕与口播整理。用原片可辨认的动作定位镜头，不虚构时间码。"
+                "brief 按五层要求整理。用原片可辨认的动作定位镜头，用户给定的时间码、字幕原文和台词逐字保留。"
+                "系统会按节点自动附上辅助图用途，brief 不要重复附注。"
+                "用户要求成稿时，说明如何点击「输出 Wan3 提示词」查看逐段正文和建议参数，不编造剪点、模型参数或已生成的结果。"
                 "用户未确认的提议不写成要求，明确保留用户对字幕和口播的否定指令。不输出链接或任何内部信息。"
                 "追问只放在 questions，正文不重复提问。仅就会影响成片且尚未确定的事项提问，每题提供互斥、具体、可直接采用的简短选项。"
                 "例如画面确有挂绳时可问是否替换挂绳，提供保留原挂绳、按主图替换等选项。勿照搬示例，信息充分时返回空数组。"
@@ -180,9 +184,13 @@ def preview(body: VideoQuoteInput, database: DatabaseSession, user: CurrentUser,
                                     instruction=config["instruction"])
         plan, references = prepare_plan_media(services, settings, assets, folder, prefix, deadline)
     data = plan_data(plan, references)
+    model = config.get("wan_channel", {}).get("model", WAN_MODEL)
     segments = [
-        PreviewSegment(**segment, issue=issue)
-        for segment, issue in zip(data["segments"], data["outline"]["review_messages"], strict=True)
+        PreviewSegment(
+            **segment, issue=prepared.review_message,
+            parameters=WanParameters(model, span.generation_seconds, body.resolution, body.ratio),
+        )
+        for segment, prepared, span in zip(data["segments"], plan.segments, plan.outline.timeline.segments, strict=True)
     ]
     result = Preview(preview_id=None, segments=segments, warnings=data["outline"]["warnings"])
     if all(segment.prompt for segment in segments):

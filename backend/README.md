@@ -79,7 +79,7 @@ Wan3 适配器沿用 SV3.0 的 SavorHeart 请求字段，凭同一供应商任�
 
 - 登录后向 `POST /api/v1/videos/director/chat` 提交与报价相同的字段及 `messages`，每条含 `role`（user 或 assistant）和 `text`，导演历史消息可带 `questions`。对话请求启用上游流式输出，若渠道直接返回普通 JSON 则一次显示完整回复。
 - 对话响应为 `application/x-ndjson`，按行读取 JSON。`type` 为 `status` 时展示 `text` 进度，为 `delta` 时追加 `text` 正文。仅 `done` 可保存完整的 `reply`、`questions`（每项含 `question` 和 `options`）和 `brief`。收到 `error` 时显示 `message`，中途断流不得采用未完成的方案。
-- 用整理好的 `brief` 向 `POST /api/v1/videos/director/preview` 提交报价参数。响应包含逐段起止毫秒、Wan3 提示词、核对事项和警告。只有所有分段都通过校验时才返回可采用的 `preview_id`。
+- 用整理好的 `brief` 向 `POST /api/v1/videos/director/preview` 提交报价参数。响应包含原片分段起止毫秒、五层提示词、核对事项和警告。原动作与替换指令共用段内时间码。各段的 `parameters` 只含当前渠道的 `model`、`seconds`、`resolution`、`aspect_ratio`，不含素材地址。只有所有分段都通过校验时才返回可采用的 `preview_id`。
 - 用相同参数重新报价，创建任务时附上 `preview_id`。服务端核对项目、素材顺序、参数、创作要求和导演指令，直接复用预览的无声参考片与提示词。任一项不匹配时拒绝接单。省略编号时沿用自动导演流程。
 
 `app.media.delivery.review_generated_clip` 检查 Wan3 分段能否解码、音轨能否覆盖核准口播时段以及画面是否覆盖原片区间，并标记需要复核的尾部。`assemble_delivery` 接收按原片时间轴排序的生成分段。它对累计剪点做 30fps 帧舍入，按分段的容器时钟对齐画面和声音，在确认可安全裁掉尾部后输出实测通过的 H.264、AAC MP4。成片尺寸按选定画幅和短边分辨率计算。

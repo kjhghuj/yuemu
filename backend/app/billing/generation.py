@@ -11,6 +11,7 @@ from app.database.models import Asset, DirectorPreview, Order, PriceRule, Projec
 from app.editing.timeline import TimelineError, required_segment_count
 from app.jobs.policy import generation_snapshot, missing_model_keys
 from app.jobs.segments import attach_plan
+from app.providers.wan3 import MODEL as WAN_MODEL
 
 QUOTE_LIFETIME = timedelta(minutes=10)
 
@@ -29,7 +30,8 @@ def generation_inputs(database: Session, owner_id: UUID, project_id: UUID, asset
 def preview_inputs(asset_ids: list[UUID], market: str, language: str, resolution: str, ratio: str, brief: str,
                    config: dict) -> dict:
     return dict(assets=list(map(str, asset_ids)), market=market, language=language, resolution=resolution,
-                ratio=ratio, brief=brief, instruction=config["instruction"], channel=config.get("director_channel"))
+                ratio=ratio, brief=brief, instruction=config["instruction"], channel=config.get("director_channel"),
+                wan_model=config.get("wan_channel", {}).get("model", WAN_MODEL))
 
 
 def create_quote(

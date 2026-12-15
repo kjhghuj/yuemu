@@ -2,7 +2,7 @@ import base64
 import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -26,6 +26,14 @@ class Wan3Error(RuntimeError):
 
 class Wan3SubmissionUnknown(Wan3Error):
     """提交请求已发起，但任务号未得到确认。"""
+
+
+@dataclass(frozen=True, slots=True)
+class WanParameters:
+    model: str
+    seconds: int
+    resolution: str
+    aspect_ratio: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,11 +86,8 @@ class Wan3Client:
             raise ValueError("请提供已校验无声参考片的 HTTPS 地址。")
 
         payload = {
-            "model": self.model,
+            **asdict(WanParameters(self.model, seconds, resolution, ratio)),
             "prompt": prompt,
-            "seconds": seconds,
-            "resolution": resolution,
-            "aspect_ratio": ratio,
             "images": list(images),
             "videos": [silent_video_url],
         }
