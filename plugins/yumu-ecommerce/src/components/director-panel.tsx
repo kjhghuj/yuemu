@@ -11,6 +11,7 @@ import { errorMessage, read, save, type DirectorSession, type GeneratorData } fr
 import { TYPES } from "../lib/types";
 import { Spinner } from "./asset-picker";
 import { DirectorSettings } from "./director-settings";
+import { primaryAction } from "./node-frame";
 
 export function DirectorPopover({ ctx, children, jobActive = false }: {
     ctx: CanvasNodeContext;
@@ -65,6 +66,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const answers = draft.messages.at(-1)?.questions?.flatMap(({ question }, i) =>
         choices[i] ? [`${question} ${choices[i]}`] : []) ?? [];
     const message = [...answers, text.trim()].filter(Boolean).join("\n");
+    const confirming = !sent && answers.length > 0;
 
     async function copy(value: string, label: string) {
         setNotice("");
@@ -254,7 +256,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                 </p>
                                 <p className="whitespace-pre-wrap break-words">{partial}</p>
                             </div>}
-                            {!sent && draft.brief.trim() && <div className="flex flex-wrap items-center gap-2">
+                            {!sent && !confirming && draft.brief.trim() && <div className="flex flex-wrap items-center gap-2">
                                 <Button type="button" variant="ghost" size="sm" className="border"
                                     style={{ borderColor: theme.node.stroke }} disabled={!!busy || (!preview && (locked || !!message))}
                                     onClick={() => {
@@ -268,6 +270,11 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                 </span>}
                             </div>}
                         </div>
+                        {confirming && <div className="flex shrink-0 items-center justify-between gap-2 px-1 pb-2">
+                            <span role="status" style={{ color: theme.node.muted }}>已选 {answers.length} 项，可在下方补充要求</span>
+                            <Button type="button" className={`rounded-lg ${primaryAction}`} disabled={locked}
+                                onClick={() => void run("chat")}><Check />确定并发送</Button>
+                        </div>}
                         <div className="shrink-0 rounded-2xl border p-3 focus-within:ring-1 focus-within:ring-ring" style={{ borderColor: theme.node.stroke, background: theme.canvas.background }}>
                             <p className="mb-2 flex items-center gap-2" style={{ color: theme.node.muted }}>
                                 {jobActive ? "正在生成，导演操作已暂停" : assetReady ? <>
@@ -277,17 +284,17 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                             </p>
                             <Textarea ref={input} aria-label="给导演的消息" value={text} readOnly={locked} rows={3}
                                 className="max-h-28 min-h-12 resize-none overflow-y-auto overscroll-contain border-0 bg-transparent px-1 py-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
-                                placeholder={!assetReady ? "连接素材后就可以对话" : sent ? "正在等待导演回复…" : answers.length ? "可补充要求，或直接发送所选答案" : "说说你想怎么拍…"} onChange={(event) => setText(event.target.value)}
+                                placeholder={!assetReady ? "连接素材后就可以对话" : sent ? "正在等待导演回复…" : confirming ? "补充要求（选填），按 Enter 确定并发送" : "说说你想怎么拍…"} onChange={(event) => setText(event.target.value)}
                                 onKeyDown={(event) => {
                                     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                                         event.preventDefault();
                                         void run("chat");
                                     }
                                 }} />
-                            <div className="flex flex-wrap items-center justify-between gap-1 pl-1">
-                                <span className="text-xs" style={{ color: theme.node.muted }}>{!sent && answers.length ? `已选 ${answers.length} 项，Enter 发送` : "Shift + Enter 换行"}</span>
+                            {!confirming && <div className="flex flex-wrap items-center justify-between gap-1 pl-1">
+                                <span className="text-xs" style={{ color: theme.node.muted }}>Shift + Enter 换行</span>
                                 <Button type="button" size="icon-sm" className="rounded-full" aria-label="发送" title="发送（Enter）" disabled={locked || !message} onClick={() => void run("chat")}><ArrowUp /></Button>
-                            </div>
+                            </div>}
                         </div>
                     </TabsContent>
                     <TabsContent value="plan" className="min-h-40 data-[state=active]:flex flex-col">
