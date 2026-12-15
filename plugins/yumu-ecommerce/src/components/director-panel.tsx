@@ -1,17 +1,37 @@
-import { ArrowLeft, Check, Clapperboard, ListVideo, MessageSquare, SendHorizontal, Settings2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUp, Bot, Check, Film, Images, ListVideo, MessageSquare, Settings2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import { api, type DirectorTurn, type VideoQuoteRequest } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput } from "../lib/generation";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
+import { TYPES } from "../lib/types";
 import { Spinner } from "./asset-picker";
 import { DirectorSettings } from "./director-settings";
-import { NodeFrame } from "./node-frame";
 
-export function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
+export function DirectorPopover({ ctx, children, jobActive = false }: {
+    ctx: CanvasNodeContext;
+    children: ReactElement;
+    jobActive?: boolean;
+}) {
+    const [open, setOpen] = useState(false);
+    const request = open ? generationInput(ctx) : null;
+    const context = request ? directorContext(request) : "";
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>{children}</PopoverTrigger>
+            {/* 锚点在触发器之后挂载，避免 Radix 首次渲染时用临时按钮锚点覆盖节点位置。 */}
+            <PopoverAnchor className="pointer-events-none absolute inset-0" />
+            {request && <DirectorConversation key={context} ctx={ctx} request={request} context={context}
+                jobActive={jobActive} onClose={() => setOpen(false)} />}
+        </Popover>
+    );
+}
+
+function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     ctx: CanvasNodeContext;
     request: VideoQuoteRequest;
     context: string;
@@ -40,9 +60,6 @@ export function DirectorConversation({ ctx, onClose, request, context, jobActive
     const scope = ctx.scope.signal;
 
     useLayoutEffect(() => () => running.current?.abort(), []);
-    useEffect(() => {
-        input.current?.focus({ preventScroll: true });
-    }, []);
     useEffect(() => {
         let active = true;
         const version = settingsVersion.current;
@@ -80,7 +97,7 @@ export function DirectorConversation({ ctx, onClose, request, context, jobActive
                     ? { brief, director: draft, approvedPreviewId: preview?.preview_id }
                     : { approvedPreviewId: null };
                 await save<GeneratorData>(ctx, patch, signal);
-                if (!signal.aborted) setNotice(action === "apply" ? "方案已采用，返回生成后可按方案生成视频。" : "已恢复自动分镜。");
+                if (!signal.aborted) setNotice(action === "apply" ? "方案已采用，可在视频节点按方案生成。" : "已恢复自动分镜。");
                 return;
             }
             let next: DirectorSession;
@@ -124,19 +141,34 @@ export function DirectorConversation({ ctx, onClose, request, context, jobActive
     }
 
     return (
-        <section aria-label="节点内导演" className="h-full w-full rounded-[inherit]" data-canvas-shortcuts-ignore onKeyDown={(event) => {
-            event.stopPropagation();
-            if (event.key === "Escape" && !event.nativeEvent.isComposing && !savingSettings) onClose();
-        }}>
-            <NodeFrame ctx={ctx} icon={<Clapperboard className="size-3.5" />} label="SV 电商导演" status={
-                <Button type="button" size="xs" variant="ghost" title="返回生成（Esc）" disabled={savingSettings} onClick={onClose}><ArrowLeft />返回生成</Button>
-            }>
-                <p className="flex items-center justify-between gap-2" style={{ color: theme.node.muted }}>
-                    <span className="shrink-0">{jobActive ? "正在生成，导演操作已暂停" : assetReady ? `参考视频 · ${request.image_asset_ids.length} 张商品图` : "请连接参考视频和商品图"}</span>
-                    <span className="truncate" title={model || undefined}>{model || "平台默认"}</span>
-                </p>
+        <PopoverContent aria-label="导演 Agent 对话" data-canvas-shortcuts-ignore data-canvas-no-zoom
+            side="right" sideOffset={14} collisionPadding={12} sticky="always" updatePositionStrategy="always"
+            className="flex flex-col overflow-hidden rounded-[20px] p-0 shadow-lg data-[side=right]:translate-x-[min(0px,calc(var(--radix-popover-content-available-width)-100%))] data-[side=left]:translate-x-[max(0px,calc(100%-var(--radix-popover-content-available-width)))]"
+            style={{
+                width: "min(664px, 100vw - 24px, max(352px, var(--radix-popover-content-available-width, 352px)))",
+                height: "min(790px, 100dvh - 24px)", background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text,
+            }}
+            onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                input.current?.focus({ preventScroll: true });
+            }}
+            onEscapeKeyDown={(event) => { if (savingSettings || event.isComposing) event.preventDefault(); }}
+            onInteractOutside={(event) => {
+                const target = event.target;
+                if (savingSettings || (target instanceof Element && target.closest("[data-node-id]")?.getAttribute("data-node-id") === ctx.node.id)) event.preventDefault();
+            }}
+            onKeyDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
+            onContextMenu={(event) => event.stopPropagation()}>
+            <div className="flex min-h-0 flex-1 flex-col gap-2 p-4 text-xs">
+                <header className="flex items-center gap-2">
+                    <Bot className="size-4 shrink-0" />
+                    <h2 className="truncate text-sm font-medium">{ctx.node.title}</h2>
+                    <span className="ml-auto truncate" style={{ color: theme.node.muted }}>{model || "平台默认"}</span>
+                    <Button type="button" size="icon-sm" variant="ghost" title="关闭对话（Esc）" aria-label="关闭导演对话" disabled={savingSettings} onClick={onClose}><X /></Button>
+                </header>
                 <Tabs data-canvas-no-zoom value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0 overflow-y-auto overscroll-contain select-text">
-                    <TabsList variant="line" aria-label="导演工作区" className="w-full shrink-0 border-b" style={{ borderColor: theme.node.stroke }}>
+                    <TabsList variant="line" aria-label="导演工作区" className="w-full shrink-0 justify-start border-b [&>button]:flex-none" style={{ borderColor: theme.node.stroke }}>
                         <TabsTrigger value="chat" disabled={savingSettings}><MessageSquare />对话</TabsTrigger>
                         <TabsTrigger value="plan" disabled={savingSettings}><ListVideo />分镜</TabsTrigger>
                         <TabsTrigger value="settings" disabled={!!busy}><Settings2 />设置</TabsTrigger>
@@ -152,14 +184,20 @@ export function DirectorConversation({ ctx, onClose, request, context, jobActive
                                 }}><ListVideo />从镜头分析和商品替换开始</Button>
                             </div>}
                             {(busy === "chat" ? [...draft.messages, { role: "user", text: text.trim() }] : draft.messages).map((turn, index) => (
-                                <div key={index} className={turn.role === "user" ? "ml-auto w-fit max-w-[90%] rounded-xl rounded-tr-sm px-3 py-2" : "pr-2"} style={turn.role === "user" ? { background: theme.node.panel } : undefined}>
+                                <div key={index} className={turn.role === "user" ? "ml-auto w-fit max-w-[90%] rounded-xl rounded-tr-sm px-3 py-2" : "pr-2"} style={turn.role === "user" ? { background: theme.node.fill } : undefined}>
                                     <p className="mb-1 text-xs font-medium" style={{ color: theme.node.muted }}>{turn.role === "user" ? "我" : "导演"}</p>
                                     <p className="whitespace-pre-wrap break-words">{turn.text}</p>
                                 </div>
                             ))}
                             {busy === "chat" && <p role="status" className="flex items-center gap-2" style={{ color: theme.node.muted }}><Spinner />导演正在分析素材…</p>}
                         </div>
-                        <div className="shrink-0 rounded-xl border p-2 focus-within:ring-1 focus-within:ring-ring" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
+                        <div className="shrink-0 rounded-2xl border p-3 focus-within:ring-1 focus-within:ring-ring" style={{ borderColor: theme.node.stroke, background: theme.canvas.background }}>
+                            <p className="mb-2 flex items-center gap-2" style={{ color: theme.node.muted }}>
+                                {jobActive ? "正在生成，导演操作已暂停" : assetReady ? <>
+                                    <Film className="size-3.5" />参考视频
+                                    <Images className="ml-2 size-3.5" />{request.image_asset_ids.length} 张商品图
+                                </> : "请连接参考视频和商品图"}
+                            </p>
                             <Textarea ref={input} aria-label="给导演的消息" value={text} readOnly={locked} rows={3}
                                 className="max-h-28 min-h-12 resize-none overflow-y-auto overscroll-contain border-0 bg-transparent px-1 py-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
                                 placeholder={assetReady ? "说说你想怎么拍…" : "连接素材后就可以对话"} onChange={(event) => setText(event.target.value)}
@@ -171,7 +209,7 @@ export function DirectorConversation({ ctx, onClose, request, context, jobActive
                                 }} />
                             <div className="flex flex-wrap items-center justify-between gap-1 pl-1">
                                 <span className="text-xs" style={{ color: theme.node.muted }}>Shift + Enter 换行</span>
-                                <Button type="button" size="sm" disabled={locked || !text.trim()} onClick={() => void run("chat")}><SendHorizontal />发送</Button>
+                                <Button type="button" size="icon-sm" className="rounded-full" aria-label="发送" title="发送（Enter）" disabled={locked || !text.trim()} onClick={() => void run("chat")}><ArrowUp /></Button>
                             </div>
                         </div>
                     </TabsContent>
@@ -190,7 +228,7 @@ export function DirectorConversation({ ctx, onClose, request, context, jobActive
                                 </Button>
                             </div>
                             {!!text.trim() && <p className="text-xs" style={{ color: theme.node.muted }}>请先发送或清空对话里的草稿。</p>}
-                            {!preview && !text.trim() && <p className="text-xs" style={{ color: theme.node.muted }}>按原片时间轴核对剪点、镜头和口播，再采用分段方案。</p>}
+                            {!preview && !text.trim() && <p className="text-xs" style={{ color: theme.node.muted }}>预览后可按原片时间轴核对剪点、镜头和口播。</p>}
                             {preview?.warnings.map((warning, index) => <p key={index} className="text-xs" style={{ color: theme.node.muted }}>{warning}</p>)}
                             {preview?.segments.map((segment) => (
                                 <article key={segment.ordinal} className="space-y-2 border-t pt-3 text-sm" style={{ borderColor: theme.node.stroke }}>
@@ -200,10 +238,10 @@ export function DirectorConversation({ ctx, onClose, request, context, jobActive
                                 </article>
                             ))}
                         </div>
-                        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
+                        {ctx.node.type === TYPES.generator && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
                             {data.approvedPreviewId && <Button type="button" size="xs" variant="ghost" disabled={!!busy || jobActive} onClick={() => void run("reset")}>恢复自动分镜</Button>}
                             <Button type="button" size="sm" disabled={locked || adopted || !!text.trim() || !preview?.preview_id} onClick={() => void run("apply")}><Check />{adopted ? "已采用" : "采用分段方案"}</Button>
-                        </footer>
+                        </footer>}
                     </TabsContent>
                     <TabsContent value="settings" className="thin-scrollbar min-h-40 overflow-y-auto overscroll-contain px-1 py-3">
                         <DirectorSettings saving={savingSettings} setSaving={setSavingSettings} onSaved={updateModel} onBack={() => {
@@ -217,7 +255,7 @@ export function DirectorConversation({ ctx, onClose, request, context, jobActive
                     {notice && <p role="status">{notice}</p>}
                     <p>对话和预览可能产生模型费用，不会自动生成视频。</p>
                 </div>
-            </NodeFrame>
-        </section>
+            </div>
+        </PopoverContent>
     );
 }
