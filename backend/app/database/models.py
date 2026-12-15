@@ -25,9 +25,6 @@ class User(Base):
     avatar_url: Mapped[str | None] = mapped_column(Text)
     is_admin: Mapped[bool] = mapped_column(Boolean, server_default=false())
     is_disabled: Mapped[bool] = mapped_column(Boolean, server_default=false())
-    admin_failed_attempts: Mapped[int] = mapped_column(server_default="0")
-    admin_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    admin_last_counter: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -66,8 +63,6 @@ class UserSession(Base):
     )
 
     token_digest: Mapped[str] = mapped_column(Text, primary_key=True)
-    admin_verified_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    admin_key_digest: Mapped[str | None] = mapped_column(Text)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

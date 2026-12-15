@@ -2,7 +2,7 @@
 // 接口文档只约定了各端点路径和视频报价、任务状态的字段；其余响应结构由前端先行约定，联调时统一在本文件对齐。
 import type { CanvasDocument } from "@infinite-canvas/shared/canvas/schema/canvas";
 
-export type User = { id: string; email: string; nickname: string; avatar_url: string | null; is_admin: boolean; admin_verified?: boolean };
+export type User = { id: string; email: string; nickname: string; avatar_url: string | null; is_admin: boolean };
 
 /** 云端项目；document 为画布文档，服务端未返回时按空画布处理。 */
 export type Project = { id: string; title: string; version: number; document: CanvasDocument | null; created_at: string; updated_at: string };

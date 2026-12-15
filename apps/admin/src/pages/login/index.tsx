@@ -4,46 +4,8 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Label } from "@infinite-canvas/plugin-sdk/ui/label";
-import { admin, ApiError, api, mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
+import { ApiError, api, mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
 import { frontUrl } from "../../components/admin-ui";
-
-export function VerifyAdmin() {
-    const [code, setCode] = useState("");
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
-    const verify = async (event: FormEvent) => {
-        event.preventDefault();
-        if (busy) return;
-        setBusy(true);
-        setError("");
-        try {
-            await admin.verify(code);
-            const user = await api.me();
-            useAuthStore.setState({ user });
-        } catch (cause) {
-            setError(cause instanceof ApiError ? cause.message : "验证失败，请检查网络后重试。");
-        } finally {
-            setBusy(false);
-        }
-    };
-    return (
-        <div className="grid min-h-dvh place-items-center bg-background px-4 text-foreground">
-            <form onSubmit={verify} className="grid w-full max-w-sm gap-5">
-                <div>
-                    <h1 className="text-2xl font-semibold tracking-tight">管理员二次验证</h1>
-                    <p className="mt-2 text-sm text-muted-foreground">请输入身份验证器中当前显示的六位动态码。</p>
-                </div>
-                <div className="grid gap-2">
-                    <Label htmlFor="admin-otp">动态码</Label>
-                    <Input id="admin-otp" autoFocus autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" value={code} onChange={(e) => setCode(e.target.value.trim())} required />
-                </div>
-                {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-                <Button type="submit" disabled={busy || !/^\d{6}$/.test(code)}>验证并进入后台</Button>
-                <Button type="button" variant="ghost" disabled={busy} onClick={() => void useAuthStore.getState().logout()}>退出登录</Button>
-            </form>
-        </div>
-    );
-}
 
 export default function LoginPage() {
     const user = useAuthStore((state) => state.user);

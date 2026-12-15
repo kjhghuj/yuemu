@@ -26,7 +26,7 @@ Compose 使用 PostgreSQL 17。数据库就绪后，服务先执行 Alembic 迁�
 
 自定义 `VITE_YUMU_API_BASE` 时需包含 `/api/v1` 前缀。仅显式设为 `mock` 时使用浏览器演示数据，API 断线时保留云端模式。真实登录、上传和生成需要分别配置邮件、OSS 和 Worker。
 
-前台和管理后台分别登录。可在同一浏览器同时使用客户账号与管理员账号，退出其中一个不会退出另一个。管理后台需在自己的登录会话中完成二次验证。
+前台和管理后台分别登录。可在同一浏览器同时使用客户账号与管理员账号，退出其中一个不会退出另一个。管理员完成邮箱验证码登录后即可进入后台。
 
 也可以在独立 Python 环境中使用现有 PostgreSQL 实例。设置环境变量 `YUMU_DB_PASSWORD`，按需通过 `YUMU_DB_HOST`、`YUMU_DB_PORT`、`YUMU_DB_USER`、`YUMU_DB_NAME` 覆盖默认连接 `127.0.0.1:5432`、账号 `yumu`、数据库 `yumu`。
 
@@ -157,9 +157,7 @@ Worker 先保存导演方案和无声参考片，再逐段向 Wan3 提交。已�
 
 ## 管理后台
 
-迁移到 `0009_admin` 后，在受信任环境中将已注册账号的 `users.is_admin` 设为真。为每个管理员独立生成验证器密钥（可用 `pyotp.random_base32()`），安全交给本人绑定验证器。配置 `YUMU_ADMIN_TOTP_SECRETS` 为管理员 UUID 到密钥的 JSON 对象。另需填写验证有效秒数 `YUMU_ADMIN_VERIFIED_SECONDS`、连续错误上限 `YUMU_ADMIN_MAX_ATTEMPTS` 和锁定秒数 `YUMU_ADMIN_LOCK_SECONDS`。缺少配置时后台关闭。
-
-邮箱登录后用同一 Bearer 会话向 `POST /api/v1/admin/verify` 提交 `{"code":"六位动态码"}`。204 表示当前会话验证成功，最晚随会话过期。每个动态码只能使用一次，错误累计按账号锁定管理权限。其他后台接口统一位于 `/api/v1/admin` 下。
+在受信任环境中将已注册账号的 `users.is_admin` 设为真。管理接口统一位于 `/api/v1/admin` 下，使用邮箱登录取得的 Bearer 会话。每次请求都检查会话有效期、账号状态和管理员权限。未登录、会话过期或账号已停用时返回 401，普通账号返回 403。
 
 - `/users` 查询余额和账号状态，停用时注销该用户全部会话。`/recharges` 和 `/logs` 查询充值与操作记录。
 - `POST /codes` 提交面额 `price_fen` 和数量 `count`，每批 1 至 500 张。前端须直接使用本次响应导出明文，刷新后无法恢复。`GET /codes` 可按 `batch_id` 和 `status` 筛选，code 字段仅展示库存编号。`POST /codes/disable` 提交 `ids`，仅停用未使用的码。
@@ -167,7 +165,7 @@ Worker 先保存导演方案和无声参考片，再逐段向 Wan3 提交。已�
 
 ## 任务监控与对账
 
-以下路径使用 `/api/v1/admin` 前缀和已通过二次验证的会话。
+以下路径使用 `/api/v1/admin` 前缀和有效的管理员会话。
 
 - `GET /overview` 按北京时间统计当日充值、扣款、退款、已核对模型成本、待核对订单数和成功率，同时展示当前任务状态、延迟和过期租约数。成功率按当日结束的订单计算。成本归入订单结束日，退款归入冲正日。当日仍有订单待核算时毛利为空。
 - `GET /videos/jobs` 返回订单号、任务状态和租约，`GET /videos/jobs/{id}` 返回分段与调用记录。对核查中的任务可用 `GET /videos/jobs/{id}/segments/{segment_id}/url` 预览。向 `POST /videos/jobs/{id}/review` 提交 action。核对供应商回执后用 `resume_task`、`attempt_id` 和 `task_id` 续查，确认内容及裁尾安全后用 `approve_segment` 和 `attempt_id` 放行。无法交付时用 `release` 结束任务并解冻。

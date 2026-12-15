@@ -166,7 +166,6 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
     };
 
     const admin: YumuAdminApi = {
-        verify: (code) => request("POST", "/admin/verify", { code }),
         overview: () => request("GET", "/admin/overview"),
         listUsers: () => request("GET", "/admin/users"),
         setUserDisabled: (id, disabled) => request("POST", `/admin/users/${param(id)}/disabled`, { disabled }),

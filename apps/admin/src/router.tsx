@@ -2,12 +2,12 @@ import { ShieldX } from "lucide-react";
 import { createBrowserRouter, Link, Navigate, useLocation } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { frontUrl } from "./components/admin-ui";
-import { mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
+import { useAuthStore } from "@infinite-canvas/yumu-client";
 import AdminLayout from "./layouts/admin-layout";
 import CodesPage from "./pages/codes";
 import DirectorsPage from "./pages/directors";
 import JobsPage from "./pages/jobs";
-import LoginPage, { VerifyAdmin } from "./pages/login";
+import LoginPage from "./pages/login";
 import LogsPage from "./pages/logs";
 import ModelsPage from "./pages/models";
 import OverviewPage from "./pages/overview";
@@ -37,7 +37,6 @@ function RequireAdmin() {
             </div>
         );
     }
-    if (!mockMode && !user.admin_verified) return <VerifyAdmin />;
     return <AdminLayout />;
 }
 

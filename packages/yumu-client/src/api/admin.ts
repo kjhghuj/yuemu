@@ -95,7 +95,6 @@ export type AdminSiteSettings = SiteSettings & { products: RechargeProduct[] };
 export type AdminLog = { id: number; admin_email: string; action: string; target: string | null; created_at: string };
 
 export type YumuAdminApi = {
-    verify(code: string): Promise<void>;
     overview(): Promise<AdminOverview>;
     listUsers(): Promise<AdminUser[]>;
     setUserDisabled(id: string, disabled: boolean): Promise<void>;

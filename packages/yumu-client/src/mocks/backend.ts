@@ -363,7 +363,6 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
     const publicUser = ({ disabled: _disabled, created_at: _created, ...user }: MockUser): User => user;
 
     const admin: YumuAdminApi = {
-        async verify() { await currentUser(true); },
         async overview() {
             await ready;
             await currentUser(true);
