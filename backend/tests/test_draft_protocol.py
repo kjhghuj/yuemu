@@ -48,7 +48,7 @@ class WanDraftProtocolTest(unittest.TestCase):
 
     def test_unobserved_subtitle_and_unsupported_claim_block_render_prompt(self):
         row = self.draft_row()
-        row["visual_prompt"] = "商品售价 ¥199，使用原镜头突出新包装。"
+        row["shots"][0]["replacement"] = "商品售价 ¥199，使用原镜头突出新包装。"
         row["subtitle"] = {"mode": "replace", "style": "底部白字", "cues": [
             {"start_ms": 900, "end_ms": 1600, "text": "New caption"},
         ]}
@@ -68,17 +68,46 @@ class WanDraftProtocolTest(unittest.TestCase):
             with self.assertRaises(DraftNeedsReview):
                 self.request(client, self.settings())
 
-        row["visual_prompt"] = "test-key"
+        row["shots"][0]["replacement"] = "test-key"
         with httpx.Client(transport=httpx.MockTransport(lambda _: self.reply({"segments": [row]}))) as client:
             with self.assertRaises(DirectorResponseError):
                 self.request(client, self.settings())
+
+    def test_wan_edit_pairs_shots_with_replacements_and_uses_local_time(self):
+        row = self.draft_row()
+        row["ordinal"] = 2
+        row["shots"] = [
+            {"start_ms": 0, "end_ms": 1517, "direction": "手持特写", "replacement": "保留握姿，替换挂件。"},
+            {"start_ms": 1517, "end_ms": 4701, "direction": "镜头推近", "replacement": "保持指尖遮挡。"},
+            {"start_ms": 4701, "end_ms": 7984, "direction": "自然摆动", "replacement": "沿原轨迹摆动。"},
+        ]
+        outline = DirectorOutline(TimelinePlan((Segment(0, 10000), Segment(10000, 17984))), (), (), (), (), "local_fallback")
+        settings = self.settings("无需口播，不添加字幕。")
+        with httpx.Client(transport=httpx.MockTransport(lambda _: self.reply({"segments": [row]}))) as client:
+            draft = draft_wan_segment(
+                client, "test-key", outline=outline, ordinal=2, settings=settings,
+                silent_clip_url="https://fixture.example/clip.mp4",
+                product_image_urls=("https://fixture.example/1.jpg", "https://fixture.example/2.jpg"),
+            )
+        prompt = build_wan_prompt(draft, settings)
+        self.assertTrue(prompt.startswith("视频编辑。以 <视频1> 为唯一底片。"))
+        self.assertIn("<图片1>", prompt)
+        self.assertIn("<图片2>", prompt)
+        self.assertNotIn("<图片3>", prompt)
+        for span in ("0.000s–1.517s", "1.517s–4.701s", "4.701s–7.984s"):
+            self.assertEqual(prompt.count(span), 2)
+        self.assertIn("取整余量 7.984s–8.000s 冻结末帧并静音", prompt)
+        self.assertIn("本段不生成口播", prompt)
+        self.assertIn("本段不新增字幕", prompt)
+        self.assertEqual([section.splitlines()[0] for section in prompt.split("\n\n")[1:]],
+                         ["一、商品替换", "二、画面文字清除", "三、字幕替换", "四、声音层", "五、画面约束"])
 
     @staticmethod
     def draft_row():
         return {
             "ordinal": 1, "role": "展示包装",
-            "shots": [{"start_ms": 0, "end_ms": 9_999, "direction": "保持原机位，手部转动展示商品。"}],
-            "visual_prompt": "以商品主图替换包装，保留原动作和接触阴影。",
+            "shots": [{"start_ms": 0, "end_ms": 9_999, "direction": "保持原机位，手部转动展示商品。",
+                       "replacement": "以商品主图替换包装，保留原动作和接触阴影。"}],
             "product_lock": "保持图1的浅色包装和深色标签。",
             "subtitle": {"mode": "none", "style": "", "cues": []},
             "voiceover": "", "voice_window": None, "facts_used": [],

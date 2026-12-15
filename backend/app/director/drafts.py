@@ -15,6 +15,7 @@ from app.editing.edit_spec import (
     voice_issues,
 )
 from app.editing.timeline import Segment
+from app.jobs.policy import LANGUAGES
 from app.media.transcript import SpeechCue
 from app.providers.director_channel import DirectorChannel
 from app.providers.glm import DirectorRejected, DirectorResponseError, request_director_json
@@ -28,11 +29,20 @@ PRODUCT_DIRECTION = (
     "按原片顺序写明景别和视角、谁从何处接触商品、商品移动方向与落点、镜头如何跟随或保持固定。"
     "区分主体运动与相机运动，只描述原片已有的变化。明确哪些区域替换、哪些保留，遮挡解除前后形状、比例、标识和光影须连续。"
     "看不清的字样和材质不猜测，不新增镜头、演示动作、价格或未经证实的功效。"
+    "按 Wan3 视频编辑任务组织内容，先明确底片和修改目标，再依次描述商品替换、画面文字清除、字幕替换、声音层和画面约束。"
+    "商品由多个部件组成时，从可辨认的连接点沿固定方向描述部件顺序、相对大小、颜色和表面反光。"
+    "区分商品与包装、道具、背景，辅图仅用于标注的细节。参考片无声，不声称听到或能直接保留原声。"
 )
 
 DRAFT_RULES = PRODUCT_DIRECTION + (
     '仅编辑随附的已实裁无声原片，保留原来的分镜、视角、机位、焦段、动作次序、光线和节奏。'
-    'product_lock 写跨镜不变的外观基准，shots.direction 写本镜可见的动作和运镜，visual_prompt 写具体替换步骤与前后衔接，避免重复。'
+    'role 概括本段编辑目标。product_lock 写图1可见的商品结构和跨镜外观基准，明确不能带入的非商品元素。'
+    '每镜 direction 写底片的主体、景别、场景、动作轨迹、机位运动和光影。replacement 写本镜原物到新品的对应关系、'
+    '替换边界、挂点或握持处、前后遮挡、运动惯性及保留区域。商品不在画面时明确维持原镜头。不要在描述里重复时间码。'
+    'text_cleanup 区分待移除的叠字、旧字幕及应保留的环境字，描述位置和恢复纹理，未经要求不删除标识。'
+    '替换字幕时 style 写位置、对齐、字体、相对字号、颜色、描边和避让区域。'
+    'audio_direction 写需生成的环境声、音乐与人声的关系，尊重静音要求。voice_style 写音色、情绪、语速和发音。'
+    'visual_constraints 只列当前素材易出错处，如部件错序、接触穿帮、旧商品残留。描述正文不要包含字段名、层级标题或参数表。'
     '保持已锁定的商品外观。镜头、字幕、口播时间均使用段内毫秒。shots 必须连续覆盖本段全部有效时长。'
     'ordinal 必须等于输入 segment.ordinal，第一镜从 0 开始，最后一镜 end_ms 必须等于 segment.duration_ms，'
     '相邻镜头首尾相接，不使用原片绝对时间或向上取整后的时间。所有可选文字字段没有内容时返回空字符串。'
@@ -41,8 +51,8 @@ DRAFT_RULES = PRODUCT_DIRECTION + (
     '按指定语言给口播安排时间窗，原声和前段口播仅作为证据。'
     '宣称限 facts 中的核准内容，facts_used 写原文摘录。'
     '返回 JSON {"segments":[{"ordinal":1,"role":"段落任务","shots":'
-    '[{"start_ms":0,"end_ms":整数,"direction":"原动作与机位"}],'
-    '"visual_prompt":"编辑要求","product_lock":"商品外观","text_cleanup":"文字清除",'
+    '[{"start_ms":0,"end_ms":整数,"direction":"原动作与机位","replacement":"本镜替换与保留要求"}],'
+    '"product_lock":"商品外观","text_cleanup":"文字清除",'
     '"subtitle":{"mode":"none 或 replace","style":"","cues":[],"pending":false},'
     '"voiceover":"逐字口播或空串","voice_window":null,"voice_style":"","audio_direction":"声音层",'
     '"visual_constraints":"画面约束","facts_used":[]}]}。'
@@ -72,7 +82,7 @@ class SegmentDraft:
     segment: Segment
     role: str
     shots: tuple[dict, ...]
-    visual_prompt: str
+    image_count: int
     voiceover: str
     edit_spec: dict
     warnings: tuple[str, ...]
@@ -141,7 +151,7 @@ def draft_wan_segment(
 
     role = edit_text(row.get("role"), 240, "段落任务", required=True).strip()
     shots = _checked_shots(row.get("shots"), duration_ms)
-    visual = edit_text(row.get("visual_prompt"), 1600, "画面编辑要求", required=True).strip()
+    visual = edit_text("".join(shot["replacement"] for shot in shots), 1600, "画面编辑要求", required=True)
     lock = shared_lock or edit_text(row.get("product_lock"), 1500, "商品外观基准", required=True).strip()
     section_labels = ("画面文字清除", "声音层", "画面约束")
     fields = {name: edit_text(row.get(name, ""), 1000, label).strip()
@@ -178,7 +188,7 @@ def draft_wan_segment(
     }, duration_ms, segment=True)
     if subtitle["pending"]:
         warnings.append("字幕文字或时间缺少依据，请核对后再生成。")
-    return SegmentDraft(ordinal, segment, role, shots, visual, voice, spec, tuple(warnings), tuple(usage))
+    return SegmentDraft(ordinal, segment, role, shots, len(product_image_urls), voice, spec, tuple(warnings), tuple(usage))
 
 
 def build_wan_prompt(draft: SegmentDraft, settings: DirectorSettings) -> str:
@@ -188,47 +198,55 @@ def build_wan_prompt(draft: SegmentDraft, settings: DirectorSettings) -> str:
         raise DraftNeedsReview(" ".join(draft.warnings) or "片段草案或字幕仍待复核。")
     duration_ms = draft.segment.end_ms - draft.segment.start_ms
     requested_ms = draft.segment.generation_seconds * 1000
-    shot_text = "\n".join(
-        f'{seconds(shot["start_ms"])}–{seconds(shot["end_ms"])}：{shot["direction"]}' for shot in draft.shots
-    )
+
+    def timeline(field: str) -> str:
+        return "\n".join(
+            f'{seconds(shot["start_ms"])}–{seconds(shot["end_ms"])} {shot[field]}' for shot in draft.shots
+        )
+
     opening = (
-        "以 <视频1> 为唯一编辑底片，锁定构图、镜头、机位、运镜、焦段、光线和剪辑点。"
-        f"逐镜按原顺序保留动作。\n{shot_text}\n本段任务：{draft.role}"
+        f"视频编辑。以 <视频1> 为唯一底片。本段目标：{draft.role.rstrip('。')}。"
+        "锁定原片构图、分镜、机位、运镜、焦段、光线和剪辑点。\n"
+        f"完整动作按原顺序保留（段内时间）：\n{timeline('direction')}\n"
+        "仅修改下列指定内容，其余维持原片。禁止新增镜头、改变场景或动作节奏。"
     )
+    references = ""
+    if draft.image_count > 1:
+        names = "、".join(f"<图片{i}>" for i in range(2, draft.image_count + 1))
+        references = f"{names} 仅按标注用途补充细节，不改变主图款式。\n"
     product = (
         f'以 <图片1> 锁定新商品外观。{spec["product_lock"]}\n'
-        f"辅助图只供角度和细节参考。{draft.visual_prompt}"
+        f"{references}按原分镜逐镜替换，保持部件顺序、比例及连接方式：\n{timeline('replacement')}"
     )
     cleanup = spec["text_cleanup"] or ("移除待替换的烧录字幕并恢复底材，保留场景固有文字。"
                                         if subtitle["mode"] == "replace" else "保留原片文字。")
-    captions = ["本段不添加替换字幕。"]
-    if subtitle["mode"] == "replace":
-        captions = [f'字幕样式：{subtitle["style"]}。只显示以下核准字幕。']
+    captions = ["本段不新增字幕或其他叠字。"]
+    if subtitle["mode"] == "replace" and subtitle["cues"]:
+        captions = [f'字幕样式：{subtitle["style"].rstrip("。")}。除下列核准字幕外不新增画面文字。']
         captions.extend(
-            f'{seconds(cue["start_ms"])}–{seconds(cue["end_ms"])}："{cue["text"]}"'
+            f'第 {seconds(cue["start_ms"])}–{seconds(cue["end_ms"])}："{cue["text"]}"'
             for cue in subtitle["cues"]
         )
 
     window = spec["voice_window"]
+    sound = spec["audio_direction"] or "按画面动作生成自然环境声。"
     if not settings.audio:
         audio = "整段静音。"
     elif settings.imported_voice:
         audio = "合片使用已导入的配音轨。本段去除原人声，不生成台词。"
     elif window and draft.voiceover:
         audio = (
-            (spec["audio_direction"] or "去除原人声，保留适合场景的环境声。")
-            + f'\n使用 {settings.language} 画外音，{spec["voice_style"]}，无需对口型。'
-            f'在 {seconds(window["start_ms"])} 至 {seconds(window["end_ms"])} 自然读完。'
+            f'{sound}\n使用{LANGUAGES[settings.language]}画外音。{spec["voice_style"].rstrip("。")}。'
+            f'不新增说话人，无需对口型。于 {seconds(window["start_ms"])} 开始，{seconds(window["end_ms"])} 前自然读完。\n'
             f'只逐字朗读："{draft.voiceover}"'
         )
     else:
-        audio = (spec["audio_direction"] or "去除原人声，保留适合场景的环境声。") + "\n本段不生成口播。"
+        audio = sound + "\n本段不生成口播。"
 
     constraints = [
         spec["visual_constraints"],
-        f"输出 {settings.ratio}、{settings.resolution}，有效内容到 {seconds(duration_ms)}，"
-        f"请求时长 {seconds(requested_ms)}，目标市场 {settings.market or '未指定'}。",
-        "保持商品外观与原有节奏，不新增镜头或未经核准的功效、价格和性能宣称。",
+        "保持主图商品外观、原片实拍质感、光影和剪辑节奏。禁止旧商品残留、新增滤镜或未经核实的材质、价格、功效和性能宣称。",
+        f"输出 {settings.ratio}，{settings.resolution}，有效内容到 {seconds(duration_ms)}，请求时长 {seconds(requested_ms)}。",
     ]
     if requested_ms > duration_ms:
         tail = "跨剪点字幕保持末帧样式。" if subtitle.get("tail_text") else ""
@@ -262,7 +280,10 @@ def _checked_shots(source: list, duration_ms: int) -> tuple[dict, ...]:
         if checked["start_ms"] != previous_end:
             raise DraftNeedsReview("导演镜头必须连续覆盖本段原片。")
         direction = edit_text(row.get("direction"), 180, "镜头动作", required=True).strip()
-        shots.append({**checked, "direction": direction})
+        replacement = row.get("replacement")
+        if not isinstance(replacement, str) or not replacement.strip():
+            raise DraftNeedsReview("每个镜头都须说明替换和保留范围。")
+        shots.append({**checked, "direction": direction, "replacement": replacement.strip()})
         previous_end = checked["end_ms"]
     if previous_end != duration_ms:
         raise DraftNeedsReview("导演镜头未覆盖本段末尾。")
@@ -329,4 +350,4 @@ def _checked_voice(row: dict, duration_ms: int, settings: DirectorSettings) -> t
         issues.append("口播含未经核准的商品宣称。")
     if issues:
         return "", None, "", issues
-    return voice, window, style or (f"清晰自然的 {settings.language} 画外音" if voice else ""), []
+    return voice, window, style or ("发音清晰，语气自然" if voice else ""), []
