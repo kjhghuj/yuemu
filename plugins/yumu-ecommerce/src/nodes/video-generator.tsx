@@ -5,7 +5,7 @@ import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import type { CanvasDocumentOp, CanvasNodeContentProps, CanvasNodeContext, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
 import { api, DEFAULT_VIDEO_OPTIONS, formatFen, JOB_ACTIVE, useWalletStore, type VideoJob, type VideoOptions, type VideoQuote } from "@infinite-canvas/yumu-client";
 import { directorContext, fetchQuote, generationInput, inputsReady, readInputs, startJob, type Inputs } from "../lib/generation";
-import { DirectorPanel } from "../components/director-panel";
+import { DirectorConversation } from "../components/director-panel";
 import { useJob } from "../lib/jobs";
 import { buildNode, connect } from "../lib/node-build";
 import { errorMessage, optionsOf, read, save, type GeneratorData, type ResultData } from "../lib/node-data";
@@ -58,6 +58,8 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
     const [brief, setBrief] = useState(data.brief);
+    const [directorOpen, setDirectorOpen] = useState(false);
+    const directorTrigger = useRef<HTMLButtonElement>(null);
     const { job, error: pollError } = useJob(data.jobId);
     const { market, language, resolution, ratio } = optionsOf(ctx.node);
     const active = Boolean(job && JOB_ACTIVE.includes(job.status));
@@ -126,6 +128,15 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     };
 
     const { theme } = ctx;
+    if (directorOpen) {
+        const request = generationInput(ctx);
+        const context = directorContext(request);
+        return <DirectorConversation key={context} ctx={ctx} request={request} context={context}
+            jobActive={active || pending || submitting} onClose={() => {
+                setDirectorOpen(false);
+                requestAnimationFrame(() => directorTrigger.current?.focus({ preventScroll: true }));
+            }} />;
+    }
     const price = quote.signature === signature && brief === data.brief ? quote.value : null;
     const approved = data.approvedPreviewId;
     const changed = approved && (!data.director || data.director.preview?.preview_id !== approved || data.director.brief !== brief?.trim()
@@ -135,10 +146,8 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     return (
         <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="SV 电商视频" status={<>
             {active && job && <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span>}
-            <Button type="button" variant="ghost" size="xs" data-director-trigger style={{ color: theme.node.text }} onClick={(event) => {
-                event.currentTarget.focus({ preventScroll: true });
-                ctx.openPanel();
-            }}><Clapperboard />与导演对话</Button>
+            <Button ref={directorTrigger} type="button" variant="ghost" size="xs" style={{ color: theme.node.text }}
+                onClick={() => setDirectorOpen(true)}><Clapperboard />与导演对话</Button>
         </>}>
             <Options theme={theme} label="市场" value={market} options={options?.markets ?? []} columns={3} onChange={(market) => patch({ market })} />
             <Options theme={theme} label="语言" value={language} options={options?.languages ?? []} columns={5} onChange={(language) => patch({ language })} />
@@ -252,8 +261,7 @@ export const generator: CanvasNodeDefinition = {
     defaultSize: { width: 340, height: 600 },
     defaultMetadata: { yumu: { ...DEFAULT_VIDEO_OPTIONS, brief: "", history: [] } },
     minimapColor: "#7c3aed",
-    panelPresentation: "sidebar",
+    hidePanel: true,
     appearance: { background: "fill", border: "normal", bottomGradient: false },
     Content: GeneratorContent,
-    Panel: DirectorPanel,
 };

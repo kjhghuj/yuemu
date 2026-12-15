@@ -90,7 +90,7 @@ export function DirectorSettings({ onBack, onSaved, saving, setSaving }: {
                 groups: [{ ...group, apiKey: key.trim(), models: [{ name: model.trim(), capability: "text" }] }],
             }]);
             const next = channel.groups[0].models[0].name;
-            await onSaved(next, reset || !reuse || !!key.trim() || next !== currentModel);
+            await onSaved(reset ? "" : next, reset || !reuse || !!key.trim() || next !== currentModel);
             onBack();
         } catch (cause) {
             setError(errorMessage(cause));
@@ -108,8 +108,8 @@ export function DirectorSettings({ onBack, onSaved, saving, setSaving }: {
         <div className="space-y-4">
             <p className="text-xs text-muted-foreground">设置用于当前账号的导演对话、分镜和审核，不会更改 Wan3 渠道。</p>
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-y py-3 text-sm">
-                <span className="text-muted-foreground">{hasPersonalKey ? "当前个人模型" : "当前平台默认模型"}</span>
-                <span className="min-w-0 font-medium break-all">{currentModel}</span>
+                <span className="text-muted-foreground">当前导演模型</span>
+                <span className="min-w-0 font-medium break-all">{hasPersonalKey ? currentModel : "平台默认"}</span>
             </div>
             {reset ? (
                 <p className="text-sm">确定清除当前账号的个人密钥和端点，恢复平台默认导演？已提交的任务仍沿用原配置。</p>
