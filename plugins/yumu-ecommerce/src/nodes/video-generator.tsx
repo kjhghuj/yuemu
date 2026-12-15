@@ -133,75 +133,82 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const optionError = options === null ? "无法获取生成选项" : options && !options.resolutions.length
         ? "当前暂停接单" : options && !supported ? "请重新选择可用的生成参数" : null;
     return (
-        <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="SV 电商视频" status={<>
-            {active && job && <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span>}
+        <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="SV 电商视频" status={
+            active && job && <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span>
+        }>
             <DirectorPopover ctx={ctx} jobActive={active || pending || submitting}>
-                <Button type="button" variant="ghost" size="xs" style={{ color: theme.node.text }}><Clapperboard />与导演对话</Button>
+                <Button type="button" size="lg" className="h-11 w-full rounded-xl text-[15px] font-semibold">
+                    <Clapperboard className="size-[18px]" />与导演对话
+                </Button>
             </DirectorPopover>
-        </>}>
-            <Options theme={theme} label="市场" value={market} options={options?.markets ?? []} columns={3} onChange={(market) => patch({ market })} />
-            <Options theme={theme} label="语言" value={language} options={options?.languages ?? []} columns={5} onChange={(language) => patch({ language })} />
-            <Options theme={theme} label="清晰度" value={resolution} options={options?.resolutions ?? []} columns={3} onChange={(resolution) => patch({ resolution })} />
-            <Options theme={theme} label="画幅" value={ratio} options={(options?.ratios ?? []).map((ratio) => ({ value: ratio, label: ratio }))} columns={3} onChange={(ratio) => patch({ ratio })} />
-            {approved ? (
-                <p role="status" className={changed ? "text-destructive" : "text-muted-foreground"}>
-                    {changed ? "方案已变化，请在导演对话中重新确认或恢复自动分镜。" : `已采用导演方案 · ${data.director?.preview?.segments.length} 段，按预览原文生成`}
-                </p>
-            ) : <Textarea
-                value={brief}
-                rows={2}
-                aria-label="补充要求"
-                placeholder="补充要求（选填），如：突出商品细节，保持原视频动作"
-                className="min-h-0 resize-none border-0 bg-transparent px-2 text-xs shadow-none"
-                onChange={(event) => setBrief(event.target.value)}
-                onBlur={() => { if (brief !== data.brief) patch({ brief }); }}
-            />}
-            {active ? null : pending ? (
-                <p role="status" className="text-muted-foreground">正在确认上次提交。重试将沿用原报价和参数。</p>
-            ) : optionError ? (
-                <p role="alert" className="flex items-center justify-between text-destructive">
-                    {optionError}
-                    <Button type="button" size="xs" variant="ghost" onClick={() => setVersion((v) => v + 1)}>刷新</Button>
-                </p>
-            ) : !ready ? (
-                <p className="rounded-xl border border-dashed p-3 text-center text-muted-foreground" style={{ borderColor: theme.node.stroke }}>请先接入参考视频和商品图片</p>
-            ) : quote.error ? (
-                <p role="alert" className="flex items-center gap-2 rounded-xl border p-3 text-destructive" style={{ borderColor: theme.node.stroke }}>
-                    <span className="min-w-0 flex-1">{quote.error}</span>
-                    <Button type="button" size="xs" variant="ghost" onClick={() => setVersion((value) => value + 1)}>重试</Button>
-                </p>
-            ) : !price ? (
-                <p role="status" className="flex items-center justify-center gap-2 rounded-xl border p-3 text-muted-foreground" style={{ borderColor: theme.node.stroke }}><Spinner />正在获取报价…</p>
-            ) : (
-                <>
-                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl border p-3" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
-                        <Stat label="成片时长" value={`${(price.duration_ms / 1000).toFixed(1)} 秒`} />
-                        <Stat label="单价" value={`${formatFen(price.unit_price_fen)}/秒`} />
-                        <Stat label="预计费用" value={formatFen(price.total_fen)} strong />
-                        <Stat label="可用余额" value={formatFen(price.available_balance_fen)} />
-                    </dl>
-                    {price.can_generate ? null : (
-                        <p role="alert" className="flex items-center gap-2 text-destructive">
-                            <span className="min-w-0 flex-1">余额不足，还差 {formatFen(Math.max(0, price.total_fen - price.available_balance_fen))}</span>
-                            <a href="/recharge" target="_blank" rel="noreferrer" className="rounded-full border border-current px-3 py-0.5 font-medium hover:bg-accent">去充值</a>
-                        </p>
-                    )}
-                </>
-            )}
+            <div data-canvas-no-zoom className="thin-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain py-0.5 *:shrink-0">
+                <Options theme={theme} label="市场" value={market} options={options?.markets ?? []} columns={3} onChange={(market) => patch({ market })} />
+                <Options theme={theme} label="语言" value={language} options={options?.languages ?? []} columns={5} onChange={(language) => patch({ language })} />
+                <Options theme={theme} label="清晰度" value={resolution} options={options?.resolutions ?? []} columns={3} onChange={(resolution) => patch({ resolution })} />
+                <Options theme={theme} label="画幅" value={ratio} options={(options?.ratios ?? []).map((ratio) => ({ value: ratio, label: ratio }))} columns={3} onChange={(ratio) => patch({ ratio })} />
+                {approved ? (
+                    <p role="status" className={changed ? "text-destructive" : "text-muted-foreground"}>
+                        {changed ? "方案已变化，请在导演对话中重新确认或恢复自动分镜。" : `已采用导演方案 · ${data.director?.preview?.segments.length} 段，按预览原文生成`}
+                    </p>
+                ) : <Textarea
+                    value={brief}
+                    rows={5}
+                    aria-label="补充要求"
+                    placeholder="输入提示词（选填），例如突出商品细节，保持原视频动作"
+                    className="thin-scrollbar min-h-24 grow basis-24 field-sizing-fixed resize-none overflow-y-auto overscroll-contain rounded-xl text-sm leading-relaxed shadow-none focus-visible:ring-2 focus-visible:ring-inset"
+                    style={{ background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
+                    onChange={(event) => setBrief(event.target.value)}
+                    onBlur={() => { if (brief !== data.brief) patch({ brief }); }}
+                />}
+                {active ? null : pending ? (
+                    <p role="status" className="text-muted-foreground">正在确认上次提交。重试将沿用原报价和参数。</p>
+                ) : optionError ? (
+                    <p role="alert" className="flex items-center justify-between text-destructive">
+                        {optionError}
+                        <Button type="button" size="xs" variant="ghost" onClick={() => setVersion((v) => v + 1)}>刷新</Button>
+                    </p>
+                ) : !ready ? (
+                    <p className="rounded-xl border border-dashed p-3 text-center text-muted-foreground" style={{ borderColor: theme.node.stroke }}>请先接入参考视频和商品图片</p>
+                ) : quote.error ? (
+                    <p role="alert" className="flex items-center gap-2 rounded-xl border p-3 text-destructive" style={{ borderColor: theme.node.stroke }}>
+                        <span className="min-w-0 flex-1">{quote.error}</span>
+                        <Button type="button" size="xs" variant="ghost" onClick={() => setVersion((value) => value + 1)}>重试</Button>
+                    </p>
+                ) : !price ? (
+                    <p role="status" className="flex items-center justify-center gap-2 rounded-xl border p-3 text-muted-foreground" style={{ borderColor: theme.node.stroke }}><Spinner />正在获取报价…</p>
+                ) : (
+                    <>
+                        <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl border px-3 py-2" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
+                            <Stat label="成片时长" value={`${(price.duration_ms / 1000).toFixed(1)} 秒`} />
+                            <Stat label="单价" value={`${formatFen(price.unit_price_fen)}/秒`} />
+                            <Stat label="预计费用" value={formatFen(price.total_fen)} strong />
+                            <Stat label="可用余额" value={formatFen(price.available_balance_fen)} />
+                        </dl>
+                        {price.can_generate ? null : (
+                            <p role="alert" className="flex items-center gap-2 text-destructive">
+                                <span className="min-w-0 flex-1">余额不足，还差 {formatFen(Math.max(0, price.total_fen - price.available_balance_fen))}</span>
+                                <a href="/recharge" target="_blank" rel="noreferrer" className="rounded-full border border-current px-3 py-0.5 font-medium hover:bg-accent">去充值</a>
+                            </p>
+                        )}
+                    </>
+                )}
+                {!active && (
+                    <>
+                        {job && job.status !== "completed" ? (
+                            <p role="alert" className="text-destructive">{job.status === "closed" ? "任务已关闭，冻结金额已退回余额，可以重新生成。" : `生成失败：${job.message || "请重新生成"}`}</p>
+                        ) : null}
+                        {!job && pollError ? <p role="alert" className="text-destructive">任务记录不存在或已过期，请重新生成。</p> : null}
+                        {error ? <p role="alert" className="text-destructive">{error}</p> : null}
+                    </>
+                )}
+            </div>
             {active ? (
                 <JobProgress job={job} error={pollError} theme={theme} />
             ) : (
-                <>
-                    {job && job.status !== "completed" ? (
-                        <p role="alert" className="text-destructive">{job.status === "closed" ? "任务已关闭，冻结金额已退回余额，可以重新生成。" : `生成失败：${job.message || "请重新生成"}`}</p>
-                    ) : null}
-                    {!job && pollError ? <p role="alert" className="text-destructive">任务记录不存在或已过期，请重新生成。</p> : null}
-                    {error ? <p role="alert" className="text-destructive">{error}</p> : null}
-                    <Button type="button" className={`w-full ${primaryAction}`} disabled={submitting || (!pending && (!!changed || !ready || !supported || !price?.can_generate))} onClick={() => void generate()}>
-                        {submitting ? <Spinner /> : <Sparkles />}
-                        {submitting ? "正在提交…" : pending ? "重试上次提交" : price ? `${approved ? "按方案生成" : "一键生成视频"} · ${formatFen(price.total_fen)}` : "一键生成视频"}
-                    </Button>
-                </>
+                <Button type="button" size="sm" className={`self-end rounded-lg text-xs ${primaryAction}`} disabled={submitting || (!pending && (!!changed || !ready || !supported || !price?.can_generate))} onClick={() => void generate()}>
+                    {submitting ? <Spinner /> : <Sparkles className="size-3.5" />}
+                    {submitting ? "正在提交…" : pending ? "重试上次提交" : price ? `${approved ? "按方案生成" : "一键生成视频"} · ${formatFen(price.total_fen)}` : "一键生成视频"}
+                </Button>
             )}
         </NodeFrame>
     );
@@ -236,7 +243,7 @@ function Options({ theme, label, value, options, columns, onChange }: { theme: C
 
 function Stat({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
     return (
-        <div className="flex flex-col">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-1">
             <dt className="text-[11px] text-muted-foreground">{label}</dt>
             <dd className={`tabular-nums ${strong ? "font-semibold" : ""}`}>{value}</dd>
         </div>
