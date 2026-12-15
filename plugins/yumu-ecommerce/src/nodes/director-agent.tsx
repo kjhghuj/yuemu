@@ -1,0 +1,54 @@
+import { Bot, MessageSquare, MoveUpRight } from "lucide-react";
+import { useRef, useSyncExternalStore } from "react";
+import type { CanvasNodeContentProps, CanvasNodeDefinition, Position } from "@infinite-canvas/plugin-sdk";
+import { DirectorPopover } from "../components/director-panel";
+import { directorContext, generationInput } from "../lib/generation";
+import { read, type GeneratorData } from "../lib/node-data";
+import { TYPES } from "../lib/types";
+
+function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
+    useSyncExternalStore(ctx.subscribe, ctx.getSnapshot);
+    const start = useRef<Position | null>(null);
+    const { theme, node } = ctx;
+    const request = generationInput(ctx);
+    const session = read<GeneratorData>(node).director;
+    const current = session?.context === directorContext(request) ? session : undefined;
+    const ready = request.video_asset_id && request.image_asset_ids.length;
+    return (
+        <DirectorPopover ctx={ctx}>
+            <button type="button" aria-label={`打开${node.title}对话`}
+                className="group/agent flex h-full w-full cursor-pointer flex-col gap-2 overflow-hidden rounded-[inherit] p-3 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset"
+                style={{ color: theme.node.text }}
+                onPointerDown={() => { start.current = node.position; }}
+                onClick={(event) => {
+                    // 画布拖动结束也会触发 click，只有原地单击才切换对话。
+                    const end = ctx.getNode(node.id)?.position;
+                    if (event.detail && start.current && (end?.x !== start.current.x || end?.y !== start.current.y)) event.preventDefault();
+                }}>
+                <span className="flex w-full items-center gap-2 text-sm font-medium">
+                    <Bot className="size-4 shrink-0" /><span className="truncate">{node.title}</span>
+                    <MoveUpRight className="ml-auto size-4 shrink-0 opacity-60 group-hover/agent:opacity-100" />
+                </span>
+                <span className="flex min-h-0 w-full flex-1 items-center gap-2 rounded-xl px-3" style={{ background: theme.node.panel }}>
+                    <MessageSquare className="size-4 shrink-0" />
+                    <span className="line-clamp-2 break-all leading-5">{current?.messages.at(-1)?.text || "点击与导演对话"}</span>
+                </span>
+                <span className="truncate" style={{ color: theme.node.muted }}>
+                    {current?.preview ? `已预览 ${current.preview.segments.length} 段分镜` : ready ? `参考视频 · ${request.image_asset_ids.length} 张商品图` : "请连接参考视频和商品图"}
+                </span>
+            </button>
+        </DirectorPopover>
+    );
+}
+
+export const directorAgent: CanvasNodeDefinition = {
+    type: TYPES.directorAgent,
+    title: "导演 Agent",
+    icon: <Bot className="size-4" />,
+    description: "接入参考视频和商品图，点击节点与导演对话、预览分镜",
+    defaultSize: { width: 304, height: 152 },
+    hidePanel: true,
+    hasSourceHandle: false,
+    appearance: { background: "fill", border: "normal", bottomGradient: false },
+    Content: DirectorAgentContent,
+};

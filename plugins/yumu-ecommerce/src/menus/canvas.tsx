@@ -4,8 +4,8 @@ import type { CanvasNodeDefinition, PluginCanvas, PluginMenu, PluginMenuItem, Pl
 import { nodeCreate } from "@infinite-canvas/plugin-sdk/builtin";
 import { addGroup } from "../commands/add-group";
 import { arrange } from "../commands/arrange";
-import { generator, productImages, referenceVideo, result } from "../nodes";
-import { WORKFLOW_SIZE, fitViewport } from "../workflow";
+import { directorAgent, generator, productImages, referenceVideo, result } from "../nodes";
+import { MARGIN, WORKFLOW_SIZE, fitViewport } from "../workflow";
 
 /** 悦目助手不提供的上游入口：内置生成节点、本地上传资产、画布导出与主页。 */
 const closed = new Set(["create:text", "create:image", "create:video", "create:audio", "builtin:upload", "builtin:home", "builtin:export"]);
@@ -17,6 +17,25 @@ function fitAll(canvas: PluginCanvas) {
     if (!rect?.width || !rect?.height) return;
     const { nodes } = canvas.getSnapshot();
     canvas.setViewport(nodes.length ? fitViewport(nodes, rect) : { x: rect.width / 2, y: rect.height / 2, k: 1 });
+}
+
+/** 工具栏默认在视野中心创建节点，遇到已有卡片时沿同一列向下找空位。 */
+async function addDirector({ ctx, canvas }: PluginMenuProps) {
+    const rect = document.querySelector("[data-canvas-container]")?.getBoundingClientRect();
+    if (!rect) return;
+    const { nodes, viewport } = canvas.getSnapshot();
+    const { width, height } = directorAgent.defaultSize;
+    const x = (rect.width / 2 - viewport.x) / viewport.k;
+    let y = (rect.height / 2 - viewport.y) / viewport.k;
+    for (const node of [...nodes].sort((a, b) => a.position.y - b.position.y)) {
+        if (node.position.x >= x + width / 2 || node.position.x + node.width <= x - width / 2) continue;
+        const bottom = node.position.y + node.height;
+        if (node.position.y < y + height / 2 && bottom > y - height / 2) y = bottom + MARGIN + height / 2;
+    }
+    await ctx.commands.execute(nodeCreate, { type: directorAgent.type, position: { x, y } }, { scope: canvas.scope });
+    if ((y + height / 2) * viewport.k + viewport.y > rect.height - MARGIN) {
+        canvas.setViewport({ ...viewport, y: rect.height / 2 - y * viewport.k });
+    }
 }
 
 function createItem({ ctx, canvas }: PluginMenuProps, node: CanvasNodeDefinition, target: Extract<PluginMenuTarget, { location: "canvas.connectionCreate" }>): PluginMenuItem {
@@ -74,10 +93,11 @@ export const canvasMenu: PluginMenu = {
             case "canvas.create":
                 return target.extensions ? items : [addGroupItem(props), ...items];
             case "canvas.extensions":
-                return [addGroupItem(props), arrangeItem(props), ...items];
+                return [addGroupItem(props), arrangeItem(props), ...items.map((item) =>
+                    item.type === "action" && item.id === `create:${directorAgent.type}` ? { ...item, run: () => addDirector(props) } : item)];
             // 上游这里只列内置生成节点，收起后换成电商视频工作流的节点。
             case "canvas.connectionCreate":
-                return nodes.map((node) => createItem(props, node, target));
+                return (target.handleType === "source" ? [...nodes, directorAgent] : nodes).map((node) => createItem(props, node, target));
             case "canvas.projectMenu":
                 return items.map((item) => item.id === "builtin:projects" ? { ...item, title: "我的项目" } : item);
             case "canvas.zoomControls":
