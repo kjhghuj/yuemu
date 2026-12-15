@@ -9,7 +9,7 @@ from app.api.errors import ApiError
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Asset, DirectorPreview, Order, PriceRule, Project, Quote, QuoteAsset, VideoJob, Wallet
 from app.editing.timeline import TimelineError, required_segment_count
-from app.jobs.policy import generation_snapshot
+from app.jobs.policy import generation_snapshot, missing_model_keys
 from app.jobs.segments import attach_plan
 
 QUOTE_LIFETIME = timedelta(minutes=10)
@@ -97,6 +97,8 @@ def queue_generation(
         raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
 
     config = generation_snapshot(database, owner_id, quote.resolution, quote.market, quote.language)
+    if missing_model_keys(config["keys"]):
+        raise ApiError(503, "MODEL_KEY_MISSING", "生成服务尚未配置模型密钥，请联系管理员。未冻结余额。")
     preview = database.get(DirectorPreview, preview_id) if preview_id else None
     if preview_id and (not preview or preview.project_id != quote.project_id or preview.inputs != preview_inputs(
         asset_ids, quote.market, quote.language, quote.resolution, quote.ratio, quote.brief, config,

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Order, Quote, VideoJob
-from app.jobs.policy import GenerationLimits, read_setting
+from app.jobs.policy import GenerationLimits, missing_model_keys, read_setting
 
 SCHEDULER_LOCK = 0x79756D75  # PostgreSQL 事务级锁，用于串行判断生成配额。
 JOB_LIFETIME = timedelta(hours=24)
@@ -50,11 +50,21 @@ def claim_job(database: Session, lease_duration: timedelta) -> JobLease | None:
             if active >= limits.site_concurrency:
                 return None
             full = active_owners.group_by(Order.owner_id).having(func.count() >= limits.user_concurrency)
+            # 仅补齐排队时缺失的密钥。已有快照（包括用户自己的导演渠道）不能被后台更新覆盖。
+            defaults = {}
+            for name in missing_model_keys({}):
+                if token := read_setting(database, name).get("encrypted_key"):
+                    defaults[name] = token
+                else:
+                    candidate = candidate.where(VideoJob.generation_config["keys"][name].astext.is_not(None))
             job = database.scalar(candidate.where(
                 VideoJob.status == "queued", Order.owner_id.not_in(full),
             ))
             if job is None:
                 return None
+            if defaults:
+                config = job.generation_config
+                job.generation_config = {**config, "keys": {**defaults, **config.get("keys", {})}}
             job.status = "generating"
             job.stage = "preparing"
             job.message = "正在准备素材。"

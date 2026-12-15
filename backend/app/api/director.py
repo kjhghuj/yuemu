@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field, SecretStr, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 
 from app.api.errors import ApiError
@@ -20,7 +20,7 @@ from app.database.session import DatabaseSession
 from app.director.drafts import DirectorSettings
 from app.director.outline import SYSTEM_PROMPT
 from app.jobs.generate import DirectorServices, prepare_plan_media, publish_proxy
-from app.jobs.policy import model_cipher
+from app.jobs.policy import missing_model_keys
 from app.jobs.queue import JOB_LIFETIME
 from app.jobs.segments import plan_data
 from app.jobs.settings import WorkerSettings
@@ -81,15 +81,15 @@ def director_session(body: VideoQuoteInput, database: DatabaseSession, owner_id:
         settings = WorkerSettings()
     except ValidationError:
         raise ApiError(503, "DIRECTOR_UNAVAILABLE", "导演服务尚未配置。") from None
-    if token := config["keys"].get("glm"):
-        settings.glm_api_key = SecretStr(model_cipher().decrypt(token).decode())
+    if "glm" in missing_model_keys(config["keys"]):
+        raise ApiError(503, "DIRECTOR_UNAVAILABLE", "导演模型密钥尚未配置，请联系管理员。")
     prefix = f"job-work/{body.project_id}/{uuid4()}"
     deadline = min(datetime.now(UTC) + JOB_LIFETIME, *(asset.expires_at for asset in assets))
     try:
         with TemporaryDirectory(prefix="yumu-director-") as temp, httpx.Client(
             timeout=settings.request_timeout_seconds, trust_env=False,
         ) as client:
-            services = DirectorServices(settings, storage, client, channel=config.get("director_channel"))
+            services = DirectorServices(settings, storage, client, keys=config["keys"], channel=config.get("director_channel"))
             yield services, assets, Path(temp), prefix, deadline, config
     except DirectorContentFiltered:
         raise ApiError(422, "DIRECTOR_FILTERED", "导演模型内容审核未通过，请调整素材或要求。") from None

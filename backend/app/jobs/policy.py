@@ -73,6 +73,18 @@ def model_cipher() -> Fernet:
         raise ApiError(503, "MODEL_KEY_UNAVAILABLE", "模型密钥加密配置不可用。") from None
 
 
+def missing_model_keys(keys: dict[str, str]) -> list[str]:
+    return [name for name in MODELS if not keys.get(name) and not os.getenv(f"YUMU_WORKER_{name.upper()}_API_KEY", "").strip()]
+
+
+def model_key(keys: dict[str, str], name: Literal["glm", "wan"]) -> str:
+    if token := keys.get(name):
+        return model_cipher().decrypt(token).decode()
+    if key := os.getenv(f"YUMU_WORKER_{name.upper()}_API_KEY", "").strip():
+        return key
+    raise ApiError(503, "MODEL_KEY_MISSING", f"{MODELS[name][0]}模型密钥尚未配置。")
+
+
 def today_model_cost(database: Session) -> int:
     start = func.date_trunc("day", func.now(), "Asia/Shanghai")
     director = select(func.sum(CostRecord.director_fen)).join(Order).where(Order.finished_at >= start)

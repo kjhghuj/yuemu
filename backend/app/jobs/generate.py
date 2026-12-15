@@ -1,10 +1,9 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import httpx
-from pydantic import SecretStr
 from sqlalchemy.orm import Session
 
 from app.database.models import Asset, ProviderAttempt, Quote, VideoSegment
@@ -12,7 +11,7 @@ from app.director.delivery_review import audit_delivery_clip
 from app.director.drafts import DirectorSettings
 from app.director.workflow import PreparedVideoPlan, prepare_video_plan
 from app.editing.timeline import Segment
-from app.jobs.policy import model_cipher
+from app.jobs.policy import model_key
 from app.jobs.publication import publish_delivery
 from app.jobs.queue import JOB_LIFETIME, JobLease, fail_job, hold_for_review, save_checkpoint
 from app.jobs.segments import last_attempt, load_generation, record_result, record_submission, reserve_attempt, store_plan
@@ -29,30 +28,26 @@ class DirectorServices:
     settings: WorkerSettings
     storage: OssStorage
     client: httpx.Client
+    keys: dict[str, str] = field(default_factory=dict, kw_only=True, repr=False)
     channel: dict | None = field(default=None, kw_only=True)
 
     @property
     def director_key(self) -> str | DirectorChannel:
-        key = self.settings.glm_api_key.get_secret_value()
+        key = model_key(self.keys, "glm")
         return DirectorChannel(api_key=key, **self.channel) if self.channel else key
 
 
 @dataclass(frozen=True, slots=True)
 class GenerationServices(DirectorServices):
-    wan: Wan3Client
+    @property
+    def wan(self) -> Wan3Client:
+        return Wan3Client(self.client, model_key(self.keys, "wan"))
 
 
 def process_generation(database: Session, lease: JobLease, services: GenerationServices) -> None:
     job, quote, assets, segments = load_generation(database, lease)
-    if keys := job.generation_config.get("keys"):
-        cipher = model_cipher()
-        overrides = {
-            f"{name}_api_key": SecretStr(cipher.decrypt(token).decode()) for name, token in keys.items()
-        }
-        settings = services.settings.model_copy(update=overrides)
-        wan = Wan3Client(services.client, settings.wan_api_key.get_secret_value())
-        services = GenerationServices(settings, services.storage, services.client, wan,
-                                      channel=job.generation_config.get("director_channel"))
+    services = replace(services, keys=job.generation_config.get("keys", {}),
+                       channel=job.generation_config.get("director_channel"))
     if len(assets) < 2:
         raise MediaValidationError("任务素材不完整。")
     deadline = job.created_at + JOB_LIFETIME

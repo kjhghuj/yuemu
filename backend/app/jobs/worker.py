@@ -15,7 +15,6 @@ from app.jobs.generate import GenerationServices, process_generation
 from app.jobs.queue import JobLease, LeaseLost, claim_job, close_overdue_job, fail_job, renew_lease, retry_job
 from app.jobs.settings import WorkerSettings
 from app.providers.glm import DirectorContentFiltered, DirectorRejected
-from app.providers.wan3 import Wan3Client
 from app.storage.oss import get_oss_storage
 
 logger = logging.getLogger(__name__)
@@ -85,8 +84,7 @@ def main() -> None:
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
     try:
         with httpx.Client(timeout=settings.request_timeout_seconds) as client:
-            wan = Wan3Client(client, settings.wan_api_key.get_secret_value())
-            services = GenerationServices(settings, storage, client, wan)
+            services = GenerationServices(settings, storage, client)
             while not stopped.is_set():
                 try:
                     if run_once(engine, services):

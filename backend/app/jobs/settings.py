@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, PositiveInt, SecretStr, model_validator
+from pydantic import Field, PositiveInt, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,8 +11,6 @@ class ModelRequestSettings(BaseSettings):
 
 
 class WorkerSettings(ModelRequestSettings):
-    glm_api_key: SecretStr = Field(min_length=1)
-    wan_api_key: SecretStr = Field(min_length=1)
     lease_seconds: PositiveInt
     heartbeat_seconds: PositiveInt
     poll_seconds: PositiveInt
