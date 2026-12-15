@@ -20,9 +20,19 @@ from app.providers.director_channel import DirectorChannel
 from app.providers.glm import DirectorRejected, DirectorResponseError, request_director_json
 from app.providers.wan3 import RATIOS, RESOLUTIONS
 
-DRAFT_RULES = (
+# 按原片编辑场景改写 selling-point-storyboard、multi-model-shot-prompts 的分镜方法。
+# https://github.com/xianyu110/ecommerce-video-skills/tree/9c5363ea354c720d88762832763d94554c2afece
+PRODUCT_DIRECTION = (
+    "逐镜对照原片与商品图。图1确定款式、轮廓、配色和标识位置，辅图只补充同款可见细节，不拼接不同款式。"
+    "每镜聚焦一个能由画面证明的商品特点，用具体动作说明如何看出该特点，不用高级感、爆款等空泛词替代画面。"
+    "按原片顺序写明景别和视角、谁从何处接触商品、商品移动方向与落点、镜头如何跟随或保持固定。"
+    "区分主体运动与相机运动，只描述原片已有的变化。明确哪些区域替换、哪些保留，遮挡解除前后形状、比例、标识和光影须连续。"
+    "看不清的字样和材质不猜测，不新增镜头、演示动作、价格或未经证实的功效。"
+)
+
+DRAFT_RULES = PRODUCT_DIRECTION + (
     '仅编辑随附的已实裁无声原片，保留原来的分镜、视角、机位、焦段、动作次序、光线和节奏。'
-    '以图1锁定新商品外观，辅助图按原顺序参考。说明替换和保留范围、手部接触、遮挡和反光。'
+    'product_lock 写跨镜不变的外观基准，shots.direction 写本镜可见的动作和运镜，visual_prompt 写具体替换步骤与前后衔接，避免重复。'
     '保持已锁定的商品外观。镜头、字幕、口播时间均使用段内毫秒。shots 必须连续覆盖本段全部有效时长。'
     'ordinal 必须等于输入 segment.ordinal，第一镜从 0 开始，最后一镜 end_ms 必须等于 segment.duration_ms，'
     '相邻镜头首尾相接，不使用原片绝对时间或向上取整后的时间。所有可选文字字段没有内容时返回空字符串。'
