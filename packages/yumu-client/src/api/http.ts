@@ -2,7 +2,7 @@
 import type { ModelChannel } from "@infinite-canvas/shared/channels";
 import type { ChannelAdapter } from "@infinite-canvas/workbench/services/channels/runtime";
 import type { YumuAdminApi } from "./admin";
-import type { DirectorPreview, DirectorTurn } from "./types";
+import type { DirectorPreview, DirectorReply, DirectorTurn } from "./types";
 import type {
     Asset, Project, RechargeProduct, SiteSettings, Transaction, User, VideoJob, VideoOptions, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet,
 } from "./types";
@@ -31,7 +31,7 @@ export type YumuApi = {
     getVideoOptions(): Promise<VideoOptions>;
     quoteVideo(request: VideoQuoteRequest): Promise<VideoQuote>;
     directorChannel: ChannelAdapter;
-    directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[] }, signal?: AbortSignal): Promise<{ reply: string; brief: string }>;
+    directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[] }, signal?: AbortSignal): Promise<DirectorReply>;
     directorPreview(body: VideoQuoteRequest, signal?: AbortSignal): Promise<DirectorPreview>;
     createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;

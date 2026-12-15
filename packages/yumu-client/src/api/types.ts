@@ -45,7 +45,9 @@ export type VideoQuoteRequest = {
     brief: string;
 };
 
-export type DirectorTurn = { role: "user" | "assistant"; text: string };
+export type DirectorQuestion = { question: string; options: string[] };
+export type DirectorTurn = { role: "user" | "assistant"; text: string; questions?: DirectorQuestion[] };
+export type DirectorReply = { reply: string; brief: string; questions: DirectorQuestion[] };
 export type DirectorPreview = {
     preview_id: string | null;
     warnings: string[];

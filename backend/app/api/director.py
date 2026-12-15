@@ -39,9 +39,15 @@ def get_director_storage() -> OssStorage:
 DirectorStorage = Annotated[OssStorage, Depends(get_director_storage)]
 
 
+class Question(BaseModel):
+    question: str = Field(pattern=r"\S")
+    options: list[Annotated[str, Field(pattern=r"\S")]] = Field(min_length=1)
+
+
 class Turn(BaseModel):
     role: Literal["user", "assistant"]
     text: str = Field(pattern=r"\S")
+    questions: list[Question] = Field(default_factory=list)
 
 
 class ChatInput(VideoQuoteInput):
@@ -51,6 +57,7 @@ class ChatInput(VideoQuoteInput):
 class Reply(BaseModel):
     reply: str = Field(pattern=r"\S")
     brief: str = Field(pattern=r"\S")
+    questions: list[Question] = Field(default_factory=list)
 
 
 class PreviewSegment(BaseModel):
@@ -121,7 +128,9 @@ def chat(body: ChatInput, database: DatabaseSession, user: CurrentUser, storage:
                 "同时整理一份可直接交给分镜导演的完整中文要求，保留历次确认的细节，以最新修改为准。"
                 "按商品外观基准、逐镜替换动作、保留区域、字幕与口播整理。用原片可辨认的动作定位镜头，不虚构时间码。"
                 "用户未确认的提议不写成要求，明确保留用户对字幕和口播的否定指令。不输出链接或任何内部信息。"
-                '仅返回 JSON {"reply":"对话回复","brief":"完整创作要求"}。'
+                "追问只放在 questions，正文不重复提问。仅就会影响成片且尚未确定的事项提问，每题提供互斥、具体、可直接采用的简短选项。"
+                "例如画面确有挂绳时可问是否替换挂绳，提供保留原挂绳、按主图替换等选项。勿照搬示例，信息充分时返回空数组。"
+                '只输出 JSON，先写 reply，再写 questions 和 brief。格式为 {"reply":"中文回复","questions":[{"question":"待确认事项","options":["方案甲","方案乙"]}],"brief":"完整创作要求"}。'
             ),
             instruction=json.dumps(packet, ensure_ascii=False),
             video_url=publish_proxy(storage, prefix, proxy, deadline),

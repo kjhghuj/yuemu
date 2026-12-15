@@ -45,6 +45,8 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const [savingSettings, setSavingSettings] = useState(false);
     const [model, setModel] = useState("");
     const [text, setText] = useState("");
+    const [choices, setChoices] = useState<Record<number, string>>({});
+    const [sent, setSent] = useState("");
     const [busy, setBusy] = useState<"chat" | "preview" | "apply" | "reset" | null>(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
@@ -58,6 +60,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const adopted = !!preview?.preview_id && data.approvedPreviewId === preview.preview_id;
     const { theme } = ctx;
     const scope = ctx.scope.signal;
+    const answers = draft.messages.at(-1)?.questions?.flatMap(({ question }, i) =>
+        choices[i] ? [`${question} ${choices[i]}`] : []) ?? [];
+    const message = [...answers, text.trim()].filter(Boolean).join("\n");
 
     useLayoutEffect(() => () => running.current?.abort(), []);
     useEffect(() => {
@@ -75,10 +80,14 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
 
     async function run(action: NonNullable<typeof busy>) {
         if (scope.aborted || running.current || (action === "reset" ? jobActive : locked)) return;
-        if (action === "chat" && !text.trim()) return;
-        if (action === "preview" && (!draft.brief.trim() || text.trim())) return;
-        if (action === "apply" && (!preview?.preview_id || text.trim())) return;
-        if (action === "chat") input.current?.focus({ preventScroll: true });
+        if (action === "chat" && !message) return;
+        if (action === "preview" && (!draft.brief.trim() || message)) return;
+        if (action === "apply" && (!preview?.preview_id || message)) return;
+        if (action === "chat") {
+            input.current?.focus({ preventScroll: true });
+            setSent(message);
+            setText("");
+        }
         const controller = new AbortController();
         const signal = AbortSignal.any([scope, controller.signal]);
         running.current = controller;
@@ -102,9 +111,10 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
             }
             let next: DirectorSession;
             if (action === "chat") {
-                const messages: DirectorTurn[] = [...draft.messages, { role: "user", text: text.trim() }];
+                const messages: DirectorTurn[] = [...draft.messages, { role: "user", text: message }];
                 const result = await api.directorChat({ ...current, brief, messages }, signal);
-                next = { context, messages: [...messages, { role: "assistant", text: result.reply }], brief: result.brief.trim() };
+                const reply: DirectorTurn = { role: "assistant", text: result.reply, questions: result.questions };
+                next = { context, messages: [...messages, reply], brief: result.brief.trim() };
             } else {
                 const plan = await api.directorPreview({ ...current, brief }, signal);
                 next = { ...draft, brief, preview: plan };
@@ -116,12 +126,18 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
             await save<GeneratorData>(ctx, { director: next }, signal);
             if (signal.aborted) return;
             setDraft(next);
-            if (action === "chat") setText("");
+            if (action === "chat") setChoices({});
         } catch (cause) {
-            if (!signal.aborted) setError(errorMessage(cause));
+            if (!signal.aborted) {
+                if (action === "chat") setText(text);
+                setError(errorMessage(cause));
+            }
         } finally {
             running.current = null;
-            if (!signal.aborted) setBusy(null);
+            if (!signal.aborted) {
+                setSent("");
+                setBusy(null);
+            }
         }
     }
 
@@ -175,7 +191,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                     </TabsList>
                     <TabsContent value="chat" className="min-h-48 data-[state=active]:flex flex-col">
                         <div ref={history} role="log" aria-label="导演对话" className="thin-scrollbar min-h-20 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 py-4 text-sm leading-relaxed">
-                            {!draft.messages.length && <div className="space-y-2.5">
+                            {!draft.messages.length && !sent && <div className="space-y-2.5">
                                 <p className="font-medium">这条视频，你想保留什么、改变什么？</p>
                                 <p style={{ color: theme.node.muted }}>我会结合无声原片和商品图规划镜头，第一张图作为主图。你可以随时追问或逐镜修改。</p>
                                 <Button type="button" size="xs" variant="ghost" disabled={locked} onClick={() => {
@@ -183,10 +199,27 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                     input.current?.focus({ preventScroll: true });
                                 }}><ListVideo />从镜头分析和商品替换开始</Button>
                             </div>}
-                            {(busy === "chat" ? [...draft.messages, { role: "user", text: text.trim() }] : draft.messages).map((turn, index) => (
+                            {draft.messages.concat(sent ? [{ role: "user", text: sent }] : []).map((turn, index) => (
                                 <div key={index} className={turn.role === "user" ? "ml-auto w-fit max-w-[90%] rounded-xl rounded-tr-sm px-3 py-2" : "pr-2"} style={turn.role === "user" ? { background: theme.node.fill } : undefined}>
                                     <p className="mb-1 text-xs font-medium" style={{ color: theme.node.muted }}>{turn.role === "user" ? "我" : "导演"}</p>
                                     <p className="whitespace-pre-wrap break-words">{turn.text}</p>
+                                    {turn.questions?.map(({ question, options }, i) => (
+                                        <fieldset key={i} className="mt-3 min-w-0 space-y-1.5">
+                                            <legend className="break-words font-medium">{question}</legend>
+                                            {!sent && index === draft.messages.length - 1 && <div className="flex flex-wrap gap-1.5">
+                                                {options.map((option, j) => {
+                                                    const selected = choices[i] === option;
+                                                    return <Button key={j} type="button" size="sm" variant="ghost"
+                                                        className="h-auto max-w-full border py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]"
+                                                        style={{ borderColor: selected ? theme.node.text : theme.node.stroke, background: selected ? theme.toolbar.activeBg : undefined }}
+                                                        disabled={locked} aria-pressed={selected}
+                                                        onClick={() => setChoices({ ...choices, [i]: selected ? "" : option })}>
+                                                        {selected && <Check />}{option}
+                                                    </Button>;
+                                                })}
+                                            </div>}
+                                        </fieldset>
+                                    ))}
                                 </div>
                             ))}
                             {busy === "chat" && <p role="status" className="flex items-center gap-2" style={{ color: theme.node.muted }}><Spinner />导演正在分析素材…</p>}
@@ -200,7 +233,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                             </p>
                             <Textarea ref={input} aria-label="给导演的消息" value={text} readOnly={locked} rows={3}
                                 className="max-h-28 min-h-12 resize-none overflow-y-auto overscroll-contain border-0 bg-transparent px-1 py-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
-                                placeholder={assetReady ? "说说你想怎么拍…" : "连接素材后就可以对话"} onChange={(event) => setText(event.target.value)}
+                                placeholder={!assetReady ? "连接素材后就可以对话" : sent ? "正在等待导演回复…" : answers.length ? "可补充要求，或直接发送所选答案" : "说说你想怎么拍…"} onChange={(event) => setText(event.target.value)}
                                 onKeyDown={(event) => {
                                     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                                         event.preventDefault();
@@ -208,8 +241,8 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                     }
                                 }} />
                             <div className="flex flex-wrap items-center justify-between gap-1 pl-1">
-                                <span className="text-xs" style={{ color: theme.node.muted }}>Shift + Enter 换行</span>
-                                <Button type="button" size="icon-sm" className="rounded-full" aria-label="发送" title="发送（Enter）" disabled={locked || !text.trim()} onClick={() => void run("chat")}><ArrowUp /></Button>
+                                <span className="text-xs" style={{ color: theme.node.muted }}>{!sent && answers.length ? `已选 ${answers.length} 项，Enter 发送` : "Shift + Enter 换行"}</span>
+                                <Button type="button" size="icon-sm" className="rounded-full" aria-label="发送" title="发送（Enter）" disabled={locked || !message} onClick={() => void run("chat")}><ArrowUp /></Button>
                             </div>
                         </div>
                     </TabsContent>
@@ -223,12 +256,12 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                             </label>
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <h3 className="text-sm font-medium">Wan3 分段提示词</h3>
-                                <Button type="button" size="xs" variant="ghost" disabled={locked || !draft.brief.trim() || !!text.trim()} onClick={() => void run("preview")}>
+                                <Button type="button" size="xs" variant="ghost" disabled={locked || !draft.brief.trim() || !!message} onClick={() => void run("preview")}>
                                     {busy === "preview" ? <><Spinner />正在分镜…</> : preview ? "重新预览" : "预览提示词"}
                                 </Button>
                             </div>
-                            {!!text.trim() && <p className="text-xs" style={{ color: theme.node.muted }}>请先发送或清空对话里的草稿。</p>}
-                            {!preview && !text.trim() && <p className="text-xs" style={{ color: theme.node.muted }}>预览后可按原片时间轴核对剪点、镜头和口播。</p>}
+                            {!!message && !sent && <p className="text-xs" style={{ color: theme.node.muted }}>请先发送或清空对话里的草稿和选项。</p>}
+                            {!preview && !message && <p className="text-xs" style={{ color: theme.node.muted }}>预览后可按原片时间轴核对剪点、镜头和口播。</p>}
                             {preview?.warnings.map((warning, index) => <p key={index} className="text-xs" style={{ color: theme.node.muted }}>{warning}</p>)}
                             {preview?.segments.map((segment) => (
                                 <article key={segment.ordinal} className="space-y-2 border-t pt-3 text-sm" style={{ borderColor: theme.node.stroke }}>
@@ -240,7 +273,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                         </div>
                         {ctx.node.type === TYPES.generator && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
                             {data.approvedPreviewId && <Button type="button" size="xs" variant="ghost" disabled={!!busy || jobActive} onClick={() => void run("reset")}>恢复自动分镜</Button>}
-                            <Button type="button" size="sm" disabled={locked || adopted || !!text.trim() || !preview?.preview_id} onClick={() => void run("apply")}><Check />{adopted ? "已采用" : "采用分段方案"}</Button>
+                            <Button type="button" size="sm" disabled={locked || adopted || !!message || !preview?.preview_id} onClick={() => void run("apply")}><Check />{adopted ? "已采用" : "采用分段方案"}</Button>
                         </footer>}
                     </TabsContent>
                     <TabsContent value="settings" className="thin-scrollbar min-h-40 overflow-y-auto overscroll-contain px-1 py-3">
