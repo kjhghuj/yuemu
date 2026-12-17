@@ -10,6 +10,35 @@ from app.providers.glm import DirectorResponseError
 
 
 class WanDraftProtocolTest(unittest.TestCase):
+    def test_invalid_narration_can_use_requested_checked_captions_without_another_call(self):
+        row = self.draft_row()
+        row.update(voiceover="Free shipping.", voice_style="温柔女声",
+                   subtitle={"mode": "replace", "style": "底部白字"})
+        settings = self.settings("添加英文口播，逐句朗读新字幕。\n【字幕】\n1秒–3秒：Silver ring.\n4秒–6秒：Burgundy beads.")
+        calls = []
+
+        def handle(request):
+            calls.append(request)
+            return self.reply({"segments": [row]})
+
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            draft = self.request(client, settings)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(draft.voiceover, "Silver ring. Burgundy beads.")
+        self.assertEqual(draft.edit_spec["voice_window"], {"start_ms": 1000, "end_ms": 6000})
+        self.assertIn("温柔女声", build_wan_prompt(draft, settings))
+        self.assertNotIn("Free shipping", build_wan_prompt(draft, settings))
+
+    def test_reading_captions_does_not_bypass_claim_checks(self):
+        row = self.draft_row()
+        row["subtitle"] = {"mode": "replace", "style": "底部白字"}
+        settings = self.settings("添加英文口播，逐句朗读字幕。\n【字幕】\n1秒–4秒：Free shipping.")
+        with httpx.Client(transport=httpx.MockTransport(lambda _: self.reply({"segments": [row]}))) as client:
+            draft = self.request(client, settings)
+        self.assertFalse(draft.voiceover)
+        with self.assertRaises(DraftNeedsReview):
+            build_wan_prompt(draft, settings)
+
     def test_streamed_draft_uses_complete_segment_and_ignores_reasoning(self):
         def handle(request):
             payload = json.loads(request.content)

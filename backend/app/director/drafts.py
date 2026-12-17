@@ -163,11 +163,21 @@ def draft_wan_segment(
                           row.get("facts_used", []), settings.facts):
         warnings.append("商品宣称缺少已核准的事实依据，请复核画面方案。")
 
+    subtitle = _checked_subtitle(row.get("subtitle"), mode, captions, visible, duration_ms, settings.language)
     voice, window, voice_style, issues = ("", None, "", []) if suppress_voice else _checked_voice(row, duration_ms, settings)
+    if require_voice and not voice and _read_captions(settings.brief, subtitle):
+        cues = subtitle["cues"]
+        narration = {
+            **row,
+            "voiceover": " ".join(cue["text"] for cue in cues),
+            "voice_window": {"start_ms": cues[0]["start_ms"], "end_ms": cues[-1]["end_ms"]},
+        }
+        voice, window, voice_style, issues = _checked_voice(narration, duration_ms, settings)
     if require_voice and not voice:
         repair_rules = (
             '只修正当前片段的指定语言口播和朗读时间。使用商品图可见外观或 facts 的核准内容。'
             '请返回 JSON 对象，字段为 voiceover、voice_window、voice_style 和 facts_used。'
+            'facts_used 只列 project.facts 的核准原文，未提供时返回 []，不得填入素材描述或字幕。'
             '时间必须是段内整数毫秒，台词须为可逐字朗读的单行。'
         )
         try:
@@ -183,7 +193,6 @@ def draft_wan_segment(
     warnings.extend(issues)
     if window and _explicit_voice(fields["audio_direction"]) is False:
         fields["audio_direction"] = ""
-    subtitle = _checked_subtitle(row.get("subtitle"), mode, captions, visible, duration_ms, settings.language)
     spec = validate_edit_spec({
         **fields, "product_lock": lock, "subtitle": subtitle, "voice_style": voice_style,
         "voice_window": window, "voice_required": require_voice, "draft_pending": bool(warnings),
@@ -330,6 +339,18 @@ def _checked_subtitle(raw, mode: str | None, approved: dict, visible: list[dict]
         return validate_subtitle(result, duration_ms, segment=True)
     except ValueError:
         return {"mode": "replace", "style": "", "cues": [], "pending": True}
+
+
+def _read_captions(brief: str, subtitle: dict) -> bool:
+    # 只复用创作要求中已有且时间已核对的台词，不能把画面中识别出的旧字幕自动当作口播。
+    if subtitle["pending"] or not subtitle["cues"] or subtitle.get("tail_text"):
+        return False
+    if not all(cue["text"] in brief for cue in subtitle["cues"]):
+        return False
+    return any(
+        "字幕" in clause and "朗读" in clause and not re.search(r"不|无须|无需|禁止|取消", clause)
+        for clause in re.split(r"[，。；！？\n]", brief)
+    )
 
 
 def _checked_voice(row: dict, duration_ms: int, settings: DirectorSettings) -> tuple[str, dict | None, str, list[str]]:
