@@ -90,17 +90,16 @@ def available(port):
 
 
 def start_pages(pnpm, env):
-    port = 3000 if available(3000) else 3002
-    home = f"http://127.0.0.1:{port}/"
-    if port != 3000:
-        print("端口 3000 已占用，前台使用", home)
+    home = "http://127.0.0.1:3000/"
+    if not available(3000):
+        raise RuntimeError("前台固定使用 3000 端口，请先释放该端口再启动。")
     pages = [
         ("后端", "http://127.0.0.1:8000/api/v1/health", '"status":"ok"',
          [sys.executable, "-u", "-x", str(Path(__file__).resolve()), "api"]),
         ("管理后台", "http://127.0.0.1:3001/admin/", "<title>悦目助手管理后台</title>",
          pnpm + ["--dir", "apps/admin", "dev", "--clearScreen", "false"]),
         ("前台", home, "<title>悦目助手</title>",
-         pnpm + ["--dir", "apps/web", "dev", "--host", "127.0.0.1", "--port", str(port), "--strictPort", "--clearScreen", "false"]),
+         pnpm + ["--dir", "apps/web", "dev", "--host", "127.0.0.1", "--port", "3000", "--strictPort", "--clearScreen", "false"]),
         ("本地画布", "http://127.0.0.1:17371/", "<title>无限画布 · 本地工作台</title>",
          pnpm + ["--dir", "apps/cli", "dev"]),
     ]
