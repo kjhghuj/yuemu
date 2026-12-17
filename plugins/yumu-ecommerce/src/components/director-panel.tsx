@@ -1,4 +1,4 @@
-import { ArrowUp, Bot, Check, Copy, Film, Images, ListVideo, MessageSquare, Settings2, X } from "lucide-react";
+import { ArrowUp, Bot, Check, ChevronLeft, ChevronRight, Copy, Film, Images, ListVideo, MessageSquare, Settings2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -46,7 +46,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const [savingSettings, setSavingSettings] = useState(false);
     const [model, setModel] = useState("");
     const [text, setText] = useState("");
-    const [choices, setChoices] = useState<Record<number, string>>({});
+    const [step, setStep] = useState(0);
+    const [answers, setAnswers] = useState<Record<number, { option?: string; note?: string }>>({});
+    const [freeChat, setFreeChat] = useState(false);
     const [sent, setSent] = useState("");
     const [partial, setPartial] = useState("");
     const [status, setStatus] = useState("");
@@ -55,6 +57,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const [notice, setNotice] = useState("");
     const history = useRef<HTMLDivElement>(null);
     const input = useRef<HTMLTextAreaElement>(null);
+    const questionTitle = useRef<HTMLLegendElement>(null);
     const running = useRef<AbortController | null>(null);
     const settingsVersion = useRef(0);
     const assetReady = !!request.video_asset_id && request.image_asset_ids.length > 0;
@@ -63,10 +66,15 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const adopted = !!preview?.preview_id && data.approvedPreviewId === preview.preview_id;
     const { theme } = ctx;
     const scope = ctx.scope.signal;
-    const answers = draft.messages.at(-1)?.questions?.flatMap(({ question }, i) =>
-        choices[i] ? [`${question} ${choices[i]}`] : []) ?? [];
-    const message = [...answers, text.trim()].filter(Boolean).join("\n");
-    const confirming = !sent && answers.length > 0;
+    const questions = draft.messages.at(-1)?.questions ?? [];
+    const currentQuestion = !freeChat && !sent ? questions[step] : undefined;
+    const answer = answers[step];
+    const lastQuestion = step === questions.length - 1;
+    const replies = questions.map(({ question }, i) => {
+        const value = [answers[i]?.option, answers[i]?.note?.trim()].filter(Boolean).join("，");
+        return value ? `${question} ${value}` : "";
+    });
+    const message = currentQuestion ? replies.filter(Boolean).join("\n") : text.trim();
 
     async function copy(value: string, label: string) {
         setNotice("");
@@ -80,6 +88,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     }
 
     useLayoutEffect(() => () => running.current?.abort(), []);
+    useLayoutEffect(() => {
+        questionTitle.current?.focus({ preventScroll: true });
+    }, [currentQuestion, step]);
     useEffect(() => {
         let active = true;
         const version = settingsVersion.current;
@@ -95,7 +106,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
 
     async function run(action: NonNullable<typeof busy>) {
         if (scope.aborted || running.current || (action === "reset" ? jobActive : locked)) return;
-        if (action === "chat" && !message) return;
+        if (action === "chat" && (!message || (currentQuestion && (!lastQuestion || replies.includes(""))))) return;
         if (action === "preview" && (!draft.brief.trim() || message)) return;
         if (action === "apply" && (!preview?.preview_id || message)) return;
         if (action === "chat") {
@@ -152,7 +163,11 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
             await save<GeneratorData>(ctx, { director: next }, signal);
             if (signal.aborted) return;
             setDraft(next);
-            if (action === "chat") setChoices({});
+            if (action === "chat") {
+                setAnswers({});
+                setStep(0);
+                setFreeChat(false);
+            }
         } catch (cause) {
             if (!signal.aborted) {
                 if (action === "chat") setText(text);
@@ -194,7 +209,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
             }}
             onOpenAutoFocus={(event) => {
                 event.preventDefault();
-                input.current?.focus({ preventScroll: true });
+                (questionTitle.current ?? input.current)?.focus({ preventScroll: true });
             }}
             onEscapeKeyDown={(event) => { if (savingSettings || event.isComposing) event.preventDefault(); }}
             onInteractOutside={(event) => {
@@ -231,23 +246,6 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                 <div key={index} className={turn.role === "user" ? "ml-auto w-fit max-w-[90%] rounded-xl rounded-tr-sm px-3 py-2" : "pr-2"} style={turn.role === "user" ? { background: theme.node.fill } : undefined}>
                                     <p className="mb-1 text-xs font-medium" style={{ color: theme.node.muted }}>{turn.role === "user" ? "我" : "导演"}</p>
                                     <p className="whitespace-pre-wrap break-words">{turn.text}</p>
-                                    {turn.questions?.map(({ question, options }, i) => (
-                                        <fieldset key={i} className="mt-3 min-w-0 space-y-1.5">
-                                            <legend className="break-words font-medium">{question}</legend>
-                                            {!sent && index === draft.messages.length - 1 && <div className="flex flex-wrap gap-1.5">
-                                                {options.map((option, j) => {
-                                                    const selected = choices[i] === option;
-                                                    return <Button key={j} type="button" size="sm" variant="ghost"
-                                                        className="h-auto max-w-full border py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]"
-                                                        style={{ borderColor: selected ? theme.node.text : theme.node.stroke, background: selected ? theme.toolbar.activeBg : undefined }}
-                                                        disabled={locked} aria-pressed={selected}
-                                                        onClick={() => setChoices({ ...choices, [i]: selected ? "" : option })}>
-                                                        {selected && <Check />}{option}
-                                                    </Button>;
-                                                })}
-                                            </div>}
-                                        </fieldset>
-                                    ))}
                                 </div>
                             ))}
                             {sent && <div className="pr-2" aria-busy="true">
@@ -256,7 +254,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                 </p>
                                 <p className="whitespace-pre-wrap break-words">{partial}</p>
                             </div>}
-                            {!sent && !confirming && draft.brief.trim() && <div className="flex flex-wrap items-center gap-2">
+                            {!sent && !currentQuestion && draft.brief.trim() && <div className="flex flex-wrap items-center gap-2">
                                 <Button type="button" variant="ghost" size="sm" className="border"
                                     style={{ borderColor: theme.node.stroke }} disabled={!!busy || (!preview && (locked || !!message))}
                                     onClick={() => {
@@ -270,12 +268,43 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                 </span>}
                             </div>}
                         </div>
-                        {confirming && <div className="flex shrink-0 items-center justify-between gap-2 px-1 pb-2">
-                            <span role="status" style={{ color: theme.node.muted }}>已选 {answers.length} 项，可在下方补充要求</span>
-                            <Button type="button" className={`rounded-lg ${primaryAction}`} disabled={locked}
-                                onClick={() => void run("chat")}><Check />确定并发送</Button>
-                        </div>}
-                        <div className="shrink-0 rounded-2xl border p-3 focus-within:ring-1 focus-within:ring-ring" style={{ borderColor: theme.node.stroke, background: theme.canvas.background }}>
+                        {currentQuestion ? <div className="flex max-h-[70%] min-h-44 shrink-0 flex-col gap-2 rounded-2xl border p-3"
+                            style={{ borderColor: theme.node.stroke, background: theme.canvas.background }}>
+                            <div className="flex items-center justify-between gap-2" style={{ color: theme.node.muted }}>
+                                <span role="status" className="tabular-nums">待确认 · 第 {step + 1} / {questions.length} 题</span>
+                                {jobActive ? <span>生成中，已暂停</span> : !assetReady ? <span>请连接素材</span> :
+                                    <Button type="button" variant="ghost" size="xs" disabled={locked} onClick={() => setFreeChat(true)}>自由对话</Button>}
+                            </div>
+                            <div key={step} className="thin-scrollbar min-h-0 space-y-2 overflow-y-auto overscroll-contain p-1">
+                                <fieldset disabled={locked} className="min-w-0 space-y-1">
+                                    <legend ref={questionTitle} tabIndex={-1} className="mb-2 w-full text-sm font-medium leading-relaxed outline-none [overflow-wrap:anywhere]">{currentQuestion.question}</legend>
+                                    {currentQuestion.options.map((option, i) => {
+                                        const selected = answer?.option === option;
+                                        return <Button key={i} type="button" variant="ghost" size="sm" aria-pressed={selected}
+                                            className="h-auto w-full justify-start gap-2 px-2 py-2 text-left font-normal whitespace-normal"
+                                            style={{ background: selected ? theme.toolbar.activeBg : undefined }}
+                                            onClick={() => setAnswers({ ...answers, [step]: { ...answer, option: selected ? undefined : option } })}>
+                                            <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-full border" style={{ borderColor: selected ? theme.node.text : theme.node.muted }}>
+                                                {selected && <Check className="size-3" />}
+                                            </span>
+                                            <span className="min-w-0 [overflow-wrap:anywhere]">{option}</span>
+                                        </Button>;
+                                    })}
+                                </fieldset>
+                                <Textarea ref={input} aria-label="本题回答或补充" value={answer?.note ?? ""} readOnly={locked} rows={2}
+                                    className="max-h-28 min-h-12 resize-none overflow-y-auto overscroll-contain text-sm"
+                                    placeholder={answer?.option ? "补充这个选项的细节（选填）" : "也可以直接输入自己的回答"}
+                                    onChange={(event) => setAnswers({ ...answers, [step]: { ...answer, note: event.target.value } })} />
+                            </div>
+                            <div className="flex items-center justify-end gap-2">
+                                {step > 0 && <Button type="button" variant="ghost" size="sm" disabled={locked}
+                                    onClick={() => setStep(step - 1)}><ChevronLeft />上一步</Button>}
+                                <Button type="button" size="sm" className={`rounded-lg ${primaryAction}`} disabled={locked || !replies[step]}
+                                    onClick={() => lastQuestion ? void run("chat") : setStep(step + 1)}>
+                                    {lastQuestion ? <><Check />确定并发送</> : <>下一步<ChevronRight /></>}
+                                </Button>
+                            </div>
+                        </div> : <div className="shrink-0 rounded-2xl border p-3 focus-within:ring-1 focus-within:ring-ring" style={{ borderColor: theme.node.stroke, background: theme.canvas.background }}>
                             <p className="mb-2 flex items-center gap-2" style={{ color: theme.node.muted }}>
                                 {jobActive ? "正在生成，导演操作已暂停" : assetReady ? <>
                                     <Film className="size-3.5" />参考视频
@@ -284,18 +313,20 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                             </p>
                             <Textarea ref={input} aria-label="给导演的消息" value={text} readOnly={locked} rows={3}
                                 className="max-h-28 min-h-12 resize-none overflow-y-auto overscroll-contain border-0 bg-transparent px-1 py-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
-                                placeholder={!assetReady ? "连接素材后就可以对话" : sent ? "正在等待导演回复…" : confirming ? "补充要求（选填），按 Enter 确定并发送" : "说说你想怎么拍…"} onChange={(event) => setText(event.target.value)}
+                                placeholder={!assetReady ? "连接素材后就可以对话" : sent ? "正在等待导演回复…" : "说说你想怎么拍…"} onChange={(event) => setText(event.target.value)}
                                 onKeyDown={(event) => {
                                     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                                         event.preventDefault();
                                         void run("chat");
                                     }
                                 }} />
-                            {!confirming && <div className="flex flex-wrap items-center justify-between gap-1 pl-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1 pl-1">
                                 <span className="text-xs" style={{ color: theme.node.muted }}>Shift + Enter 换行</span>
+                                {freeChat && !sent && <Button type="button" variant="ghost" size="xs" disabled={locked || !!text.trim()}
+                                    onClick={() => setFreeChat(false)}>继续回答</Button>}
                                 <Button type="button" size="icon-sm" className="rounded-full" aria-label="发送" title="发送（Enter）" disabled={locked || !message} onClick={() => void run("chat")}><ArrowUp /></Button>
-                            </div>}
-                        </div>
+                            </div>
+                        </div>}
                     </TabsContent>
                     <TabsContent value="plan" className="min-h-40 data-[state=active]:flex flex-col">
                         <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1 py-3">
