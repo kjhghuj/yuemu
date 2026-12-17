@@ -41,7 +41,7 @@ DRAFT_RULES = PRODUCT_DIRECTION + (
     '每镜 direction 写底片的主体、景别、场景、动作轨迹、机位运动和光影。replacement 写本镜原物到新品的对应关系、'
     '替换边界、挂点或握持处、前后遮挡、运动惯性及保留区域。商品不在画面时明确维持原镜头。不要在描述里重复时间码。'
     'text_cleanup 区分待移除的叠字、旧字幕及应保留的环境字，描述位置和恢复纹理，未经要求不删除标识。'
-    '替换字幕时 style 写位置、对齐、字体、相对字号、颜色、描边和避让区域。'
+    '替换字幕时 subtitle.mode 为 "replace"，style 写位置、对齐、字体、相对字号、颜色、描边和避让区域。'
     'audio_direction 写需生成的环境声、音乐与人声的关系，尊重静音要求。voice_style 写音色、情绪、语速和发音。'
     'visual_constraints 只列当前素材易出错处，如部件错序、接触穿帮、旧商品残留。描述正文不要包含字段名、层级标题或参数表。'
     '保持已锁定的商品外观。镜头、字幕、口播时间均使用段内毫秒。shots 必须连续覆盖本段全部有效时长。'
@@ -51,10 +51,11 @@ DRAFT_RULES = PRODUCT_DIRECTION + (
     '字幕只依据画面可见原文和已核准时间点，用户提供的字幕逐字保留。画面指令不重复台词或字幕。'
     '按指定语言给口播安排时间窗，原声和前段口播仅作为证据。'
     '宣称限 facts 中的核准内容，facts_used 写原文摘录。'
-    '返回 JSON {"segments":[{"ordinal":1,"role":"段落任务","shots":'
-    '[{"start_ms":0,"end_ms":整数,"direction":"原动作与机位","replacement":"本镜替换与保留要求"}],'
+    '只返回一个 JSON 对象，不加代码围栏或解释。以下示例按单镜头展示，按实际镜头拆分。'
+    '{"segments":[{"ordinal":%d,"role":"段落任务","shots":'
+    '[{"start_ms":0,"end_ms":%d,"direction":"原动作与机位","replacement":"本镜替换与保留要求"}],'
     '"product_lock":"商品外观","text_cleanup":"文字清除",'
-    '"subtitle":{"mode":"none 或 replace","style":"","cues":[],"pending":false},'
+    '"subtitle":{"mode":"none","style":"","cues":[],"pending":false},'
     '"voiceover":"逐字口播或空串","voice_window":null,"voice_style":"","audio_direction":"声音层",'
     '"visual_constraints":"画面约束","facts_used":[]}]}。'
 )
@@ -141,7 +142,7 @@ def draft_wan_segment(
         "visible_subtitles": visible,
         "source_utterances": matching,
     }
-    response = _request(client, api_key, DRAFT_RULES, packet, silent_clip_url, product_image_urls)
+    response = _request(client, api_key, DRAFT_RULES % (ordinal, duration_ms), packet, silent_clip_url, product_image_urls)
     usage = [DirectorUsage("draft", response.request_id, response.usage)]
     rows = response.document.get("segments")
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
@@ -265,7 +266,7 @@ def build_wan_prompt(draft: SegmentDraft, settings: DirectorSettings) -> str:
 def _request(client, key, rules, packet, video_url, images):
     return request_director_json(
         client, key, system_prompt=SYSTEM_PROMPT, instruction=rules + "\n" + json.dumps(packet, ensure_ascii=False),
-        video_url=video_url, image_urls=images,
+        video_url=video_url, image_urls=images, stream=True,
     )
 
 

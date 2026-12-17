@@ -116,9 +116,7 @@ def prepare_video_plan(
                     break
                 except DirectorRejected:
                     raise
-                except DirectorResponseError:
-                    message = "导演未返回可用的逐段草案，请复核该片段。"
-                except ValueError as error:
+                except (DirectorResponseError, ValueError) as error:
                     message = str(error)
             if draft is not None:
                 if not draft.edit_spec["draft_pending"]:

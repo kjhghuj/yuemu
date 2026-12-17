@@ -10,6 +10,28 @@ from app.providers.glm import DirectorResponseError
 
 
 class WanDraftProtocolTest(unittest.TestCase):
+    def test_streamed_draft_uses_complete_segment_and_ignores_reasoning(self):
+        def handle(request):
+            payload = json.loads(request.content)
+            self.assertTrue(payload["stream"])
+            instruction = payload["messages"][1]["content"][-1]["text"]
+            self.assertIn('"end_ms":9999', instruction)
+            document = json.dumps({"segments": [self.draft_row()]}, ensure_ascii=False)
+            rows = [
+                {"choices": [{"delta": {"reasoning_content": "内部分析"}}]},
+                {"choices": [{"delta": {"content": document[:12]}}]},
+                {"choices": [{"delta": {"content": document[12:]}, "finish_reason": "stop"}]},
+                {"choices": [], "usage": {"completion_tokens": 99}},
+            ]
+            events = "".join(f"data: {json.dumps(row)}\n\n" for row in rows)
+            return httpx.Response(200, text=events + "data: [DONE]\n\n", headers={"Content-Type": "text/event-stream"})
+
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            draft = self.request(client, self.settings())
+        self.assertEqual(draft.role, "展示包装")
+        self.assertEqual(draft.usage[0].tokens, {"completion_tokens": 99})
+        self.assertNotIn("内部分析", build_wan_prompt(draft, self.settings()))
+
     def test_checks_shots_preserves_operator_subtitle_and_repairs_required_speech(self):
         calls = []
         row = self.draft_row()

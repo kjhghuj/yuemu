@@ -241,9 +241,19 @@ class GlmProtocolTest(unittest.TestCase):
         self.assertEqual(response.request_id, "chat-001")
         self.assertEqual(response.usage, {"prompt_tokens": 12, "completion_tokens": 4})
 
+    def test_timeout_is_distinct_from_invalid_model_output(self):
+        def handle(request):
+            raise httpx.ReadTimeout("test-key", request=request)
+
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            with self.assertRaisesRegex(DirectorResponseError, "超时") as caught:
+                self.request(client)
+        self.assertNotIn("test-key", str(caught.exception))
+
     def test_truncated_or_non_object_plan_is_rejected(self):
-        cases = (("length", "{}"), ("stop", "[]"), ("stop", '{"incomplete"'))
-        for reason, content in cases:
+        cases = (("length", "{}", "截断"), ("stop", "[]", "JSON 对象"),
+                 ("stop", '{"incomplete"', "有效 JSON"), ("stop", "", "正文"))
+        for reason, content, expected in cases:
             with self.subTest(reason=reason, content=content):
                 def handle(_):
                     return httpx.Response(200, json={
@@ -251,7 +261,7 @@ class GlmProtocolTest(unittest.TestCase):
                     })
 
                 with httpx.Client(transport=httpx.MockTransport(handle)) as client:
-                    with self.assertRaises(DirectorResponseError):
+                    with self.assertRaisesRegex(DirectorResponseError, expected):
                         self.request(client)
 
     @staticmethod

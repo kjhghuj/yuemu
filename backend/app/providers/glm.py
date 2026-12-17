@@ -33,8 +33,8 @@ class DirectorResponse:
     usage: dict | None
 
 
-def request_director_json(client: httpx.Client, api_key: str | DirectorChannel, **inputs) -> DirectorResponse:
-    result = next(director_events(client, api_key, stream=False, **inputs))
+def request_director_json(client: httpx.Client, api_key: str | DirectorChannel, *, stream: bool = False, **inputs) -> DirectorResponse:
+    result = next(director_events(client, api_key, stream=stream, emit_reply=False, **inputs))
     assert isinstance(result, DirectorResponse)
     return result
 
@@ -57,6 +57,8 @@ def _safe_reply(answer: str, key: str) -> str:
 def _check_finish(finish: str | None, body: dict, provider: str) -> None:
     if finish in ("sensitive", "content_filter") or (finish != "stop" and body.get("content_filter")):
         raise DirectorContentFiltered(f"{provider}内容审核拦截了本次导演请求。")
+    if finish == "length":
+        raise DirectorResponseError(f"{provider}输出达到长度上限，方案被截断，请精简创作要求后重试。")
     if finish != "stop":
         raise DirectorResponseError(f"{provider}未返回完整的导演方案。")
 
@@ -70,6 +72,7 @@ def director_events(
     video_url: str | None,
     image_urls: Sequence[str],
     stream: bool = True,
+    emit_reply: bool = True,
 ) -> Iterator[str | DirectorResponse]:
     channel = api_key if isinstance(api_key, DirectorChannel) else None
     key = channel.api_key if channel else api_key
@@ -117,7 +120,7 @@ def director_events(
                     chunk = (choice.get("delta") or {}).get("content")
                     if chunk:
                         answer += chunk
-                        if answer.strip():
+                        if emit_reply and answer.strip():
                             partial = _safe_reply(answer, key)
                             if partial.startswith(shown) and partial != shown:
                                 yield partial[len(shown):]
@@ -129,9 +132,14 @@ def director_events(
                 choice = body["choices"][0]
                 _check_finish(choice["finish_reason"], body, provider)
                 answer = choice["message"]["content"]
-        if isinstance(answer, str) and key and key in answer:
+        if not isinstance(answer, str) or not answer.strip():
+            raise DirectorResponseError(f"{provider}未返回方案正文。")
+        if key and key in answer:
             raise DirectorResponseError("导演答复含连接凭据，已拒绝。")
-        document = json.loads(answer)
+        try:
+            document = json.loads(answer)
+        except json.JSONDecodeError as error:
+            raise DirectorResponseError(f"{provider}返回的方案不是有效 JSON（第 {error.lineno} 行，第 {error.colno} 列）。") from None
         if key and key in json.dumps(document, ensure_ascii=False):
             raise DirectorResponseError("导演答复含连接凭据，已拒绝。")
     except ChannelError as error:
@@ -151,7 +159,11 @@ def director_events(
             message = ""
         cls = DirectorRejected if 400 <= status < 500 else DirectorResponseError
         raise cls(f"{provider} HTTP {status}{suffix}。{message}") from error
-    except (httpx.RequestError, IndexError, KeyError, TypeError, ValueError, AttributeError) as error:
+    except httpx.TimeoutException as error:
+        raise DirectorResponseError(f"{provider}请求超时，请稍后重试。") from error
+    except httpx.RequestError as error:
+        raise DirectorResponseError(f"{provider}网络请求失败，请检查渠道连接。") from error
+    except (IndexError, KeyError, TypeError, ValueError, AttributeError) as error:
         raise DirectorResponseError(f"{provider}未返回可读取的导演方案。") from error
 
     if not isinstance(document, dict):
