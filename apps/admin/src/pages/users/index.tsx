@@ -34,7 +34,7 @@ export default function UsersPage() {
                             {data?.map((user) => (
                                 <TableRow key={user.id}>
                                     <TableCell className={cell}>
-                                        <p className="font-medium">{user.nickname || user.email}</p>
+                                        <p className="max-w-64 truncate font-medium" title={user.nickname || user.email}>{user.nickname || user.email}</p>
                                         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                                             <span className="max-w-64 truncate" title={user.email}>{user.email}</span>
                                             {user.is_admin ? <Badge variant="secondary">管理员</Badge> : null}
@@ -64,7 +64,7 @@ export default function UsersPage() {
                 </ListState>
             </Panel>
             <AlertDialog open={target !== null} onOpenChange={(open) => { if (!open) setTarget(null); }}>
-                <AlertDialogContent>
+                <AlertDialogContent className="max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere]">
                     <AlertDialogHeader>
                         <AlertDialogTitle>停用账号？</AlertDialogTitle>
                         <AlertDialogDescription>停用「{target?.email}」后，该用户无法登录和使用悦目助手，余额保持不变，可以随时恢复。</AlertDialogDescription>

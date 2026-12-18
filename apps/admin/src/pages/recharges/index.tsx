@@ -47,7 +47,7 @@ export default function RechargesPage() {
                                     <TableCell className="whitespace-nowrap text-muted-foreground">{formatTime(row.created_at)}</TableCell>
                                     <TableCell className="whitespace-nowrap">{row.email}</TableCell>
                                     <TableCell className="whitespace-nowrap tabular-nums">+{formatFen(row.amount)}</TableCell>
-                                    <TableCell className="whitespace-nowrap">{row.note || "—"}</TableCell>
+                                    <TableCell className="min-w-40 max-w-72 whitespace-normal [overflow-wrap:anywhere]">{row.note || "—"}</TableCell>
                                     <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{row.extra}</TableCell>
                                 </TableRow>
                             ))}

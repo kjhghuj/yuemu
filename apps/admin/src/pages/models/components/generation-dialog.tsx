@@ -40,7 +40,7 @@ export function GenerationDialog({ mode, api, onClose }: Props) {
     };
     return (
         <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-            <DialogContent className="max-h-[90dvh] overflow-y-auto">
+            <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>{title}</DialogTitle>
                     <DialogDescription>{mode === "limits"
@@ -48,7 +48,7 @@ export function GenerationDialog({ mode, api, onClose }: Props) {
                         : "余额由人工录入，达到或低于告警线时仅在概览提醒。关闭后保存会清除对应配置。"}</DialogDescription>
                 </DialogHeader>
                 <ListState data={data} failed={failed} onRetry={reload}>
-                    <form className="grid gap-5" onSubmit={(event) => {
+                    <form className="grid grid-cols-1 gap-5" onSubmit={(event) => {
                         event.preventDefault();
                         const form = new FormData(event.currentTarget);
                         void run(() => save(form), title + "已保存", onClose);
@@ -106,7 +106,7 @@ export function GenerationDialog({ mode, api, onClose }: Props) {
                                         <Input id="max" name="max" type="number" min="0" required defaultValue={settings.wan_retry?.max_job_fen} />
                                     </Field>
                                     <Field label="采购单价（分/秒）">
-                                        <div className="grid grid-cols-3 gap-3">
+                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                                             {VIDEO_RESOLUTIONS.map(({ value, label }) => (
                                                 <Field key={value} label={label} htmlFor={value}>
                                                     <Input id={value} name={value} type="number" min="1" required defaultValue={settings.wan_retry?.unit_price_fen[value]} />

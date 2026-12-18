@@ -23,7 +23,7 @@ export default function LogsPage() {
                                     <TableCell className="whitespace-nowrap text-muted-foreground">{formatTime(log.created_at)}</TableCell>
                                     <TableCell className="whitespace-nowrap">{log.admin_email}</TableCell>
                                     <TableCell className="whitespace-nowrap">{log.action}</TableCell>
-                                    <TableCell className="font-mono text-xs text-muted-foreground">{log.target || "—"}</TableCell>
+                                    <TableCell className="min-w-40 max-w-96 font-mono text-xs whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">{log.target || "—"}</TableCell>
                                 </TableRow>
                             ))}
                         </TableBody>

@@ -41,20 +41,20 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
     };
     return (
         <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+            <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto [overflow-wrap:anywhere] sm:max-w-2xl">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-3">任务详情 <StatusBadge status={job.status} /></DialogTitle>
                     <DialogDescription className="break-all">{job.user_email} · {formatTime(job.created_at)}<br />订单 {orderId}<br />任务 {job.job_id}</DialogDescription>
                 </DialogHeader>
                 <ListState data={data} failed={failed} onRetry={reload}>
-                    {data && order && <fieldset disabled={busy || !!confirm} className="grid min-w-0 gap-4 text-sm">
+                    {data && order && <fieldset disabled={busy || !!confirm} className="grid min-w-0 grid-cols-1 gap-4 text-sm">
                         <div className="space-y-1">
                             <p>{jobMessage(job)}</p>
                             {job.lease_expires_at && <p>租约到期 {formatTime(job.lease_expires_at)}</p>}
                             {!!job.step_failures && <p>当前步骤失败 {job.step_failures} 次</p>}
                             {data.review_messages.map((message, i) => message && <p key={i}>第 {i + 1} 段 · {message}</p>)}
                         </div>
-                        <form className="grid gap-3" onSubmit={(event) => {
+                        <form className="grid grid-cols-1 gap-3" onSubmit={(event) => {
                             event.preventDefault();
                             const fields = new FormData(event.currentTarget);
                             const fen = (name: string) => Number(fields.get(name));
@@ -88,7 +88,7 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
                             </div>
                             {order.finished_at && <>
                                 <p className="text-xs text-muted-foreground">按供应商账单逐笔填入整数分，包含失败和重做。免费项目请填 0。</p>
-                                <div className="grid grid-cols-3 gap-3">
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                                     {Object.entries(costFields).map(([name, label]) => (
                                         <Field key={name} htmlFor={name} label={label + "（分）"}>
                                             <Input id={name} name={name} type="number" required min="0" step="1"

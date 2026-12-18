@@ -44,7 +44,7 @@ export default function LoginPage() {
 
     if (user?.is_admin) return <Navigate to={from} replace />;
     return (
-        <div className="grid min-h-dvh place-items-center bg-background px-4 py-16 text-foreground">
+        <div className="grid min-h-dvh grid-cols-1 place-items-center bg-background px-4 py-6 text-foreground sm:py-12">
             <div className="w-full max-w-sm">
                 <a href={frontUrl} className="inline-flex items-center gap-2 rounded-md text-base font-medium tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
                     <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-gradient-to-br from-brand to-electric text-white">
@@ -63,7 +63,7 @@ export default function LoginPage() {
                 <form onSubmit={submit} className="mt-8 grid gap-5">
                     <div className="grid gap-2">
                         <Label htmlFor="login-email">邮箱</Label>
-                        <div className="flex gap-2">
+                        <div className="flex flex-col gap-2 min-[400px]:flex-row">
                             <Input id="login-email" type="email" autoComplete="username" placeholder="admin@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
                             <Button type="button" variant="outline" className="shrink-0" disabled={!emailValid || busy !== null} onClick={sendCode}>
                                 {busy === "send" ? <LoaderCircle className="size-4 animate-spin" /> : null}{sent ? "重新发送" : "获取验证码"}

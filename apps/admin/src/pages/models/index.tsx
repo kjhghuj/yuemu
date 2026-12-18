@@ -35,6 +35,7 @@ export default function ModelsPage() {
         const priced = prices?.filter((price) => price.model_id === modelId.trim()).map((price) => price.resolution);
         return { item, endpoint, modelId, key, moved, dirty, mode, candidates, priced };
     });
+    const video = connections.find(({ item }) => item.id === "wan");
     const changes = connections.filter((row) => row.dirty);
     const canSave = changes.length > 0 && changes.every(({ endpoint, modelId, moved, key }) =>
         endpoint.trim() && modelId.trim() && (!moved || key.trim()));
@@ -47,30 +48,32 @@ export default function ModelsPage() {
             {settings && admin.generation && <GenerationDialog mode={settings} api={admin.generation} onClose={() => setSettings(undefined)} />}
             <ListState data={data} failed={failed} onRetry={reload}>
                 {admin.generation && data && (
-                    <Panel className="w-full space-y-4 p-5">
+                    <Panel className="space-y-4 p-4 sm:p-5">
                         <div>
                             <h2 className="font-medium">模型端点与密钥</h2>
                             <p className="mt-1 text-sm text-muted-foreground">填写含版本路径的公网 HTTPS 基础地址。模型服务会收到创作素材，请只使用可信端点。</p>
                         </div>
-                        <div className="grid gap-6 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+                        {video && <fieldset disabled={busy} aria-label="视频生成模式" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 border-b pb-4">
+                            <span className="text-sm font-medium">视频生成模式</span>
+                            <div className="flex flex-wrap gap-2">
+                                {(Object.keys(modes) as VideoMode[]).map((value) => (
+                                    <Button key={value} type="button" size="sm" aria-pressed={video.mode === value}
+                                        variant={video.mode === value ? "default" : "outline"}
+                                        onClick={() => video.mode !== value && change("wan", { video_mode: value, model: video.item.video_models?.[value] })}>
+                                        {modes[value]}
+                                    </Button>
+                                ))}
+                            </div>
+                            <p className="text-xs text-muted-foreground">{video.mode === "happywan" ? "2～45 秒，整片生成" : "2 秒至不足 45 秒，自动分段"} · 共用视频端点和密钥</p>
+                        </fieldset>}
+                        <div className="grid grid-cols-1 gap-y-4 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
                             {connections.map(({ item, endpoint, modelId, key, moved, mode, candidates, priced }) => (
-                                <fieldset key={item.id} disabled={busy} className="min-w-0 space-y-4 pb-5 last:pb-0 lg:pr-6 lg:pb-0 lg:last:pr-0">
+                                <fieldset key={item.id} disabled={busy} className="min-w-0 space-y-4 pb-4 last:pb-0 lg:pb-0 lg:first:pr-5 lg:last:pl-5">
                                     <div className="flex items-center justify-between gap-2">
                                         <h3 className="text-sm font-medium">{item.id === "glm" ? "导演大模型" : "视频生成模型"}</h3>
                                         <Button size="sm" variant="ghost"
                                             onClick={() => change(item.id, { endpoint: item.default_endpoint, model: item.default_model, video_mode: mode ? "happywan" : null, api_key: "", candidates: undefined })}>恢复默认</Button>
                                     </div>
-                                    {mode && <Field label="生成模式" hint={mode === "happywan" ? "2～45 秒，整片生成。两种模式共用端点和密钥。" : "2 秒至不足 45 秒，按原片自动分段。"}>
-                                        <div className="flex flex-wrap gap-2">
-                                            {(Object.keys(modes) as VideoMode[]).map((value) => (
-                                                <Button key={value} type="button" size="sm" aria-pressed={mode === value}
-                                                    variant={mode === value ? "secondary" : "outline"}
-                                                    onClick={() => mode !== value && change(item.id, { video_mode: value, model: item.video_models?.[value] })}>
-                                                    {modes[value]}
-                                                </Button>
-                                            ))}
-                                        </div>
-                                    </Field>}
                                     <Field label="服务端点" htmlFor={`endpoint-${item.id}`}
                                         hint={item.id === "glm" ? "自动追加 /chat/completions，需支持多模态和 JSON 回复。" : "自动追加 /videos，使用 SavorHeart 视频协议。"}>
                                         <Input id={`endpoint-${item.id}`} type="url" autoComplete="off" spellCheck={false} placeholder={item.default_endpoint}
@@ -118,7 +121,7 @@ export default function ModelsPage() {
                 <div className="mt-4 grid w-full min-w-0 gap-4 xl:grid-cols-2">
                     {data?.map((item) => (
                         <Panel key={item.id} className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
-                            <div className="min-w-0 flex-1 basis-64">
+                            <div className="min-w-0 flex-1 basis-64 [overflow-wrap:anywhere]">
                                 <div className="flex items-center gap-2">
                                     <p className="font-medium">{item.video_mode ? modes[item.video_mode] : item.name}</p>
                                     {item.enabled ? <Badge variant="secondary">已启用</Badge> : <Badge variant="outline">已停用</Badge>}
@@ -141,7 +144,7 @@ export default function ModelsPage() {
                 </div>
             </ListState>
             <Dialog open={model !== null} onOpenChange={(open) => { if (!open) setModel(null); }}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>编辑模型渠道</DialogTitle>
                         <DialogDescription>{admin.generation ? "可修改名称和说明。端点、模型 ID 和密钥请在页面顶部配置。" : "密钥留空表示保持原值。"}</DialogDescription>
@@ -182,7 +185,7 @@ function ModelChoices({ ids, onPick }: { ids: string[]; onPick: (model: string) 
         <div className="grid min-w-0 gap-1">
             <Input type="search" aria-label="搜索模型" placeholder="搜索模型" value={query} onChange={(event) => setQuery(event.target.value)} />
             <div className="max-h-40 overflow-auto">
-                {matches.map((id) => <Button key={id} variant="ghost" size="sm" className="flex w-full justify-start font-mono" onClick={() => onPick(id)}>{id}</Button>)}
+                {matches.map((id) => <Button key={id} variant="ghost" size="sm" className="flex h-auto w-full justify-start py-2 text-left font-mono break-all whitespace-normal" onClick={() => onPick(id)}>{id}</Button>)}
                 {!matches.length && <p className="text-xs text-muted-foreground">没有匹配项</p>}
             </div>
         </div>

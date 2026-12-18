@@ -6,7 +6,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { VIDEO_RESOLUTIONS, admin, formatFen } from "@infinite-canvas/yumu-client";
 import { AdminPage, Field, ListState, Panel, useAdminAction, useAdminList } from "../../components/admin-ui";
 
-
 async function loadPrices() {
     const [prices, models] = await Promise.all([admin.listPrices(), admin.listModels()]);
     const video = models.find((item) => item.id === "wan");
@@ -38,37 +37,39 @@ export default function PricesPage() {
     return (
         <AdminPage title="价格管理" description="按模型和清晰度设置每秒售价。原片时长向上取整，修改仅对新报价生效。">
             <ListState data={data} failed={failed} onRetry={reload}>
-                <Panel className="space-y-5 p-5">
-                    <div className="flex flex-wrap items-end justify-between gap-3">
-                        <div className="w-full max-w-sm">
-                            <Field label="视频模型 ID" htmlFor="price-model" hint={`当前使用 ${data?.current ?? ""}，可选择或手动输入其他模型 ID。`}>
-                                <Input id="price-model" disabled={busy} spellCheck={false}
-                                    value={selected ?? data?.current ?? ""} onChange={(event) => { setSelected(event.target.value); setDraft({}); }} />
-                                <div className="flex flex-wrap gap-1">
-                                    {data?.ids.map((id) => <Button key={id} size="sm" variant={id === model ? "secondary" : "ghost"}
-                                        disabled={busy} aria-pressed={id === model} onClick={() => {
-                                            if (model !== id) { setSelected(id); setDraft({}); }
-                                        }}>{id}</Button>)}
-                                </div>
-                            </Field>
-                        </div>
-                        <Button disabled={busy || !valid || !changed} onClick={() => void save()}>保存价格</Button>
+                <Panel className="space-y-5 p-3 sm:p-5">
+                    <div className="max-w-lg [overflow-wrap:anywhere]">
+                        <Field label="视频模型 ID" htmlFor="price-model" hint={`当前使用 ${data?.current ?? ""}，可选择或手动输入其他模型 ID。`}>
+                            <Input id="price-model" disabled={busy} spellCheck={false}
+                                value={selected ?? data?.current ?? ""} onChange={(event) => { setSelected(event.target.value); setDraft({}); }} />
+                            <div className="flex flex-wrap gap-1">
+                                {data?.ids.map((id) => <Button key={id} size="sm" className="max-w-full" title={id} variant={id === model ? "secondary" : "ghost"}
+                                    disabled={busy} aria-pressed={id === model} onClick={() => {
+                                        if (model !== id) { setSelected(id); setDraft({}); }
+                                    }}><span className="truncate">{id}</span></Button>)}
+                            </div>
+                        </Field>
                     </div>
-                    <Table>
+                    <Table className="table-fixed">
                         <TableHeader><TableRow>
-                            <TableHead>清晰度</TableHead><TableHead>当前售价（元/秒）</TableHead><TableHead>新售价（元/秒）</TableHead>
+                            <TableHead className="w-1/4">清晰度</TableHead>
+                            <TableHead>当前售价<span className="hidden sm:inline">（元/秒）</span></TableHead>
+                            <TableHead className="w-2/5">新售价<span className="hidden sm:inline">（元/秒）</span></TableHead>
                         </TableRow></TableHeader>
                         <TableBody>{rows.map(({ resolution, saved, value, valid }) => (
                             <TableRow key={resolution}>
                                 <TableCell>{resolution}</TableCell>
-                                <TableCell className="tabular-nums">{saved === null ? "未定价" : formatFen(saved)}</TableCell>
+                                <TableCell className="tabular-nums break-all whitespace-normal">{saved === null ? "未定价" : formatFen(saved)}</TableCell>
                                 <TableCell><Input className="max-w-44" inputMode="decimal" disabled={busy} placeholder="未定价"
                                     aria-invalid={!valid} aria-label={`${resolution} 每秒售价（元）`} value={value}
                                     onChange={(event) => setDraft({ ...draft, [resolution]: event.target.value })} /></TableCell>
                             </TableRow>
                         ))}</TableBody>
                     </Table>
-                    <p className="text-sm text-muted-foreground">请输入正数，最多两位小数。清空后保存将取消该档定价，仅允许预览提示词。</p>
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                        <p className="min-w-0 flex-1 basis-72 text-xs leading-relaxed text-muted-foreground">单位为元/秒，请输入正数，最多两位小数。清空后保存将取消该档定价，仅允许预览提示词。</p>
+                        <Button className="w-full sm:w-auto" disabled={busy || !valid || !changed} onClick={() => void save()}>保存价格</Button>
+                    </div>
                 </Panel>
             </ListState>
         </AdminPage>

@@ -76,7 +76,7 @@ export default function JobsPage() {
                                         </div>
                                     </TableCell>
                                     <TableCell className={`${cell} text-muted-foreground`}>{jobSpec(job) || "—"}</TableCell>
-                                    <TableCell className={job.status === "failed" ? "text-destructive" : undefined}>
+                                    <TableCell className={`min-w-40 max-w-72 whitespace-normal [overflow-wrap:anywhere] ${job.status === "failed" ? "text-destructive" : ""}`}>
                                         {jobMessage(job)}
                                         {job.current_segment && job.status === "generating" && job.stage !== "video_generation" ? (
                                             <span className="text-xs text-muted-foreground">（第 {job.current_segment}/{job.total_segments} 段）</span>

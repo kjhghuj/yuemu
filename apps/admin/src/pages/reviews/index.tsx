@@ -77,13 +77,13 @@ export default function ReviewsPage() {
                 </div>
             )}
             <Dialog open={preview !== null} onOpenChange={(open) => { if (!open) setPreview(null); }}>
-                <DialogContent className="max-w-3xl p-3" aria-describedby={undefined}>
+                <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto p-3 sm:max-w-3xl" aria-describedby={undefined}>
                     <DialogTitle className="sr-only">成片预览</DialogTitle>
                     {preview ? <Preview output={preview} /> : null}
                 </DialogContent>
             </Dialog>
             <AlertDialog open={rejecting !== null} onOpenChange={(open) => { if (!open) setRejecting(null); }}>
-                <AlertDialogContent>
+                <AlertDialogContent className="max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere]">
                     <AlertDialogHeader>
                         <AlertDialogTitle>驳回这条成片？</AlertDialogTitle>
                         <AlertDialogDescription>驳回后该成片不再对用户展示，已扣除的费用不会自动退回。</AlertDialogDescription>
@@ -122,7 +122,7 @@ function Preview({ output }: { output: AdminVideoOutput }) {
         return () => { cancelled = true; };
     }, [output.output_id]);
     return (
-        <div className="grid min-h-64 place-items-center overflow-hidden rounded-lg bg-black">
+        <div className="grid min-h-[min(16rem,80dvh)] place-items-center overflow-hidden rounded-lg bg-black">
             {url === null ? <LoaderCircle className="size-6 animate-spin text-white" aria-label="正在加载成片" />
                 : url === "" ? <p role="alert" className="px-6 text-center text-sm text-white">成片暂时无法播放，请稍后重试。</p>
                 : <video key={url} src={url} controls playsInline className="max-h-[80dvh] w-full" />}

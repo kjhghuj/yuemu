@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { useEffect, useRef, type ComponentType } from "react";
 import {
     Clapperboard, Coins, Cpu, ExternalLink, LayoutDashboard, LogOut, Moon, ScanEye, ScrollText, Settings2, Sun, Ticket, Users, Wallet, WandSparkles,
 } from "lucide-react";
@@ -29,6 +29,10 @@ export default function AdminLayout() {
     const dark = useThemeStore((state) => state.baseTheme === "dark");
     const navigate = useNavigate();
     const { pathname } = useLocation();
+    const navigation = useRef<HTMLElement>(null);
+    useEffect(() => {
+        navigation.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }, [pathname]);
     const toggleTheme = () => useThemeStore.getState().setTheme(dark ? "light" : "dark");
     const logout = async () => {
         await useAuthStore.getState().logout();
@@ -51,7 +55,7 @@ export default function AdminLayout() {
                         <Button variant="ghost" size="icon-sm" aria-label="退出登录" onClick={() => void logout()}><LogOut /></Button>
                     </div>
                 </div>
-                <nav aria-label="管理导航" className="flex min-h-0 gap-1 overflow-x-auto px-3 py-2 md:flex-col md:overflow-y-auto md:py-3">
+                <nav ref={navigation} aria-label="管理导航" className="flex min-h-0 gap-1 overflow-x-auto px-3 py-2 md:flex-col md:overflow-y-auto md:py-3">
                     {nav.map(({ to, label, icon: Icon }) => (
                         <NavLink
                             key={to}

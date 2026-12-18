@@ -23,7 +23,7 @@ export default function DirectorsPage() {
                 <div className="grid min-w-0 grid-cols-1 gap-4">
                     {data?.map((director) => (
                         <Panel key={director.id} className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
-                            <div className="min-w-0 flex-1 basis-64">
+                            <div className="min-w-0 flex-1 basis-64 [overflow-wrap:anywhere]">
                                 <p className="font-medium">{director.name}</p>
                                 {director.note ? <p className="mt-1 text-sm text-muted-foreground">{director.note}</p> : null}
                                 <p className="mt-2 line-clamp-2 text-sm text-muted-foreground" title={director.prompt}>{director.prompt}</p>
@@ -46,7 +46,7 @@ export default function DirectorsPage() {
                 </div>
             </ListState>
             <Dialog open={draft !== null} onOpenChange={(open) => { if (!open) setDraft(null); }}>
-                <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+                <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle>编辑导演</DialogTitle>
                         <DialogDescription>提示词与剪辑规则会用于成片生成，修改后对新的生成任务生效。</DialogDescription>

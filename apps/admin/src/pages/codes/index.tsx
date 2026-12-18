@@ -126,7 +126,7 @@ export default function CodesPage() {
                 </ListState>
             </Panel>
             <Dialog open={creating} onOpenChange={(open) => { if (!open) setCreating(false); }}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>批量生成兑换码</DialogTitle>
                         <DialogDescription>面额可选 10、50 或 100 元，每批 1 至 500 张。生成后请立即导出，后台不保存明文。</DialogDescription>
@@ -159,7 +159,7 @@ export default function CodesPage() {
                 </DialogContent>
             </Dialog>
             <AlertDialog open={issued.length > 0}>
-                <AlertDialogContent onEscapeKeyDown={(event) => event.preventDefault()}>
+                <AlertDialogContent className="max-h-[90dvh] overflow-y-auto" onEscapeKeyDown={(event) => event.preventDefault()}>
                     <AlertDialogHeader>
                         <AlertDialogTitle>请保存本批 {issued.length} 张兑换码</AlertDialogTitle>
                         <AlertDialogDescription>
@@ -173,7 +173,7 @@ export default function CodesPage() {
                 </AlertDialogContent>
             </AlertDialog>
             <AlertDialog open={confirming} onOpenChange={setConfirming}>
-                <AlertDialogContent>
+                <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
                     <AlertDialogHeader>
                         <AlertDialogTitle>停用 {chosen.length} 个兑换码？</AlertDialogTitle>
                         <AlertDialogDescription>停用后这些兑换码无法再兑换，已经使用的兑换码不受影响。</AlertDialogDescription>
