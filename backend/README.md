@@ -50,9 +50,11 @@ OpenAPI 由实际注册的路由生成，包含健康检查、账号会话、项
 
 在已安装 FFmpeg、FFprobe 的环境中，`app.media.intake` 可校验本地素材文件并读取原片实际时长。输入大小、商品图张数和图像尺寸按后端计划校验。视频按原版规则读取容器和音视频流的完整时间轴。
 
-`app.media.analysis.analyze_source` 使用原版逐帧镜头检测和 FFmpeg 声音停顿检测，在同一原片时间轴上提取候选剪点。`app.editing.timeline.plan_timeline` 接收这些候选点以及字幕或转写时间点。按原版优先级精确切成一到三段，优先留出编码余量，必要时放宽到每段仍不足 15 秒。不得不切过口播时，结果会列出需要复核的时间点。`app.editing.edit_spec` 校验商品、字幕和口播方案。
+默认 `happywan` 对 2～45 秒（含两端）的原片使用全片时间轴，生成一条无声参考视频，编码后最多 30 MB。导演可分窗口复核，最终输出一份全片提示词。渠道能否接受 45 秒输入仍需实测，明确拒绝时停止并保留方案。
 
-`app.media.reference.prepare_wan_reference` 从已校验的原片和分段时间轴制作 Wan3 无声参考片。它会实测输出时长、视频轨、编码、帧数和文件大小，校验通过后才发布到任务目录，并返回 SHA-256。
+Wan3 模式接收 2 秒至不足 45 秒的原片，每段参考视频最多 10 MB。`app.media.analysis.analyze_source` 使用原版逐帧镜头检测和 FFmpeg 声音停顿检测，在同一原片时间轴上提取候选剪点。`app.editing.timeline.plan_timeline` 接收这些候选点以及字幕或转写时间点。按原版优先级精确切成一到三段，优先留出编码余量，必要时放宽到每段仍不足 15 秒。不得不切过口播时，结果会列出需要复核的时间点。`app.editing.edit_spec` 校验商品、字幕和口播方案。
+
+`app.media.reference.prepare_wan_reference` 从已校验的原片和当前时间轴制作 无声参考片。它会实测输出时长、视频轨、编码、帧数和文件大小，校验通过后才发布到任务目录，并返回 SHA-256。
 
 原声时间码可通过 `app.media.transcript.read_srt` 读取人工字幕，或由 `transcribe_source` 在独立进程内用本地模型转写。ASR 沿用原片时钟对齐选中的音轨，提取句尾和停顿，并标记低置信度条目。选用 ASR 时安装 `.[asr]`，并传入已准备好的多语种 CTranslate2 模型目录。也可以传入单独准备的 ASR 环境的 Python 路径。 [Faster Whisper 本地模型说明](https://github.com/SYSTRAN/faster-whisper#model-download)
 
@@ -60,29 +62,29 @@ OpenAPI 由实际注册的路由生成，包含健康检查、账号会话、项
 
 导演剪点规划通过 `app.director.outline.plan_director_outline` 执行。它根据无声复核窗口、商品图和可核实的原声时间码确认动作落点，再从已知候选点中选出剪点。不合规或跨口播的建议回退到服务端备选方案，并记录原因和已有的调用用量。
 
-逐段草案由 `app.director.drafts.draft_wan_segment` 生成。导演根据实际参考片编写镜头、替换、字幕和声音方案，后续段沿用已核对的商品外观。时间码和核准商品宣称通过校验后，`build_wan_prompt` 才生成可供 Wan3 使用的提示词。
+导演草案由 `app.director.drafts.draft_wan_segment` 生成。导演根据实际参考片编写镜头、替换、字幕和声音方案，后续段沿用已核对的商品外观。时间码和核准商品宣称通过校验后，`build_wan_prompt` 才生成对应视频模型的提示词。
 
-用 `app.director.workflow.prepare_video_plan` 串接素材校验、原声时间码、画面复核、分段参考片和导演草案。调用方提供上传复核片并返回 HTTPS 签名地址的函数。任务目录保留可复核的 Wan3 参考片，每段返回已核准提示词或待复核原因。
+用 `app.director.workflow.prepare_video_plan` 串接素材校验、原声时间码、画面复核、参考片和导演草案。调用方提供上传复核片并返回 HTTPS 签名地址的函数。任务目录保留可复核的参考片，每段返回已核准提示词或待复核原因。
 
 ## 视频选项与模型协议
 
-`GET /api/v1/videos/options` 返回视频生成支持的市场、语言、分辨率和画幅。智谱导演适配器使用 GLM-5.4 标准 API 接收视频与商品图，并读取 JSON 方案和模型用量。[智谱 GLM-5.4 文档](https://docs.bigmodel.cn/cn/guide/models/glm-5.4)
+`GET /api/v1/videos/options` 返回视频生成支持的市场、语言、分辨率、画幅、生成模式、模型 ID、时长范围和已定价清晰度。智谱导演适配器使用 GLM-5.4 标准 API 接收视频与商品图，并读取 JSON 方案和模型用量。[智谱 GLM-5.4 文档](https://docs.bigmodel.cn/cn/guide/models/glm-5.4)
 
-Wan3 适配器沿用 SV3.0 的 SavorHeart 请求字段，凭同一供应商任务号查询和读取结果。提交后未能确认任务号时交由任务调度核查。
+两个视频模式沿用 SV3.0 的 SavorHeart 请求字段，凭同一供应商任务号查询和读取结果。提交后未能确认任务号时交由任务调度核查。
 
 ### 导演对话和提示词预览
 
-执行迁移至 `0013_director_channels`。API 进程需要与 Worker 一致的模型、存储、转写配置和 `YUMU_MODEL_ENCRYPTION_KEY`。对话与预览调用所选导演模型，可能产生供应商费用，不会冻结钱包或向 Wan3 提交视频。
+执行迁移至 `0018_full_video`。API 进程需要与 Worker 一致的模型、存储、转写配置和 `YUMU_MODEL_ENCRYPTION_KEY`。对话与预览调用所选导演模型，可能产生供应商费用，不会冻结钱包或提交视频生成任务。
 
 - 登录后通过 `GET/PUT/DELETE /api/v1/videos/director/settings` 查询、保存或清除当前账号的个人设置。提交 `endpoint`、`model` 和 `api_key`，仅在个人端点未变时可留空沿用密钥。只返回端点、模型和个人密钥配置状态。清除后恢复平台默认导演，已提交任务沿用各自的配置快照。
 - `POST /api/v1/videos/director/models` 接收 `endpoint` 和 `api_key`，按 OpenAI 兼容协议读取 `GET /models` 中的 `data[].id`，不保存设置。API 进程沿用 `YUMU_WORKER_REQUEST_TIMEOUT_SECONDS`，拉取列表不要求配置 Worker 模型密钥。使用公网 HTTPS 基础地址，包含服务所需的版本路径。模型须支持 `/chat/completions`、`video_url`、`image_url` 和 JSON 对象回复。自定义渠道会收到导演指令、创作资料、商品图及无声视频的限时链接，也用于分段审核。仅在信任该渠道的环境中使用。
 
 - 登录后向 `POST /api/v1/videos/director/chat` 提交与报价相同的字段及 `messages`，每条含 `role`（user 或 assistant）和 `text`，导演历史消息可带 `questions`。对话请求启用上游流式输出，若渠道直接返回普通 JSON 则一次显示完整回复。
 - 对话响应为 `application/x-ndjson`，按行读取 JSON。`type` 为 `status` 时展示 `text` 进度，为 `delta` 时追加 `text` 正文。仅 `done` 可保存完整的 `reply`、`questions`（每项含 `question` 和 `options`）和 `brief`。收到 `error` 时显示 `message`，中途断流不得采用未完成的方案。
-- 用整理好的 `brief` 向 `POST /api/v1/videos/director/preview` 提交报价参数。响应包含原片分段起止毫秒、五层提示词、核对事项和警告。原动作与替换指令共用段内时间码。各段的 `parameters` 只含当前渠道的 `model`、`seconds`、`resolution`、`aspect_ratio`，不含素材地址。只有所有分段都通过校验时才返回可采用的 `preview_id`。
+- 用整理好的 `brief` 向 `POST /api/v1/videos/director/preview` 提交报价参数。响应包含模式、预计费用、起止毫秒、提示词、核对事项和警告。HappyWan 返回一份六部分全片方案，Wan3 逐段返回五层方案。原动作与替换指令共用段内时间码。各段的 `parameters` 只含当前渠道的 `model`、`seconds`、`resolution`、`aspect_ratio`，不含素材地址。只有所有分段都通过校验时才返回可采用的 `preview_id`。
 - 用相同参数重新报价，创建任务时附上 `preview_id`。服务端核对项目、素材顺序、参数、创作要求和导演指令，直接复用预览的无声参考片与提示词。任一项不匹配时拒绝接单。省略编号时沿用自动导演流程。
 
-`app.media.delivery.review_generated_clip` 检查 Wan3 分段能否解码、音轨能否覆盖核准口播时段以及画面是否覆盖原片区间，并标记需要复核的尾部。`assemble_delivery` 接收按原片时间轴排序的生成分段。它对累计剪点做 30fps 帧舍入，按分段的容器时钟对齐画面和声音，在确认可安全裁掉尾部后输出实测通过的 H.264、AAC MP4。成片尺寸按选定画幅和短边分辨率计算。
+`app.media.delivery.review_generated_clip` 检查 模型输出能否解码、音轨能否覆盖核准口播时段以及画面是否覆盖原片区间，并标记需要复核的尾部。`assemble_delivery` 接收按原片时间轴排序的生成分段。它对累计剪点做 30fps 帧舍入，按分段的容器时钟对齐画面和声音，在确认可安全裁掉尾部后输出实测通过的 H.264、AAC MP4。成片尺寸按选定画幅和短边分辨率计算。
 
 在 `backend/` 目录可运行离线协议测试。
 
@@ -90,7 +92,7 @@ Wan3 适配器沿用 SV3.0 的 SavorHeart 请求字段，凭同一供应商任�
 python -m unittest discover -s tests -p 'test_*protocol*.py'
 ```
 
-商业渠道验收需用对应服务的测试账户和业务测试素材，分别核对真实导演结果、Wan3 三档清晰度的生成与下载，以及各次调用的账单。
+商业渠道验收需用对应服务的测试账户和业务测试素材，分别核对真实导演结果、两种视频模式三档清晰度的生成与下载，以及各次调用的账单。
 
 ## 账号会话
 
@@ -122,7 +124,7 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 ## 视频报价和钱包
 
-`POST /api/v1/videos/quote` 校验项目和素材归属，从视频实测时长计算计费秒数。按整片时长向上取整一次，报价锁定 10 分钟并保留当时的分辨率单价。上传内容相同的多张商品图会在报价时被识别。
+`POST /api/v1/videos/quote` 校验项目和素材归属，从视频实测时长计算计费秒数。按整片时长向上取整一次，报价锁定 10 分钟并保留当时的模型 ID、模式和分辨率单价。未定价时允许对话和预览，报价和下单均会被拦截。上传内容相同的多张商品图会在报价时被识别。
 
 `POST /api/v1/videos/jobs` 提交报价和 `idempotency_key`。服务端重新检查报价、素材和余额，在同一事务里创建订单与排队任务、冻结余额并记录流水。同一账号用同一个提交编号重试时返回原任务，每份报价只可创建一笔订单。`GET /api/v1/videos/jobs/{id}` 查询持久化进度，`GET /api/v1/wallet` 和 `GET /api/v1/wallet/transactions` 返回账号余额与流水。
 
@@ -138,7 +140,7 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 填写数据库、OSS、模型加密密钥和下列 Worker 运行参数，在 `backend/` 下运行 `docker compose --profile worker up --build`。仅启动 API 时，已提交的任务会留在队列中。独立运行时先执行 `alembic upgrade head`，将配置导入进程环境，再运行 `python -m app.jobs.worker`。收到 SIGINT 或 SIGTERM 后，Worker 在当前步骤结束后退出。
 
-在管理后台的「模型管理 → 模型端点与密钥」分别配置导演大模型与 Wan3，默认使用智谱 GLM 和 SavorHeart Wan3。填写含版本路径的公网 HTTPS 基础地址、模型 ID 和对应的 API Key。导演端点会追加 `/chat/completions`，需支持多模态输入和 JSON 回复。Wan3 端点会追加 `/videos`，需支持原协议的提交、查询和下载。服务会收到创作素材，请只使用可信端点。点击「恢复默认」会还原该组地址和模型 ID，点击「保存配置」后生效。切换地址时必须重新填写对应密钥。
+在管理后台的「模型管理 → 模型端点与密钥」分别配置导演大模型与视频生成渠道，视频默认使用 SavorHeart 的 `happywan`。两种视频模式分别记住选中的模型 ID，共用视频端点和密钥。填写含版本路径的公网 HTTPS 基础地址、模型 ID 和对应的 API Key。导演端点会追加 `/chat/completions`，需支持多模态输入和 JSON 回复。视频端点会追加 `/videos`，需支持原协议的提交、查询和下载。服务会收到创作素材，请只使用可信端点。点击「恢复默认」会还原该组地址和模型 ID，点击「保存配置」后生效。切换地址时必须重新填写对应密钥。
 
 个人导演配置优先于后台设置。已配置的任务沿用提交时的渠道，后台保存的密钥会加密写入任务配置。默认渠道也可在 API 和 Worker 同时配置对应的 `YUMU_WORKER_GLM_API_KEY` 和 `YUMU_WORKER_WAN_API_KEY`。缺少必需密钥时，新提交会在冻结余额前被拒绝。已排队的任务只补齐缺失密钥及对应的渠道，配置齐全后由运行中的 Worker 自动领取，无需重新提交。保存配置不验证供应商额度。
 
@@ -146,7 +148,7 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 - `STEP_ATTEMPTS` 限定每段导演草案的尝试次数和处理步骤连续失败次数。`WAN_ATTEMPTS` 限定每段视频的生成次数。两者均包含首次执行。草案仍不可用时转人工核查，生成或处理最终失败时全额解冻。
 - 可选的 `YUMU_WORKER_ASR_MODEL_DIR` 指向 Worker 可读的本地多语种模型目录。启用时需安装 `pip install -e ".[asr]"` 的可选依赖，默认容器未包含该依赖和模型。需要口播却缺少有效转写时进入核查。
 
-Worker 先保存导演方案和无声参考片，再逐段向 Wan3 提交。已有任务号时继续查询，提交结果未知时转核查。媒体校验通过后，导演结合商品图、画面、字幕、口播及裁切时间审核分段。审核服务故障沿用原任务号重试。合片仅使用已保存的分段。处理中间对象存放在私有 OSS 的 `job-work/` 前缀下。
+Worker 先保存导演方案和无声参考片，按任务快照向 HappyWan 整片提交或向 Wan3 分段提交。已有任务号时继续查询，提交结果未知时转核查。媒体校验通过后，导演结合商品图、画面、字幕、口播及裁切时间审核分段。审核服务故障沿用原任务号重试。合片仅使用已保存的分段。处理中间对象存放在私有 OSS 的 `job-work/` 前缀下。
 
 ### 任务租约
 
@@ -164,7 +166,7 @@ Worker 先保存导演方案和无声参考片，再逐段向 Wan3 提交。已�
 
 - `/users` 查询余额和账号状态，停用时注销该用户全部会话。`/recharges` 和 `/logs` 查询充值与操作记录。
 - `POST /codes` 提交面额 `price_fen` 和数量 `count`，每批 1 至 500 张。前端须直接使用本次响应导出明文，刷新后无法恢复。`GET /codes` 可按 `batch_id` 和 `status` 筛选，code 字段仅展示库存编号。`POST /codes/disable` 提交 `ids`，仅停用未使用的码。
-- `GET/PUT /prices` 管理清晰度单价，已生成的报价保持原价。`GET/PUT /site` 管理站点和购买链接，公开接口 `GET /api/v1/site` 仅显示 Logo、公告和客服。
+- `GET/PUT /prices` 按模型 ID 和清晰度管理售价。保存时用 `prices` 提交同一 `model_id` 的三档 `resolution` 和 `unit_price_fen`，以分/秒为单位，`null` 取消对应定价。`GET/PUT /site` 管理站点和购买链接，公开接口 `GET /api/v1/site` 仅显示 Logo、公告和客服。
 
 ## 任务监控与对账
 
@@ -173,12 +175,13 @@ Worker 先保存导演方案和无声参考片，再逐段向 Wan3 提交。已�
 - `GET /overview` 按北京时间统计当日充值、扣款、退款、已核对模型成本、待核对订单数和成功率，同时展示当前任务状态、延迟和过期租约数。成功率按当日结束的订单计算。成本归入订单结束日，退款归入冲正日。当日仍有订单待核算时毛利为空。
 - `GET /videos/jobs` 返回订单号、任务状态和租约，`GET /videos/jobs/{id}` 返回分段与调用记录。对核查中的任务可用 `GET /videos/jobs/{id}/segments/{segment_id}/url` 预览。向 `POST /videos/jobs/{id}/review` 提交 action。核对供应商回执后用 `resume_task`、`attempt_id` 和 `task_id` 续查，确认内容及裁尾安全后用 `approve_segment` 和 `attempt_id` 放行。无法交付时用 `release` 结束任务并解冻。
 - `GET /videos/outputs` 查询成片，`GET /videos/outputs/{id}/url` 签发预览地址。`POST /videos/outputs/{id}/review` 提交 approved 布尔值。驳回后停止签发用户下载和封面地址，已签发的地址仍可用至过期。
-- `GET /orders/{id}` 读取收入、退款、成本和毛利。订单结束后按实际账单向 `PUT /orders/{id}/costs` 提交导演总费用 director_fen、存储和流量 storage_fen、平台手续费 platform_fen 及 attempts 字典。字典必须包含每次 Wan3 调用编号及费用，含失败和重做，免费调用填 0。金额均为整数分，更正时整单替换。未核对前订单成本和毛利为空。
+- `GET /orders/{id}` 读取收入、退款、成本和毛利。订单结束后按实际账单向 `PUT /orders/{id}/costs` 提交导演总费用 director_fen、存储和流量 storage_fen、平台手续费 platform_fen 及 attempts 字典。字典必须包含每次视频模型 调用编号及费用，含失败和重做，免费调用填 0。金额均为整数分，更正时整单替换。未核对前订单成本和毛利为空。
 - `POST /orders/{id}/refund` 提交 reason，对已结算订单全额退回站内余额。冲正单独记账，保留原订单、扣款和成片审核状态。重复请求返回已退款的结果。
 
 ## 模型与接单设置
 
-- `GET/PUT /api/v1/admin/models` 管理导演和 Wan3 的端点、模型 ID 和密钥。按渠道保留原协议，`endpoint` 须为公网 HTTPS 地址，不含账号、查询参数或片段。端点不变时密钥留空保留原配置，查询只返回脱敏密钥和当前、默认端点与模型 ID 等配置。后台未设置密钥时读取对应的环境变量。更新密钥前在 API 和 Worker 中配置相同的 `YUMU_MODEL_ENCRYPTION_KEY`，可用 `cryptography.fernet.Fernet.generate_key()` 生成。数据库仅保存密文和脱敏末位。保管好加密密钥，直接更换会使原配置和在途任务中的密文无法解密。
+- `POST /api/v1/admin/models/discover` 接收 `id`（`glm` 或 `wan`）、`endpoint` 和可选的 `api_key`，返回渠道 `GET /models` 的 ID 列表，不保存设置。
+- `GET/PUT /api/v1/admin/models` 管理导演与视频模型的端点、模型 ID 和密钥。视频配置使用 `video_mode` 选择 `wan3` 或 `happywan`，`model` 填当前模式的完整模型 ID，`endpoint` 须为公网 HTTPS 地址，不含账号、查询参数或片段。端点不变时密钥留空保留原配置，查询只返回脱敏密钥和当前、默认端点与模型 ID 等配置。后台未设置密钥时读取对应的环境变量。更新密钥前在 API 和 Worker 中配置相同的 `YUMU_MODEL_ENCRYPTION_KEY`，可用 `cryptography.fernet.Fernet.generate_key()` 生成。数据库仅保存密文和脱敏末位。保管好加密密钥，直接更换会使原配置和在途任务中的密文无法解密。
 - `GET/PUT /api/v1/admin/directors` 管理 SV3.0 导演、提示词、编辑规则、市场和语言。市场和语言列表为空时使用全部选项。停用导演或任一必需的模型将暂停接单。迁移 `0011_generation_config` 为新任务保存提交时的导演要求和后台设置的加密渠道密钥。
 - `GET/PUT /api/v1/admin/limits` 读取或整体保存接单规则。site_concurrency 默认 3，user_concurrency 默认 1，超出配额排队，调低配额不会中断已在运行的任务。paused_resolutions 指定暂停接单的清晰度。
 - daily_budget_fen 默认空，不设金额。达到预算后禁止新报价和新接单，已提交的任务继续处理，幂等重放仍可取回原任务。预算依据北京时间当日结束订单的已核对模型费用，未对账费用和在途任务可能导致实际采购金额超过预算。
