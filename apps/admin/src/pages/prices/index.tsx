@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@infinite-canvas/plugin-sdk/ui/table";
@@ -17,7 +18,8 @@ async function loadPrices() {
 export default function PricesPage() {
     const { data, failed, reload } = useAdminList(loadPrices);
     const { busy, run } = useAdminAction();
-    const [selected, setSelected] = useState<string>();
+    const [params] = useSearchParams();
+    const [selected, setSelected] = useState<string | undefined>(params.get("model") ?? undefined);
     const [draft, setDraft] = useState<Record<string, string>>({});
     const model = (selected ?? data?.current ?? "").trim();
     const rows = VIDEO_RESOLUTIONS.map(({ value: resolution }) => {
@@ -40,9 +42,14 @@ export default function PricesPage() {
                     <div className="flex flex-wrap items-end justify-between gap-3">
                         <div className="w-full max-w-sm">
                             <Field label="视频模型 ID" htmlFor="price-model" hint={`当前使用 ${data?.current ?? ""}，可选择或手动输入其他模型 ID。`}>
-                                <Input list="price-models" id="price-model" disabled={busy} spellCheck={false}
+                                <Input id="price-model" disabled={busy} spellCheck={false}
                                     value={selected ?? data?.current ?? ""} onChange={(event) => { setSelected(event.target.value); setDraft({}); }} />
-                                <datalist id="price-models">{data?.ids.map((id) => <option key={id} value={id} />)}</datalist>
+                                <div className="flex flex-wrap gap-1">
+                                    {data?.ids.map((id) => <Button key={id} size="sm" variant={id === model ? "secondary" : "ghost"}
+                                        disabled={busy} aria-pressed={id === model} onClick={() => {
+                                            if (model !== id) { setSelected(id); setDraft({}); }
+                                        }}>{id}</Button>)}
+                                </div>
                             </Field>
                         </div>
                         <Button disabled={busy || !valid || !changed} onClick={() => void save()}>保存价格</Button>

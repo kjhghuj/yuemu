@@ -62,6 +62,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const { market, language, resolution, ratio } = optionsOf(ctx.node);
     const active = Boolean(job && JOB_ACTIVE.includes(job.status));
     const pending = Boolean(data.pendingKey && data.pendingQuoteId);
+    const unpriced = options && !options.priced_resolutions.includes(resolution);
     const signature = JSON.stringify([inputs.videoAssetId, inputs.imageAssetIds, inputs.imageNotes, market, language, resolution, ratio, data.brief, options?.model_id, options?.video_mode]);
     const supported = options?.markets.some((item) => item.value === market) && options.languages.some((item) => item.value === language)
         && options.resolutions.some((item) => item.value === resolution) && options.ratios.includes(ratio);
@@ -80,7 +81,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     }, [version]);
     useEffect(() => {
         setQuote({ value: null });
-        if (!ready || !supported || pending || active) return;
+        if (!ready || !supported || unpriced || pending || active) return;
         let current = true;
         const timer = window.setTimeout(() => {
             void fetchQuote(ctx).then(
@@ -92,7 +93,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             current = false;
             window.clearTimeout(timer);
         };
-    }, [signature, version, supported, pending, active, ready]);
+    }, [signature, version, supported, unpriced, pending, active, ready]);
     // 从充值页回到画布后刷新余额与报价，素材和参数保持不变。
     useEffect(() => {
         const resume = () => {
@@ -126,7 +127,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     };
 
     const { theme } = ctx;
-    const price = quote.signature === signature && brief === data.brief ? quote.value : null;
+    const price = !unpriced && quote.signature === signature && brief === data.brief ? quote.value : null;
     const approved = data.approvedPreviewId;
     const changed = approved && (!data.director || data.director.preview?.preview_id !== approved || data.director.brief !== brief?.trim()
         || data.director.preview?.video_mode !== options?.video_mode || data.director.preview?.segments[0]?.parameters.model !== options?.model_id
@@ -170,6 +171,11 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                     </p>
                 ) : !ready ? (
                     <p className="rounded-xl border border-dashed p-3 text-center text-muted-foreground" style={{ borderColor: theme.node.stroke }}>请先接入参考视频和商品图片</p>
+                ) : unpriced ? (
+                    <p role="status" className="flex items-center gap-2 text-xs" style={{ color: theme.node.muted }}>
+                        <span className="min-w-0 flex-1 break-all">{options?.model_id} · {resolution} 尚未定价，可预览提示词，暂不能下单。</span>
+                        <Button type="button" size="xs" variant="ghost" onClick={() => setVersion((v) => v + 1)}>刷新</Button>
+                    </p>
                 ) : quote.error ? (
                     <p role="alert" className="flex items-center gap-2 rounded-xl border p-3 text-destructive" style={{ borderColor: theme.node.stroke }}>
                         <span className="min-w-0 flex-1">{quote.error}</span>
@@ -248,7 +254,7 @@ function Stat({ label, value, strong }: { label: string; value: string; strong?:
     return (
         <div className="flex flex-wrap items-baseline justify-between gap-x-1">
             <dt className="text-[11px] text-muted-foreground">{label}</dt>
-            <dd className={`tabular-nums ${strong ? "font-semibold" : ""}`}>{value}</dd>
+            <dd className={`min-w-0 break-all text-right tabular-nums ${strong ? "font-semibold" : ""}`}>{value}</dd>
         </div>
     );
 }

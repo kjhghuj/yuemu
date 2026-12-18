@@ -22,6 +22,9 @@ export async function uploadChecked(file: File, signal?: AbortSignal, onProgress
         const media = await probeVideo(file);
         signal?.throwIfAborted();
         if (media.durationMs < REFERENCE_VIDEO.minDurationMs || media.durationMs > REFERENCE_VIDEO.maxDurationMs) throw new Error("视频时长需在 2 秒到 45 秒之间");
+        if (media.durationMs === REFERENCE_VIDEO.maxDurationMs && (await api.getVideoOptions()).video_mode === "wan3") {
+            throw new Error("Wan3 要求原片不足 45 秒，请裁短或切换至 HappyWan。");
+        }
         return uploadAsset(
             file,
             {

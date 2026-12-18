@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Badge } from "@infinite-canvas/plugin-sdk/ui/badge";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
@@ -14,6 +15,7 @@ const modes = { happywan: "HappyWan 全片生成", wan3: "Wan3 智能分段" };
 
 export default function ModelsPage() {
     const { data, failed, reload } = useAdminList(admin.listModels);
+    const { data: prices } = useAdminList(admin.listPrices);
     const [drafts, setDrafts] = useState<Record<string, Connection>>({});
     const [settings, setSettings] = useState<"limits" | "channels">();
     const [model, setModel] = useState<ModelSave | null>(null);
@@ -30,7 +32,8 @@ export default function ModelsPage() {
         const mode = draft?.video_mode ?? item.video_mode;
         const candidates = draft?.candidates?.filter((id) => !mode || (mode === "happywan" ? /^happywan/i : /^wan-?3/i).test(id));
         const dirty = moved || mode !== item.video_mode || modelId.trim() !== item.model || !!key.trim();
-        return { item, endpoint, modelId, key, moved, dirty, mode, candidates };
+        const priced = prices?.filter((price) => price.model_id === modelId.trim()).map((price) => price.resolution);
+        return { item, endpoint, modelId, key, moved, dirty, mode, candidates, priced };
     });
     const changes = connections.filter((row) => row.dirty);
     const canSave = changes.length > 0 && changes.every(({ endpoint, modelId, moved, key }) =>
@@ -50,7 +53,7 @@ export default function ModelsPage() {
                             <p className="mt-1 text-sm text-muted-foreground">填写含版本路径的公网 HTTPS 基础地址。模型服务会收到创作素材，请只使用可信端点。</p>
                         </div>
                         <div className="grid gap-6 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-                            {connections.map(({ item, endpoint, modelId, key, moved, mode, candidates }) => (
+                            {connections.map(({ item, endpoint, modelId, key, moved, mode, candidates, priced }) => (
                                 <fieldset key={item.id} disabled={busy} className="min-w-0 space-y-4 pb-5 last:pb-0 lg:pr-6 lg:pb-0 lg:last:pr-0">
                                     <div className="flex items-center justify-between gap-2">
                                         <h3 className="text-sm font-medium">{item.id === "glm" ? "导演大模型" : "视频生成模型"}</h3>
@@ -89,8 +92,15 @@ export default function ModelsPage() {
                                                     change(item.id, { candidates: ids });
                                                 }, "已获取模型列表")}>获取模型</Button>
                                         </div>
+                                        {candidates && modelId.trim() && !candidates.includes(modelId.trim()) && (
+                                            <p role="status" className="text-xs text-muted-foreground">渠道列表中没有当前 ID，请核对模型名称和令牌权限。</p>
+                                        )}
                                         {!!candidates?.length && <ModelChoices key={item.id + mode} ids={candidates} onPick={(model) => change(item.id, { model })} />}
                                     </Field>
+                                    {mode && priced && modelId.trim() && <div className="flex flex-wrap justify-between gap-2 text-xs">
+                                        <span className="text-muted-foreground">{priced.length ? `已定价 · ${priced.join(" / ")}` : "未定价 · 仅可预览提示词"}</span>
+                                        <Link className="underline underline-offset-4" to={`/prices?model=${encodeURIComponent(modelId.trim())}`}>价格管理</Link>
+                                    </div>}
                                 </fieldset>
                             ))}
                         </div>

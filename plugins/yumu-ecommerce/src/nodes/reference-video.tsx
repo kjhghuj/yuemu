@@ -14,10 +14,11 @@ import { VideoPreview } from "../components/video-preview";
 /** 校验格式与时长后直传云存储，进度与失败原因写回节点。 */
 async function uploadVideo(ctx: CanvasNodeContext, file: File, signal: AbortSignal, onProgress: (fraction: number) => void) {
     const put = (patch: Partial<ReferenceVideoData>) => save<ReferenceVideoData>(ctx, patch).catch(() => undefined);
-    await put({ uploading: true, assetId: undefined, previewUrl: undefined, error: undefined });
+    await put({ uploading: true, error: undefined });
     try {
         const asset = await uploadChecked(file, signal, onProgress);
         signal.throwIfAborted();
+        if (asset.status === "rejected") throw new Error(asset.reject_reason || "视频未通过检查，请更换视频");
         await put({
             uploading: false,
             assetId: asset.id,
@@ -27,7 +28,7 @@ async function uploadVideo(ctx: CanvasNodeContext, file: File, signal: AbortSign
             width: asset.width,
             height: asset.height,
             previewUrl: createPreviewUrl(file),
-            error: asset.status === "rejected" ? asset.reject_reason || "视频未通过检查，请更换视频" : undefined,
+            error: undefined,
         });
     } catch (error) {
         // 取消或离开页面不算失败，节点回到未上传状态。
@@ -81,7 +82,7 @@ function ReferenceVideoContent({ ctx }: CanvasNodeContentProps) {
     const rejected = asset?.status === "rejected" ? asset.reject_reason || "视频未通过检查，请更换视频" : "";
     const problem = rejected || data.error || (data.assetId && asset === null ? "素材不存在或已过期，请重新上传" : "");
     const src = usablePreviewUrl(data.previewUrl) ?? (asset?.status === "ready" ? asset.url : undefined);
-    const ready = Boolean(src) && !problem;
+    const ready = Boolean(src) && !rejected && asset !== null;
     const percent = `${Math.round((progress ?? 0) * 100)}%`;
 
     return (
@@ -133,7 +134,7 @@ function ReferenceVideoContent({ ctx }: CanvasNodeContentProps) {
                     >
                         <Upload className="size-6" style={muted} />
                         <span>拖拽视频到此处，或点击上传</span>
-                        <span className="text-[11px]" style={muted}>MP4 / MOV · 2～45 秒 · 不超过 512 MB</span>
+                        <span className="text-[11px]" style={muted}>MP4 / MOV · 不超过 512 MB<br />HappyWan 2～45 秒 · Wan3 2 秒至不足 45 秒</span>
                     </button>
                 )}
                 {problem ? <p role="alert" className="text-destructive">{problem}</p> : null}

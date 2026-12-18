@@ -13,7 +13,10 @@ export function readInputs(ctx: CanvasNodeContext, generatorId = ctx.node.id): I
     const sources = new Set(ctx.getConnections().filter((item) => item.toNodeId === generatorId).map((item) => item.fromNodeId));
     for (const node of ctx.getNodes()) {
         if (!sources.has(node.id)) continue;
-        if (node.type === TYPES.referenceVideo) inputs.videoAssetId ??= read<ReferenceVideoData>(node).assetId;
+        if (node.type === TYPES.referenceVideo) {
+            const video = read<ReferenceVideoData>(node);
+            if (!video.uploading) inputs.videoAssetId ??= video.assetId;
+        }
         else if (node.type === TYPES.productImages) {
             const images = (read<ProductImagesData>(node).images ?? []).filter((image) => image.assetId);
             inputs.imageAssetIds = images.map((image) => image.assetId!);
