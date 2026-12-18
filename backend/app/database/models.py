@@ -165,6 +165,7 @@ class PriceRule(Base):
     __tablename__ = "price_rules"
     __table_args__ = (CheckConstraint("unit_price_fen > 0", name="ck_price_rules_unit_price"),)
 
+    model_id: Mapped[str] = mapped_column(Text, primary_key=True)
     resolution: Mapped[str] = mapped_column(Text, primary_key=True)
     unit_price_fen: Mapped[int] = mapped_column(BigInteger)
 
@@ -181,6 +182,8 @@ class Quote(Base):
     owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     project_id: Mapped[UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
     market: Mapped[str] = mapped_column(Text)
+    model_id: Mapped[str] = mapped_column(Text)
+    video_mode: Mapped[str] = mapped_column(Text)
     language: Mapped[str] = mapped_column(Text)
     resolution: Mapped[str] = mapped_column(Text)
     ratio: Mapped[str] = mapped_column(Text)

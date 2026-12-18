@@ -73,9 +73,10 @@ function seed(): MockState {
             products: [1000, 5000, 10000].map((price) => ({ id: `product-${price}`, name: `${price / 100} 元兑换码`, price_fen: price, purchase_url: `https://example.com/yumu/buy/${price / 100}` })),
         },
         redeemCodes: [1000, 5000, 10000].flatMap((price) => [0, 1, 2].map(() => newCode(price, batch))),
-        prices: [{ resolution: "480p", unit_price_fen: 16 }, { resolution: "720p", unit_price_fen: 20 }, { resolution: "1080p", unit_price_fen: 22 }],
-        models: [{ id: "sv-video", name: "SV 电商视频", provider: "Seedance", model: "seedance-1-0-pro", enabled: true, note: "默认模型", api_key_masked: "sk-****a1b2" }],
-        modelKeys: { "sv-video": "sk-demo-0000a1b2" },
+        prices: VIDEO_RESOLUTIONS.map(({ value }, i) => ({ model_id: "wan-3.0-value2", resolution: value, unit_price_fen: [16, 20, 22][i] })),
+        models: [{ id: "wan", name: "SV 电商视频", provider: "SavorHeart", model: "happywan", video_mode: "happywan",
+            video_models: { wan3: "wan-3.0-value2", happywan: "happywan" }, enabled: true, note: "默认模型", api_key_masked: "sk-****a1b2" }],
+        modelKeys: { wan: "sk-demo-0000a1b2" },
         directors: [{ id: "default", name: "通用电商导演", enabled: true, note: "默认导演", prompt: "突出商品卖点，保持参考视频的节奏与动作，画面明亮干净。", languages: ["en", "zh", "th", "vi", "ms"], markets: ["PH", "MY", "TH", "VN", "SG"], edit_rules: "不改变商品外观与颜色；不添加无法核实的价格与促销信息。" }],
     };
 }
@@ -267,11 +268,12 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             if (images.some((item) => !item || item.kind !== "image" || item.status !== "ready")) fail(422, "商品图片不可用，请重新上传");
             const duration = video.duration_ms ?? 30_000;
             const seconds = Math.ceil(duration / 1000);
-            const price = state.prices.find((item) => item.resolution === request.resolution);
-            if (!price) fail(422, "暂不支持这个清晰度");
+            const { model, video_mode } = state.models[0];
+            const price = state.prices.find((item) => item.model_id === model && item.resolution === request.resolution);
+            if (!price?.unit_price_fen) fail(422, "该模型当前清晰度尚未定价");
             const wallet = state.wallets[user.id];
             const totalFen = seconds * price.unit_price_fen;
-            const quote: VideoQuote = { quote_id: nanoid(12), duration_ms: duration, billable_seconds: seconds, unit_price_fen: price.unit_price_fen, total_fen: totalFen, available_balance_fen: wallet.available_fen, can_generate: wallet.available_fen >= totalFen, expires_in: 600 };
+            const quote: VideoQuote = { model_id: model, video_mode: video_mode ?? "happywan", quote_id: nanoid(12), duration_ms: duration, billable_seconds: seconds, unit_price_fen: price.unit_price_fen, total_fen: totalFen, available_balance_fen: wallet.available_fen, can_generate: wallet.available_fen >= totalFen, expires_in: 600 };
             state.quotes[quote.quote_id] = { request, quote, userId: user.id, createdAt: Date.now(), used: false };
             save();
             return quote;
@@ -457,7 +459,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         async savePrices(prices) {
             await ready;
             const actor = await currentUser(true);
-            state.prices = prices;
+            state.prices = [...state.prices.filter((item) => item.model_id !== prices[0].model_id), ...prices.filter((item) => item.unit_price_fen !== null)];
             addLog(actor, "修改价格");
             save();
             return prices;

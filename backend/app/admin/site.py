@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 from pydantic import AnyHttpUrl, BaseModel, Field, TypeAdapter, field_validator
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.admin.access import Admin, audit
@@ -8,6 +8,7 @@ from app.api.errors import ApiError
 from app.api.wallet import ProductResponse
 from app.database.models import PriceRule, RechargeProduct, SystemSetting
 from app.database.session import DatabaseSession
+from app.providers.wan3 import RESOLUTIONS
 
 router = APIRouter()
 public = APIRouter(tags=["站点"])
@@ -44,8 +45,9 @@ class AdminSite(Site):
 
 
 class Price(BaseModel):
+    model_id: str = Field(pattern=r"^\S+$")
     resolution: str
-    unit_price_fen: int = Field(strict=True, gt=0)
+    unit_price_fen: int | None = Field(strict=True, gt=0)
 
 
 class PriceInput(BaseModel):
@@ -87,18 +89,23 @@ def save_site(body: AdminSite, database: DatabaseSession, admin: Admin) -> Admin
 
 @router.get("/prices")
 def list_prices(database: DatabaseSession) -> list[Price]:
-    rows = database.scalars(select(PriceRule).order_by(PriceRule.resolution))
+    rows = database.scalars(select(PriceRule).order_by(PriceRule.model_id, PriceRule.resolution))
     return [Price.model_validate(row, from_attributes=True) for row in rows]
 
 
 @router.put("/prices")
 def save_prices(body: PriceInput, database: DatabaseSession, admin: Admin) -> list[Price]:
-    rows = list(database.scalars(select(PriceRule).order_by(PriceRule.resolution).with_for_update()))
     prices = {price.resolution: price.unit_price_fen for price in body.prices}
-    if len(body.prices) != len(rows) or set(prices) != {row.resolution for row in rows}:
+    models = {price.model_id for price in body.prices}
+    if len(models) != 1 or len(body.prices) != len(RESOLUTIONS) or set(prices) != set(RESOLUTIONS):
         raise ApiError(422, "INVALID_PRICES", "各档清晰度应分别提交一个价格。")
-    for row in rows:
-        row.unit_price_fen = prices[row.resolution]
-    audit(database, admin, "修改生成单价", ", ".join(f"{k}={v}" for k, v in prices.items()))
+    model = models.pop()
+    for resolution, price in sorted(prices.items()):
+        if price is None:
+            database.execute(delete(PriceRule).where(PriceRule.model_id == model, PriceRule.resolution == resolution))
+        else:
+            database.execute(insert(PriceRule).values(model_id=model, resolution=resolution, unit_price_fen=price)
+                             .on_conflict_do_update(index_elements=["model_id", "resolution"], set_={"unit_price_fen": price}))
+    audit(database, admin, "修改生成单价", model + " " + ", ".join(f"{k}={v}" for k, v in prices.items()))
     database.commit()
     return body.prices

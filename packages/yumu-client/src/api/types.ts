@@ -62,6 +62,8 @@ export type DirectorPreview = {
 };
 
 export type VideoQuote = {
+    model_id: string;
+    video_mode: "wan3" | "happywan";
     quote_id: string;
     duration_ms: number;
     billable_seconds: number;

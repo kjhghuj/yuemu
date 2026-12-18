@@ -46,6 +46,8 @@ class VideoQuoteInput(BaseModel):
 
 
 class VideoQuoteResponse(BaseModel):
+    model_id: str
+    video_mode: str
     quote_id: UUID
     duration_ms: int
     billable_seconds: int
@@ -129,6 +131,7 @@ def quote_video(body: VideoQuoteInput, database: DatabaseSession, user: CurrentU
         market=body.market, language=body.language, resolution=body.resolution, ratio=body.ratio, brief=body.brief,
     )
     result = VideoQuoteResponse(
+        model_id=quote.model_id, video_mode=quote.video_mode,
         quote_id=quote.id, duration_ms=quote.duration_ms, billable_seconds=quote.billable_seconds,
         unit_price_fen=quote.unit_price_fen, total_fen=quote.total_fen, available_balance_fen=balance,
         can_generate=balance >= quote.total_fen, expires_in=int(QUOTE_LIFETIME.total_seconds()),

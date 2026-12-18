@@ -11,7 +11,6 @@ from app.database.models import Asset, DirectorPreview, Order, PriceRule, Projec
 from app.editing.timeline import TimelineError, required_segment_count
 from app.jobs.policy import generation_snapshot, missing_model_keys
 from app.jobs.segments import attach_plan
-from app.providers.wan3 import MODEL as WAN_MODEL
 
 QUOTE_LIFETIME = timedelta(minutes=10)
 
@@ -31,21 +30,23 @@ def preview_inputs(asset_ids: list[UUID], market: str, language: str, resolution
                    config: dict) -> dict:
     return dict(assets=list(map(str, asset_ids)), market=market, language=language, resolution=resolution,
                 ratio=ratio, brief=brief, instruction=config["instruction"], channel=config.get("director_channel"),
-                wan_model=config.get("wan_channel", {}).get("model", WAN_MODEL))
+                video_mode=config["video_mode"], wan_model=config["wan_channel"]["model"])
 
 
 def create_quote(
     database: Session, *, owner_id: UUID, project_id: UUID, asset_ids: list[UUID], market: str,
     language: str, resolution: str, ratio: str, brief: str,
 ) -> tuple[Quote, int]:
-    _, assets = generation_inputs(database, owner_id, project_id, asset_ids, resolution, market, language)
+    config, assets = generation_inputs(database, owner_id, project_id, asset_ids, resolution, market, language)
     duration_ms = assets[0].duration_ms
-    price = database.get(PriceRule, resolution)
+    model = config["wan_channel"]["model"]
+    price = database.get(PriceRule, (model, resolution))
     if price is None:
-        raise ApiError(422, "VIDEO_PRICE_UNAVAILABLE", "暂不支持这个清晰度。")
+        raise ApiError(422, "VIDEO_PRICE_UNAVAILABLE", f"{model} 的 {resolution} 尚未定价，可预览提示词，暂不能下单。")
     wallet = database.get(Wallet, owner_id)
     now = datetime.now(UTC)
     quote = Quote(
+        model_id=model, video_mode=config["video_mode"],
         owner_id=owner_id, project_id=project_id, market=market, language=language, resolution=resolution,
         ratio=ratio, brief=brief, duration_ms=duration_ms, unit_price_fen=price.unit_price_fen,
         created_at=now, expires_at=now + QUOTE_LIFETIME,
@@ -99,6 +100,10 @@ def queue_generation(
         raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
 
     config = generation_snapshot(database, owner_id, quote.resolution, quote.market, quote.language)
+    if (quote.model_id, quote.video_mode) != (config["wan_channel"]["model"], config["video_mode"]):
+        raise ApiError(409, "VIDEO_MODEL_CHANGED", "视频模型已切换，请重新预览并获取报价。")
+    if database.get(PriceRule, (quote.model_id, quote.resolution)) is None:
+        raise ApiError(422, "VIDEO_PRICE_UNAVAILABLE", "该模型当前清晰度尚未定价，无法下单。")
     if missing_model_keys(config["keys"]):
         raise ApiError(503, "MODEL_KEY_MISSING", "生成服务尚未配置模型密钥，请联系管理员。未冻结余额。")
     preview = database.get(DirectorPreview, preview_id) if preview_id else None

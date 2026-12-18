@@ -1,64 +1,69 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@infinite-canvas/plugin-sdk/ui/table";
 import { VIDEO_RESOLUTIONS, admin, formatFen } from "@infinite-canvas/yumu-client";
-import { AdminPage, ListState, Panel, useAdminAction, useAdminList } from "../../components/admin-ui";
+import { AdminPage, Field, ListState, Panel, useAdminAction, useAdminList } from "../../components/admin-ui";
 
-const cell = "whitespace-nowrap";
+
+async function loadPrices() {
+    const [prices, models] = await Promise.all([admin.listPrices(), admin.listModels()]);
+    const video = models.find((item) => item.id === "wan");
+    const current = video?.model ?? "happywan";
+    const ids = new Set([current, ...Object.values(video?.video_models ?? {}), ...prices.map((row) => row.model_id)]);
+    return { prices, current, ids: [...ids] };
+}
 
 export default function PricesPage() {
-    const { data, failed, reload } = useAdminList(admin.listPrices);
+    const { data, failed, reload } = useAdminList(loadPrices);
     const { busy, run } = useAdminAction();
-    const [values, setValues] = useState<Record<string, string>>({});
-    useEffect(() => {
-        if (data) setValues(Object.fromEntries(data.map((price) => [price.resolution, (price.unit_price_fen / 100).toFixed(2)])));
-    }, [data]);
-    // 输入以元为单位，保存时换算为分，并提交全部清晰度；有任何改动且取值有效时才能保存。
-    const prices = data?.map((price) => ({ resolution: price.resolution, unit_price_fen: Math.round(Number(values[price.resolution]) * 100) }));
-    const valid = prices?.every((price) => price.unit_price_fen > 0);
-    const changed = prices?.some((price, index) => price.unit_price_fen !== data?.[index].unit_price_fen);
+    const [selected, setSelected] = useState<string>();
+    const [draft, setDraft] = useState<Record<string, string>>({});
+    const model = (selected ?? data?.current ?? "").trim();
+    const rows = VIDEO_RESOLUTIONS.map(({ value: resolution }) => {
+        const saved = data?.prices.find((p) => p.model_id === model && p.resolution === resolution)?.unit_price_fen ?? null;
+        const value = draft[resolution] ?? (saved === null ? "" : (saved / 100).toFixed(2));
+        const fen = value === "" ? null : Math.round(Number(value) * 100);
+        const valid = fen === null || (/^\d+(\.\d{1,2})?$/.test(value) && Number.isSafeInteger(fen) && fen > 0);
+        return { resolution, saved, value, fen, valid };
+    });
+    const valid = /^\S+$/.test(model) && rows.every((row) => row.valid);
+    const changed = rows.some((row) => row.fen !== row.saved);
+    const save = () => run(async () => {
+        await admin.savePrices(rows.map(({ resolution, fen }) => ({ model_id: model, resolution, unit_price_fen: fen })));
+    }, "价格已保存", () => { setDraft({}); reload(); });
+
     return (
-        <AdminPage title="价格管理" description="各清晰度按有效时长每秒计费，修改后对新的报价生效。">
-            <Button disabled={busy || !valid || !changed} onClick={() => void run(() => admin.savePrices(prices ?? []), "价格已保存", reload)}>保存修改</Button>
-            <Panel>
-                <ListState data={data} failed={failed} onRetry={reload}>
+        <AdminPage title="价格管理" description="按模型和清晰度设置每秒售价。原片时长向上取整，修改仅对新报价生效。">
+            <ListState data={data} failed={failed} onRetry={reload}>
+                <Panel className="space-y-5 p-5">
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div className="w-full max-w-sm">
+                            <Field label="视频模型 ID" htmlFor="price-model" hint={`当前使用 ${data?.current ?? ""}，可选择或手动输入其他模型 ID。`}>
+                                <Input list="price-models" id="price-model" disabled={busy} spellCheck={false}
+                                    value={selected ?? data?.current ?? ""} onChange={(event) => { setSelected(event.target.value); setDraft({}); }} />
+                                <datalist id="price-models">{data?.ids.map((id) => <option key={id} value={id} />)}</datalist>
+                            </Field>
+                        </div>
+                        <Button disabled={busy || !valid || !changed} onClick={() => void save()}>保存价格</Button>
+                    </div>
                     <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead className={cell}>清晰度</TableHead>
-                                <TableHead className={cell}>当前单价（元/秒）</TableHead>
-                                <TableHead className={cell}>新单价（元/秒）</TableHead>
+                        <TableHeader><TableRow>
+                            <TableHead>清晰度</TableHead><TableHead>当前售价（元/秒）</TableHead><TableHead>新售价（元/秒）</TableHead>
+                        </TableRow></TableHeader>
+                        <TableBody>{rows.map(({ resolution, saved, value, valid }) => (
+                            <TableRow key={resolution}>
+                                <TableCell>{resolution}</TableCell>
+                                <TableCell className="tabular-nums">{saved === null ? "未定价" : formatFen(saved)}</TableCell>
+                                <TableCell><Input className="max-w-44" inputMode="decimal" disabled={busy} placeholder="未定价"
+                                    aria-invalid={!valid} aria-label={`${resolution} 每秒售价（元）`} value={value}
+                                    onChange={(event) => setDraft({ ...draft, [resolution]: event.target.value })} /></TableCell>
                             </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {data?.map((price) => {
-                                const label = VIDEO_RESOLUTIONS.find((item) => item.value === price.resolution)?.label ?? price.resolution.toUpperCase();
-                                const value = values[price.resolution] ?? "";
-                                return (
-                                    <TableRow key={price.resolution}>
-                                        <TableCell className={`${cell} font-medium`}>{label}</TableCell>
-                                        <TableCell className={`${cell} tabular-nums text-muted-foreground`}>{formatFen(price.unit_price_fen)}</TableCell>
-                                        <TableCell className={cell}>
-                                            <Input
-                                                className="w-32 tabular-nums"
-                                                type="number"
-                                                inputMode="decimal"
-                                                min="0.01"
-                                                step="0.01"
-                                                aria-label={`${label} 每秒单价（元）`}
-                                                value={value}
-                                                aria-invalid={!(Number(value) > 0)}
-                                                onChange={(event) => setValues((current) => ({ ...current, [price.resolution]: event.target.value }))}
-                                            />
-                                        </TableCell>
-                                    </TableRow>
-                                );
-                            })}
-                        </TableBody>
+                        ))}</TableBody>
                     </Table>
-                </ListState>
-            </Panel>
+                    <p className="text-sm text-muted-foreground">请输入正数，最多两位小数。清空后保存将取消该档定价，仅允许预览提示词。</p>
+                </Panel>
+            </ListState>
         </AdminPage>
     );
 }

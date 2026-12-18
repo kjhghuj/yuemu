@@ -67,7 +67,7 @@ export type JobOperations = {
     refund(id: string, reason: string): Promise<OrderReport>;
 };
 export type AdminVideoOutput = VideoOutput & { user_email: string; review: "pending" | "approved" | "rejected" };
-export type Price = { resolution: string; unit_price_fen: number };
+export type Price = { model_id: string; resolution: string; unit_price_fen: number | null };
 export type GenerationLimits = {
     site_concurrency: number;
     user_concurrency: number;
