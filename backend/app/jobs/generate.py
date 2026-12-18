@@ -60,7 +60,8 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
     with TemporaryDirectory(prefix="yumu-worker-") as temporary:
         folder = Path(temporary)
         if not segments:
-            save_checkpoint(database, lease, stage="director_analysis", progress=10, message="正在分析原片。")
+            save_checkpoint(database, lease, stage="director_analysis", progress=10,
+                            message="正在自动分镜，尚未提交到视频渠道。")
             try:
                 _prepare_plan(database, lease, services, quote, assets, folder, prefix, deadline,
                               job.generation_config.get("instruction", ""))
@@ -72,8 +73,7 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
         if current is not None:
             progress = 35 + (current.ordinal - 1) * 50 // len(segments)
             save_checkpoint(database, lease, stage="video_generation", progress=progress,
-                            message="正在生成完整视频。" if quote.video_mode == "happywan" else f"正在生成第 {current.ordinal} 段。",
-                            current_segment=current.ordinal)
+                            message="正在核对视频渠道任务。", current_segment=current.ordinal)
             _process_segment(database, lease, services, quote, assets[1:], current, folder, prefix, deadline)
             return
 

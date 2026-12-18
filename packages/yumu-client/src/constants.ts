@@ -28,7 +28,7 @@ export const DEFAULT_VIDEO_OPTIONS = { market: "PH", language: "en", resolution:
 export const REFERENCE_VIDEO = { extensions: ["mp4", "mov"], mime: ["video/mp4", "video/quicktime"], minDurationMs: 2000, maxDurationMs: 45_000, maxBytes: 512 * 1024 * 1024 } as const;
 export const PRODUCT_IMAGES = { extensions: ["jpg", "jpeg", "png", "webp"], count: 6, maxBytes: 30 * 1024 * 1024 } as const;
 
-export const JOB_ACTIVE: readonly VideoJob["status"][] = ["queued", "generating"];
+export const JOB_ACTIVE: readonly VideoJob["status"][] = ["queued", "generating", "review"];
 
 /** 任务步骤代码对应的中文名称，未知步骤直接显示后端说明。 */
 export const JOB_STAGES: Record<string, string> = {

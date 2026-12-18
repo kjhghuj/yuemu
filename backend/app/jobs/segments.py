@@ -65,7 +65,11 @@ def store_plan(database: Session, lease: JobLease, plan: PreparedVideoPlan, refe
         attach_plan(database, job, plan_data(plan, references))
         job.step_failures = 0
         if issue := next((segment for segment in plan.segments if segment.wan_prompt is None), None):
-            mark_review(job, f"第 {issue.ordinal} 段导演方案需要核对。")
+            # 自动分镜未成稿时还没有发起视频请求，也没有可供后台审核的成片。
+            scope = "全片" if quote.video_mode == "happywan" else f"第 {issue.ordinal} 段"
+            reason = issue.review_message or "请检查创作要求后重新预览。"
+            release_order(database, job, now, status="failed",
+                          message=f"{scope}导演方案未通过校验，未提交到视频渠道，已全额解冻。{reason}")
 
 
 def last_attempt(database: Session, lease: JobLease, segment_id: UUID) -> ProviderAttempt | None:

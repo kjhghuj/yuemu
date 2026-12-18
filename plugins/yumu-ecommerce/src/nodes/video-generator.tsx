@@ -130,7 +130,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
         ? "当前暂停接单" : options && !supported ? "请重新选择可用的生成参数" : null;
     return (
         <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label={!options || active ? "SV 电商视频" : options.video_mode === "happywan" ? "HappyWan 全片生成" : "Wan3 分段生成"} status={
-            active && job && <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span>
+            job?.status === "review" ? "待核查" : active && job && <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span>
         }>
             <DirectorPopover ctx={ctx} jobActive={active || pending || submitting}>
                 <Button type="button" size="lg" className="h-11 w-full rounded-xl text-[15px] font-semibold">

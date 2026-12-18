@@ -78,7 +78,7 @@ class CreateJobInput(BaseModel):
 
 class VideoJobResponse(BaseModel):
     job_id: UUID
-    status: Literal["queued", "generating", "completed", "failed", "closed"]
+    status: Literal["queued", "generating", "review", "completed", "failed", "closed"]
     progress: int
     stage: str | None
     current_segment: int | None
@@ -216,7 +216,7 @@ def get_video_output_download(
 
 
 def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote: Quote) -> VideoJobResponse:
-    status = "generating" if job.status == "review" else job.status
+    status = job.status
     message = job.message
     if status == "queued" and any(
         not read_setting(database, name).get("encrypted_key")

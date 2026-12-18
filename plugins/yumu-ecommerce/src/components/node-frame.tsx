@@ -29,6 +29,14 @@ export function NodeFrame({ ctx, icon, label, status, children }: FrameProps) {
 
 /** 进度全部来自后端任务状态：阶段、分段与百分比，前端不做模拟。 */
 export function JobProgress({ job, error, theme }: { job?: VideoJob; error?: string; theme: CanvasTheme }) {
+    if (job?.status === "review") return (
+        <div className="space-y-1 break-words rounded-xl border p-3 leading-relaxed" style={{ borderColor: theme.node.stroke }} role="status">
+            <p className="font-medium">等待人工核查</p>
+            <p>{job.message}</p>
+            <p style={{ color: theme.node.muted }}>请联系管理员在「视频任务」中处理，暂勿重复提交。</p>
+            {error && <p className="text-destructive">{error}</p>}
+        </div>
+    );
     const stage = job?.stage ? JOB_STAGES[job.stage] ?? job.stage : "";
     const title = error ? "暂时无法获取任务状态" : !job ? "正在查询任务…" : job.status === "queued" ? "排队中" : stage;
     const note = error ?? job?.message ?? (job ? "生成在后台进行，可以离开页面，稍后在历史作品中查看。" : " ");
@@ -43,7 +51,7 @@ export function JobProgress({ job, error, theme }: { job?: VideoJob; error?: str
                 <div className="h-full rounded-full bg-gradient-to-r from-brand to-electric transition-[width] duration-500 ease-linear" style={{ width: `${Math.min(100, Math.max(0, job?.progress ?? 0))}%` }} />
             </div>
             <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate" style={{ color: error ? "var(--destructive)" : theme.node.muted }}>{note}</span>
+                <span className="min-w-0 break-words" style={{ color: error ? "var(--destructive)" : theme.node.muted }}>{note}</span>
                 {job ? <span className="shrink-0 tabular-nums" style={{ color: theme.node.muted }}>{Math.min(100, Math.max(0, job.progress))}%</span> : null}
             </div>
         </div>

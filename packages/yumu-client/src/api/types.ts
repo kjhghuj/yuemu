@@ -81,10 +81,10 @@ export type VideoQuote = {
     expires_in: number;
 };
 
-/** 任务状态：queued 排队、generating 生成中为进行中，其余为终态；closed 为超时关闭并解冻。 */
+/** review 等待人工核查，仍需查询后续处理结果。closed 为超时关闭并解冻。 */
 export type VideoJob = {
     job_id: string;
-    status: "queued" | "generating" | "completed" | "failed" | "closed";
+    status: "queued" | "generating" | "review" | "completed" | "failed" | "closed";
     progress: number;
     /** 当前处理步骤代码，具体说明见 message。 */
     stage: string | null;
