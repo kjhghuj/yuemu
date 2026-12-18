@@ -4,12 +4,13 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
-import { admin, type ModelInfo, type ModelSave } from "@infinite-canvas/yumu-client";
+import { admin, type ModelInfo, type ModelSave, type VideoMode } from "@infinite-canvas/yumu-client";
 import { AdminPage, Field, ListState, Panel, useAdminAction, useAdminList } from "../../components/admin-ui";
 import { GenerationDialog } from "./components/generation-dialog";
 
-const toSave = ({ api_key_masked: _masked, default_endpoint: _endpoint, default_model: _model, ...model }: ModelInfo): ModelSave => model;
-type Connection = Partial<Pick<ModelSave, "endpoint" | "model" | "api_key">>;
+const toSave = ({ api_key_masked: _masked, default_endpoint: _endpoint, default_model: _model, video_models: _models, ...model }: ModelInfo): ModelSave => model;
+type Connection = Partial<Pick<ModelSave, "endpoint" | "model" | "api_key" | "video_mode">> & { candidates?: string[] };
+const modes = { happywan: "HappyWan 全片生成", wan3: "Wan3 智能分段" };
 
 export default function ModelsPage() {
     const { data, failed, reload } = useAdminList(admin.listModels);
@@ -26,8 +27,10 @@ export default function ModelsPage() {
         const modelId = draft?.model ?? item.model;
         const key = draft?.api_key ?? "";
         const moved = endpoint.trim().replace(/\/+$/, "") !== item.endpoint;
-        const dirty = moved || modelId.trim() !== item.model || !!key.trim();
-        return { item, endpoint, modelId, key, moved, dirty };
+        const mode = draft?.video_mode ?? item.video_mode;
+        const candidates = draft?.candidates?.filter((id) => !mode || (mode === "happywan" ? /^happywan/i : /^wan-?3/i).test(id));
+        const dirty = moved || mode !== item.video_mode || modelId.trim() !== item.model || !!key.trim();
+        return { item, endpoint, modelId, key, moved, dirty, mode, candidates };
     });
     const changes = connections.filter((row) => row.dirty);
     const canSave = changes.length > 0 && changes.every(({ endpoint, modelId, moved, key }) =>
@@ -47,26 +50,46 @@ export default function ModelsPage() {
                             <p className="mt-1 text-sm text-muted-foreground">填写含版本路径的公网 HTTPS 基础地址。模型服务会收到创作素材，请只使用可信端点。</p>
                         </div>
                         <div className="grid gap-6 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-                            {connections.map(({ item, endpoint, modelId, key, moved }) => (
+                            {connections.map(({ item, endpoint, modelId, key, moved, mode, candidates }) => (
                                 <fieldset key={item.id} disabled={busy} className="min-w-0 space-y-4 pb-5 last:pb-0 lg:pr-6 lg:pb-0 lg:last:pr-0">
                                     <div className="flex items-center justify-between gap-2">
-                                        <h3 className="text-sm font-medium">{item.id === "glm" ? "导演大模型" : "Wan3 视频生成"}</h3>
-                                        <Button size="sm" variant="ghost" disabled={endpoint === item.default_endpoint && modelId === item.default_model}
-                                            onClick={() => change(item.id, { endpoint: item.default_endpoint, model: item.default_model, api_key: "" })}>恢复默认</Button>
+                                        <h3 className="text-sm font-medium">{item.id === "glm" ? "导演大模型" : "视频生成模型"}</h3>
+                                        <Button size="sm" variant="ghost"
+                                            onClick={() => change(item.id, { endpoint: item.default_endpoint, model: item.default_model, video_mode: mode ? "happywan" : null, api_key: "", candidates: undefined })}>恢复默认</Button>
                                     </div>
+                                    {mode && <Field label="生成模式" hint={mode === "happywan" ? "2～45 秒，整片生成。两种模式共用端点和密钥。" : "2 秒至不足 45 秒，按原片自动分段。"}>
+                                        <div className="flex flex-wrap gap-2">
+                                            {(Object.keys(modes) as VideoMode[]).map((value) => (
+                                                <Button key={value} type="button" size="sm" aria-pressed={mode === value}
+                                                    variant={mode === value ? "secondary" : "outline"}
+                                                    onClick={() => mode !== value && change(item.id, { video_mode: value, model: item.video_models?.[value] })}>
+                                                    {modes[value]}
+                                                </Button>
+                                            ))}
+                                        </div>
+                                    </Field>}
                                     <Field label="服务端点" htmlFor={`endpoint-${item.id}`}
-                                        hint={item.id === "glm" ? "自动追加 /chat/completions，需支持多模态和 JSON 回复。" : "自动追加 /videos，提交、查询和下载必须兼容 Wan3 协议。"}>
+                                        hint={item.id === "glm" ? "自动追加 /chat/completions，需支持多模态和 JSON 回复。" : "自动追加 /videos，使用 SavorHeart 视频协议。"}>
                                         <Input id={`endpoint-${item.id}`} type="url" autoComplete="off" spellCheck={false} placeholder={item.default_endpoint}
-                                            value={endpoint} onChange={(event) => change(item.id, { endpoint: event.target.value, api_key: "" })} />
-                                    </Field>
-                                    <Field label="模型 ID" htmlFor={`model-${item.id}`}>
-                                        <Input id={`model-${item.id}`} spellCheck={false} placeholder={item.default_model} value={modelId}
-                                            onChange={(event) => change(item.id, { model: event.target.value })} />
+                                            value={endpoint} onChange={(event) => change(item.id, { endpoint: event.target.value, api_key: "", candidates: undefined })} />
                                     </Field>
                                     <Field label="API Key" htmlFor={`key-${item.id}`}
                                         hint={moved ? "端点已更改，请重新填写对应密钥。" : item.api_key_masked ? `已配置 ${item.api_key_masked}，留空保留原值。` : "未配置"}>
                                         <Input id={`key-${item.id}`} type="password" autoComplete="new-password" placeholder="输入对应端点的密钥"
-                                            value={key} onChange={(event) => change(item.id, { api_key: event.target.value })} />
+                                            value={key} onChange={(event) => change(item.id, { api_key: event.target.value, candidates: undefined })} />
+                                    </Field>
+                                    <Field label="模型 ID" htmlFor={`model-${item.id}`} hint={candidates ? candidates.length ? "选择下方模型或手动填写，保存配置后生效。" : "没有匹配的模型，可手动填写完整 ID。" : undefined}>
+                                        <div className="flex gap-2">
+                                            <Input id={`model-${item.id}`} spellCheck={false} placeholder={item.default_model} value={modelId}
+                                                onChange={(event) => change(item.id, { model: event.target.value })} />
+                                            <Button variant="outline" disabled={!endpoint.trim() || (!key.trim() && (moved || !item.api_key_masked))}
+                                                onClick={() => void run(async () => {
+                                                    change(item.id, { candidates: undefined });
+                                                    const ids = await admin.discoverModels({ id: item.id, endpoint: endpoint.trim(), api_key: key.trim() || undefined });
+                                                    change(item.id, { candidates: ids });
+                                                }, "已获取模型列表")}>获取模型</Button>
+                                        </div>
+                                        {!!candidates?.length && <ModelChoices key={item.id + mode} ids={candidates} onPick={(model) => change(item.id, { model })} />}
                                     </Field>
                                 </fieldset>
                             ))}
@@ -74,8 +97,8 @@ export default function ModelsPage() {
                         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
                             <p className="text-xs text-muted-foreground">个人导演设置优先。补齐密钥后，等待配置的任务会自动继续，可能产生费用。</p>
                             <Button disabled={busy || !canSave} onClick={() => {
-                                const updates = changes.map(({ item, endpoint, modelId, key }) => ({
-                                    ...toSave(item), endpoint: endpoint.trim(), model: modelId.trim(), api_key: key.trim() || undefined,
+                                const updates = changes.map(({ item, endpoint, modelId, key, mode }) => ({
+                                    ...toSave(item), video_mode: mode, endpoint: endpoint.trim(), model: modelId.trim(), api_key: key.trim() || undefined,
                                 }));
                                 void run(() => admin.saveModels(updates), "模型端点与密钥已保存", () => { setDrafts({}); reload(); });
                             }}>保存配置</Button>
@@ -87,7 +110,7 @@ export default function ModelsPage() {
                         <Panel key={item.id} className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
                             <div className="min-w-0 flex-1 basis-64">
                                 <div className="flex items-center gap-2">
-                                    <p className="font-medium">{item.name}</p>
+                                    <p className="font-medium">{item.video_mode ? modes[item.video_mode] : item.name}</p>
                                     {item.enabled ? <Badge variant="secondary">已启用</Badge> : <Badge variant="outline">已停用</Badge>}
                                 </div>
                                 <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{item.endpoint !== item.default_endpoint ? "自定义端点" : item.provider} · {item.model}</p>
@@ -139,5 +162,19 @@ export default function ModelsPage() {
                 </DialogContent>
             </Dialog>
         </AdminPage>
+    );
+}
+
+function ModelChoices({ ids, onPick }: { ids: string[]; onPick: (model: string) => void }) {
+    const [query, setQuery] = useState("");
+    const matches = ids.filter((id) => id.toLowerCase().includes(query.trim().toLowerCase()));
+    return (
+        <div className="grid min-w-0 gap-1">
+            <Input type="search" aria-label="搜索模型" placeholder="搜索模型" value={query} onChange={(event) => setQuery(event.target.value)} />
+            <div className="max-h-40 overflow-auto">
+                {matches.map((id) => <Button key={id} variant="ghost" size="sm" className="flex w-full justify-start font-mono" onClick={() => onPick(id)}>{id}</Button>)}
+                {!matches.length && <p className="text-xs text-muted-foreground">没有匹配项</p>}
+            </div>
+        </div>
     );
 }

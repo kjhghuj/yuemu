@@ -15,7 +15,9 @@ from app.providers.wan3 import BASE_URL, MODEL as WAN_MODEL, RESOLUTIONS
 
 MARKETS = {"PH": "菲律宾", "MY": "马来西亚", "TH": "泰国", "VN": "越南", "SG": "新加坡", "": "未指定"}
 LANGUAGES = {"en": "英语", "zh": "中文", "th": "泰语", "vi": "越南语", "ms": "马来语"}
-MODELS = {"glm": ("智谱", GLM_MODEL), "wan": ("SavorHeart", WAN_MODEL)}
+VideoMode = Literal["wan3", "happywan"]
+VIDEO_DEFAULTS = {"wan3": WAN_MODEL, "happywan": "happywan"}
+MODELS = {"glm": ("智谱", GLM_MODEL), "wan": ("SavorHeart", VIDEO_DEFAULTS["happywan"])}
 ENDPOINTS = {"glm": DEFAULT_ENDPOINT, "wan": BASE_URL}
 
 
@@ -117,9 +119,11 @@ def apply_model_channel(snapshot: dict, name: str, row: dict) -> None:
         snapshot["keys"][name] = token
     endpoint = row.get("endpoint", ENDPOINTS[name])
     model = row.get("model", MODELS[name][1])
-    if endpoint != ENDPOINTS[name] or model != MODELS[name][1]:
-        field = "director_channel" if name == "glm" else "wan_channel"
-        snapshot[field] = {"endpoint": endpoint, "model": model}
+    if name == "wan":
+        snapshot["video_mode"] = row.get("video_mode", "happywan")
+        snapshot["wan_channel"] = {"endpoint": endpoint, "model": model}
+    elif endpoint != ENDPOINTS[name] or model != MODELS[name][1]:
+        snapshot["director_channel"] = {"endpoint": endpoint, "model": model}
 
 
 def generation_snapshot(database: Session, owner_id: UUID, resolution: str, market: str, language: str) -> dict:

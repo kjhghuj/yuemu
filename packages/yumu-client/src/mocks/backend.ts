@@ -462,6 +462,11 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             save();
             return prices;
         },
+        async discoverModels({ id }) {
+            await ready;
+            await currentUser(true);
+            return id === "wan" ? ["happywan", "wan-3.0-value2"] : ["glm-4.6v"];
+        },
         async listModels() {
             await ready;
             await currentUser(true);

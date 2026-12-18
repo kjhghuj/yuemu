@@ -222,6 +222,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         listPrices: () => request("GET", "/admin/prices"),
         savePrices: (prices) => request("PUT", "/admin/prices", { prices }),
         listModels: () => request("GET", "/admin/models"),
+        discoverModels: (channel) => request("POST", "/admin/models/discover", channel),
         generation: {
             limits: () => request("GET", "/admin/limits"),
             saveLimits: (body) => request("PUT", "/admin/limits", body),

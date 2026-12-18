@@ -98,7 +98,7 @@ export function GenerationDialog({ mode, api, onClose }: Props) {
                             })}
                             <section className="grid gap-3 border-t pt-4">
                                 <label className="flex items-center justify-between text-sm font-medium">
-                                    Wan3 重做费用控制
+                                    视频生成重做费用控制
                                     <Switch checked={retry} onCheckedChange={(value) => setEnabled({ ...enabled, retry: value })} />
                                 </label>
                                 {retry && <>

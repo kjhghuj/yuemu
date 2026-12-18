@@ -3,7 +3,7 @@ from typing import Literal
 
 import httpx
 from fastapi import APIRouter
-from pydantic import BaseModel, Field, SecretStr, StrictBool
+from pydantic import BaseModel, Field, SecretStr, StrictBool, ValidationError
 from sqlalchemy.dialects.postgresql import insert
 
 from app.admin.access import Admin, audit
@@ -11,8 +11,11 @@ from app.api.errors import ApiError
 from app.database.models import SystemSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import (
-    ENDPOINTS, LANGUAGES, MARKETS, MODELS, ChannelSettings, Director, GenerationLimits, model_cipher, read_setting,
+    ENDPOINTS, LANGUAGES, MARKETS, MODELS, VIDEO_DEFAULTS, ChannelSettings, Director, GenerationLimits,
+    VideoMode, model_cipher, model_key, read_setting,
 )
+from app.jobs.settings import ModelRequestSettings
+from app.providers.director_channel import DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint, public_address
 
 router = APIRouter()
@@ -26,12 +29,14 @@ class ModelInfo(BaseModel):
     model: str
     enabled: StrictBool
     note: str | None = None
+    video_mode: VideoMode | None = None
 
 
 class ModelResponse(ModelInfo):
     api_key_masked: str | None
     default_endpoint: str
     default_model: str
+    video_models: dict[VideoMode, str] | None = None
 
 
 class ModelUpdate(ModelInfo):
@@ -40,6 +45,33 @@ class ModelUpdate(ModelInfo):
 
 class ModelInput(BaseModel):
     models: list[ModelUpdate] = Field(min_length=1)
+
+
+class DiscoverInput(BaseModel):
+    id: Literal["glm", "wan"]
+    endpoint: str
+    api_key: SecretStr | None = None
+
+
+@router.post("/models/discover")
+def discover_models(body: DiscoverInput, database: DatabaseSession, admin: Admin) -> list[str]:
+    saved = read_setting(database, body.id)
+    try:
+        endpoint = normalize_endpoint(body.endpoint, video=body.id == "wan")
+        key = body.api_key.get_secret_value().strip() if body.api_key else ""
+        if not key:
+            if endpoint != saved.get("endpoint", ENDPOINTS[body.id]):
+                raise ApiError(422, "MODEL_KEY_REQUIRED", "切换端点时请重新填写对应的 API Key。")
+            key = model_key({body.id: saved.get("encrypted_key")}, body.id)
+        if not key.isascii() or not key.isprintable() or " " in key or key in endpoint:
+            raise ApiError(422, "INVALID_MODEL_KEY", "请检查端点和 API Key。")
+        database.commit()
+        timeout = httpx.Timeout(ModelRequestSettings().request_timeout_seconds)
+        return DirectorChannel(endpoint, key, "").list_models(timeout)
+    except ValidationError:
+        raise ApiError(503, "MODEL_UNAVAILABLE", "模型请求服务尚未配置。") from None
+    except ChannelError as error:
+        raise ApiError(502, "MODEL_DISCOVERY", str(error)) from None
 
 
 class DirectorInput(BaseModel):
@@ -63,7 +95,10 @@ def list_models(database: DatabaseSession) -> list[ModelResponse]:
     response = []
     for name, (provider, model) in MODELS.items():
         saved = read_setting(database, name)
+        mode = saved.get("video_mode", "happywan") if name == "wan" else None
         response.append(ModelResponse(
+            video_mode=mode,
+            video_models={**VIDEO_DEFAULTS, **saved.get("video_models", {})} if mode else None,
             id=name, name=saved.get("name", model), provider=provider, model=saved.get("model", model),
             endpoint=saved.get("endpoint", ENDPOINTS[name]), default_endpoint=ENDPOINTS[name], default_model=model,
             enabled=saved.get("enabled", True), note=saved.get("note"),
@@ -80,6 +115,13 @@ def save_models(body: ModelInput, database: DatabaseSession, admin: Admin) -> li
         if item.provider != MODELS[item.id][0]:
             raise ApiError(422, "MODEL_UNSUPPORTED", "不支持该模型协议。")
         model = item.model.strip()
+        if item.id == "wan":
+            if not item.video_mode:
+                raise ApiError(422, "VIDEO_MODE_REQUIRED", "请选择视频生成模式。")
+            lower = model.lower()
+            if ((item.video_mode == "happywan" and not lower.startswith("happywan"))
+                    or (item.video_mode == "wan3" and not lower.startswith(("wan-3", "wan3")))):
+                raise ApiError(422, "VIDEO_MODE_MISMATCH", "模型 ID 与视频生成模式不匹配。")
         if not model or not model.isprintable() or " " in model:
             raise ApiError(422, "INVALID_MODEL_ID", "请填写不含空格的模型 ID。")
         try:
@@ -102,6 +144,9 @@ def save_models(body: ModelInput, database: DatabaseSession, admin: Admin) -> li
                 raise ApiError(422, "MODEL_ENDPOINT", str(error)) from None
         values = {**row.value, "name": item.name, "enabled": item.enabled, "note": item.note,
                   "endpoint": endpoint, "model": model}
+        if item.id == "wan":
+            values["video_mode"] = item.video_mode
+            values["video_models"] = {**VIDEO_DEFAULTS, **row.value.get("video_models", {}), item.video_mode: model}
         if key:
             values.update(encrypted_key=model_cipher().encrypt(key.encode()).decode(), mask=_mask(key))
         row.value = values
