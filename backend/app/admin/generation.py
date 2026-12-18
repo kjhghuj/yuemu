@@ -10,9 +10,10 @@ from app.admin.access import Admin, audit
 from app.api.errors import ApiError
 from app.database.models import SystemSetting
 from app.database.session import DatabaseSession
+from app.editing.timeline import VideoMode
 from app.jobs.policy import (
     ENDPOINTS, LANGUAGES, MARKETS, MODELS, VIDEO_DEFAULTS, ChannelSettings, Director, GenerationLimits,
-    VideoMode, model_cipher, model_key, read_setting,
+    model_cipher, model_key, read_setting,
 )
 from app.jobs.settings import ModelRequestSettings
 from app.providers.director_channel import DirectorChannel

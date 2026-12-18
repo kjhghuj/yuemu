@@ -7,7 +7,7 @@ from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from app.editing.timeline import MIN_SEGMENT_MS, SEGMENT_LIMIT_MS, Segment
+from app.editing.timeline import MAX_SOURCE_MS, MIN_SEGMENT_MS, SEGMENT_LIMIT_MS, Segment
 from app.media.intake import (
     MOV_INPUT, TRACK_TOLERANCE_MS, MediaValidationError, VideoInfo, validate_encoded_video, video_artifact_path,
 )
@@ -31,10 +31,15 @@ class WanReference:
 
 
 def prepare_wan_reference(source: Path, source_info: VideoInfo, segment: Segment, destination: Path) -> WanReference:
-    """Cut a checked source timeline and publish a verified Wan3 delivery copy."""
+    """生成按当前模式校验的无声参考片。"""
     start, end = segment.start_ms, segment.end_ms
-    if type(start) is not int or type(end) is not int or not MIN_SEGMENT_MS <= end - start < SEGMENT_LIMIT_MS:
-        raise MediaValidationError("参考片时长须至少 2 秒、严格小于 15 秒。")
+    whole = segment.video_mode == "happywan"
+    maximum = MAX_SOURCE_MS if whole else SEGMENT_LIMIT_MS - 1
+    max_bytes = 30_000_000 if whole else MAX_REFERENCE_BYTES
+    if whole and (start != 0 or end != source_info.duration_ms):
+        raise MediaValidationError("HappyWan 参考片必须覆盖完整原片。")
+    if type(start) is not int or type(end) is not int or not MIN_SEGMENT_MS <= end - start <= maximum:
+        raise MediaValidationError(f"参考片时长须在 2 秒至 {maximum / 1000:g} 秒之间。")
     destination = video_artifact_path(destination)
     frame_filter = (
         f"{_contain_picture(MAX_REFERENCE_SIDE)},"
@@ -51,11 +56,12 @@ def prepare_wan_reference(source: Path, source_info: VideoInfo, segment: Segment
         stage = Path(directory) / "reference.mp4"
         encoded = _encode_silent_clip(source, source_info, start, end, stage, REFERENCE_FPS, frame_filter, encoder)
         size = stage.stat().st_size
+        if size > max_bytes:
+            raise MediaValidationError(f"无声参考片超过 {max_bytes // 1_000_000} MB，未提交生成。")
         if (
-            not 0 < size <= MAX_REFERENCE_BYTES
-            or not MIN_REFERENCE_SIDE <= min(encoded.width, encoded.height)
+            not size or not MIN_REFERENCE_SIDE <= min(encoded.width, encoded.height)
             or max(encoded.width, encoded.height) > MAX_REFERENCE_SIDE
-            or not MIN_SEGMENT_MS <= encoded.duration_ms < SEGMENT_LIMIT_MS
+            or not MIN_SEGMENT_MS <= encoded.duration_ms <= maximum
         ):
             raise MediaValidationError("无声参考片未通过时长、尺寸或文件大小校验。")
 

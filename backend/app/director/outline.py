@@ -9,7 +9,7 @@ import httpx
 from app.editing.edit_spec import edit_text, validate_window
 from app.editing.timeline import (
     MIN_SEGMENT_MS, PREFERRED_SEGMENT_MS, SEGMENT_LIMIT_MS, TimelinePlan, build_timeline,
-    plan_timeline, required_segment_count,
+    VideoMode, plan_timeline, required_segment_count,
 )
 from app.media.analysis import SourceCues
 from app.media.transcript import SpeechCue
@@ -59,11 +59,11 @@ class DirectorOutline:
     review_windows: tuple[dict, ...]
     warnings: tuple[str, ...]
     usage: tuple[DirectorUsage, ...]
-    strategy: Literal["local_fallback", "glm_reviewed_candidates"]
+    strategy: Literal["local_fallback", "glm_reviewed_candidates", "full_video"]
 
 
-def review_spans(duration_ms: int) -> tuple[tuple[int, int], ...]:
-    required_segment_count(duration_ms)
+def review_spans(duration_ms: int, video_mode: VideoMode = "wan3") -> tuple[tuple[int, int], ...]:
+    required_segment_count(duration_ms, video_mode)
     if duration_ms <= REVIEW_CORE_MS + REVIEW_OVERLAP_MS:
         return ((0, duration_ms),)
 
@@ -88,12 +88,10 @@ def plan_director_outline(
     market: str,
     language: str,
     brief: str,
+    video_mode: VideoMode = "wan3",
 ) -> DirectorOutline:
-    segment_count = required_segment_count(duration_ms)
-    local = plan_timeline(
-        duration_ms, scene_points_ms=evidence.cuts_ms, pause_points_ms=evidence.pauses_ms, utterances=utterances
-    )
-    if clips and tuple((clip.start_ms, clip.end_ms) for clip in clips) != review_spans(duration_ms):
+    segment_count = required_segment_count(duration_ms, video_mode)
+    if clips and tuple((clip.start_ms, clip.end_ms) for clip in clips) != review_spans(duration_ms, video_mode):
         raise ValueError("导演复核窗须与原片的复核时间轴一致。")
 
     cues_anchors = {cue[key] for cue in utterances for key in ("start_ms", "end_ms")}
@@ -124,6 +122,13 @@ def plan_director_outline(
             reviews.append({**window, "readable": False, "scenes": [], "visible_subtitles": [], "prefer_ms": [], "avoid_ms": []})
             warnings.append(f"画面复核窗 {start}–{end} ms 的结果未通过验证。")
 
+    if video_mode == "happywan":
+        timeline = TimelinePlan(build_timeline(duration_ms, video_mode=video_mode))
+        return DirectorOutline(timeline, (), tuple(reviews), tuple(warnings), tuple(usage), "full_video")
+
+    local = plan_timeline(
+        duration_ms, scene_points_ms=evidence.cuts_ms, pause_points_ms=evidence.pauses_ms, utterances=utterances
+    )
     avoided = {t for review in reviews for t in review["avoid_ms"]}
     reviewed = {t for review in reviews for t in review["prefer_ms"]} - avoided
     if reviewed or avoided:

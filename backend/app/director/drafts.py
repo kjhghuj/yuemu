@@ -14,7 +14,7 @@ from app.editing.edit_spec import (
     SEGMENT_SECTIONS, edit_text, project_subtitle, seconds, validate_edit_spec, validate_subtitle, validate_window,
     voice_issues,
 )
-from app.editing.timeline import Segment
+from app.editing.timeline import Segment, VideoMode
 from app.jobs.policy import LANGUAGES
 from app.media.transcript import SpeechCue
 from app.providers.director_channel import DirectorChannel
@@ -76,6 +76,7 @@ class DirectorSettings:
     instruction: str = ""
     audio: bool = True
     imported_voice: bool = False
+    video_mode: VideoMode = "wan3"
 
 
 @dataclass(frozen=True, slots=True)

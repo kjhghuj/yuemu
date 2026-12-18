@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from app.editing.timeline import TimelineError, required_segment_count
+from app.editing.timeline import TimelineError, VideoMode, required_segment_count
 
 MIB = 1024 * 1024
 MAX_VIDEO_BYTES = 512 * MIB
@@ -53,8 +53,8 @@ class ProductImageInfo:
     sha256: str
 
 
-def validate_source_video(path: Path) -> VideoInfo:
-    return _validate_video(path, source=True)
+def validate_source_video(path: Path, video_mode: VideoMode = "wan3") -> VideoInfo:
+    return _validate_video(path, source=True, video_mode=video_mode)
 
 
 def validate_encoded_video(path: Path) -> VideoInfo:
@@ -70,7 +70,7 @@ def video_artifact_path(destination: Path) -> Path:
     return destination
 
 
-def _validate_video(path: Path, *, source: bool) -> VideoInfo:
+def _validate_video(path: Path, *, source: bool, video_mode: VideoMode = "wan3") -> VideoInfo:
     path = path.resolve(strict=True)
     if not 0 < path.stat().st_size <= MAX_VIDEO_BYTES:
         raise MediaValidationError("原片不能为空，且不能超过 512 MiB。")
@@ -117,7 +117,7 @@ def _validate_video(path: Path, *, source: bool) -> VideoInfo:
         if any(int(side.get("rotation", 0)) % 180 for side in track.get("side_data_list", ())):
             width, height = height, width
         if source:
-            required_segment_count(duration_ms)
+            required_segment_count(duration_ms, video_mode)
         subprocess.run(
             (
                 "ffmpeg", "-nostdin", "-v", "error", "-xerror", *MOV_INPUT,
@@ -180,8 +180,8 @@ def _source_clock(
 
     container_duration = number(container.get("duration"))
     total = max((container_duration or Fraction(0), *ends.values()))
-    if source and not 2 <= total < 45:
-        raise MediaValidationError("原片时长须至少 2 秒且不足 45 秒。")
+    if source and not 2 <= total <= 45:
+        raise MediaValidationError("原片时长须为 2～45 秒。")
     if not 2 <= total <= 45:
         raise MediaValidationError("视频时长超出处理范围。")
     end_ms = {index: math.ceil(end * 1_000) for index, end in ends.items()}

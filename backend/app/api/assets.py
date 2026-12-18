@@ -12,6 +12,8 @@ from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
 from app.database.models import Asset
 from app.database.session import DatabaseSession
+from app.editing.timeline import VideoMode
+from app.jobs.policy import read_setting
 from app.media.intake import (
     MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, MediaValidationError, validate_product_images, validate_source_video,
 )
@@ -95,7 +97,7 @@ def complete_upload(
     if asset is None:
         raise ApiError(404, "ASSET_NOT_FOUND", "素材不存在或已过期。")
     if asset.status == "pending":
-        _check_uploaded_asset(asset, storage)
+        _check_uploaded_asset(asset, storage, read_setting(database, "wan").get("video_mode", "happywan"))
     result = _response(asset, storage, datetime.now(timezone.utc))
     database.commit()
     response.headers["Cache-Control"] = "no-store"
@@ -112,13 +114,13 @@ def list_assets(response: Response, database: DatabaseSession, user: CurrentUser
     return [_response(asset, storage, now) for asset in assets]
 
 
-def _check_uploaded_asset(asset: Asset, storage: AssetStorage) -> None:
+def _check_uploaded_asset(asset: Asset, storage: AssetStorage, video_mode: VideoMode) -> None:
     with TemporaryDirectory(prefix="yumu-asset-") as temporary:
         path = Path(temporary) / "source"
         try:
             storage.download_upload(asset.staging_key, path, asset.size)
             if asset.kind == "video":
-                video = validate_source_video(path)
+                video = validate_source_video(path, video_mode)
                 asset.width, asset.height, asset.duration_ms = video.width, video.height, video.duration_ms
             else:
                 image, = validate_product_images((path,))

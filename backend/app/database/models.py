@@ -173,7 +173,7 @@ class PriceRule(Base):
 class Quote(Base):
     __tablename__ = "quotes"
     __table_args__ = (
-        CheckConstraint("duration_ms >= 2000 AND duration_ms < 45000", name="ck_quotes_duration"),
+        CheckConstraint("duration_ms BETWEEN 2000 AND 45000", name="ck_quotes_duration"),
         CheckConstraint("unit_price_fen > 0 AND total_fen > 0", name="ck_quotes_price"),
         CheckConstraint("expires_at > created_at", name="ck_quotes_expiry"),
     )
@@ -394,7 +394,7 @@ class VideoSegment(Base):
     __table_args__ = (
         UniqueConstraint("job_id", "ordinal", name="uq_video_segments_job_ordinal"),
         CheckConstraint(
-            "ordinal BETWEEN 1 AND 3 AND start_ms >= 0 AND end_ms - start_ms BETWEEN 2000 AND 14999",
+            "ordinal BETWEEN 1 AND 3 AND start_ms >= 0 AND end_ms - start_ms BETWEEN 2000 AND 45000",
             name="ck_video_segments_span",
         ),
         CheckConstraint("(result_key IS NULL) = (result_size IS NULL)", name="ck_video_segments_result"),

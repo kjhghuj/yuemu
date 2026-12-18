@@ -9,9 +9,9 @@ from sqlalchemy import and_, select
 from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
 from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
-from app.database.models import Order, Quote, VideoJob, VideoOutput, WalletTransaction
+from app.database.models import Order, PriceRule, Quote, VideoJob, VideoOutput, WalletTransaction
 from app.database.session import DatabaseSession
-from app.jobs.policy import LANGUAGES, MARKETS, generation_options, missing_model_keys, read_setting
+from app.jobs.policy import LANGUAGES, MARKETS, VIDEO_DEFAULTS, generation_options, missing_model_keys, read_setting
 from app.jobs.publication import OUTPUT_RETENTION, output_details
 from app.media.intake import MAX_PRODUCT_IMAGES
 
@@ -28,6 +28,11 @@ class VideoOption(BaseModel):
 
 
 class VideoOptions(BaseModel):
+    video_mode: str
+    model_id: str
+    min_duration_ms: int
+    max_duration_ms: int
+    priced_resolutions: list[str]
     markets: list[VideoOption]
     languages: list[VideoOption]
     resolutions: list[VideoOption]
@@ -111,8 +116,12 @@ class DownloadResponse(BaseModel):
 
 @router.get("/options", operation_id="getVideoOptions")
 def get_video_options(database: DatabaseSession) -> VideoOptions:
-    director, resolutions, _ = generation_options(database)
+    director, resolutions, models = generation_options(database)
+    mode = models["wan"].get("video_mode", "happywan")
+    model = models["wan"].get("model", VIDEO_DEFAULTS[mode])
     return VideoOptions(
+        video_mode=mode, model_id=model, min_duration_ms=2000, max_duration_ms=45000 if mode == "happywan" else 44997,
+        priced_resolutions=list(database.scalars(select(PriceRule.resolution).where(PriceRule.model_id == model))),
         markets=[VideoOption(value=value, label=label) for value, label in MARKETS.items()
                  if not director.markets or value in director.markets],
         languages=[VideoOption(value=value, label=label) for value, label in LANGUAGES.items()

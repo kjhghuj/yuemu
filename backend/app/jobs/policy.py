@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
+from app.editing.timeline import VideoMode
 from app.database.models import CostRecord, DirectorChannelSetting, Order, ProviderAttempt, SystemSetting, VideoJob, VideoSegment
 from app.providers.director_channel import DEFAULT_ENDPOINT
 from app.providers.glm import MODEL as GLM_MODEL
@@ -15,7 +16,6 @@ from app.providers.wan3 import BASE_URL, MODEL as WAN_MODEL, RESOLUTIONS
 
 MARKETS = {"PH": "菲律宾", "MY": "马来西亚", "TH": "泰国", "VN": "越南", "SG": "新加坡", "": "未指定"}
 LANGUAGES = {"en": "英语", "zh": "中文", "th": "泰语", "vi": "越南语", "ms": "马来语"}
-VideoMode = Literal["wan3", "happywan"]
 VIDEO_DEFAULTS = {"wan3": WAN_MODEL, "happywan": "happywan"}
 MODELS = {"glm": ("智谱", GLM_MODEL), "wan": ("SavorHeart", VIDEO_DEFAULTS["happywan"])}
 ENDPOINTS = {"glm": DEFAULT_ENDPOINT, "wan": BASE_URL}

@@ -79,7 +79,7 @@ def assemble_delivery(
         raise MediaValidationError("合片需要已生成的分段。")
     segments = tuple(clip.segment for clip in clips)
     try:
-        timeline = build_timeline(segments[-1].end_ms, [segment.end_ms for segment in segments[:-1]])
+        timeline = build_timeline(segments[-1].end_ms, [segment.end_ms for segment in segments[:-1]], segments[0].video_mode)
     except TimelineError as error:
         raise MediaValidationError(str(error)) from error
     if timeline != segments:

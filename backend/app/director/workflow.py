@@ -53,7 +53,7 @@ def prepare_video_plan(
     """Run local media analysis and director planning. References stay in the task directory."""
     if draft_attempts < 1:
         raise ValueError("导演草案尝试次数须大于零。")
-    info = validate_source_video(source)
+    info = validate_source_video(source, settings.video_mode)
     validate_product_images(product_paths)
     if len(product_paths) != len(product_image_urls):
         raise ValueError("导演商品图地址须与已校验的商品图顺序一致。")
@@ -83,12 +83,12 @@ def prepare_video_plan(
             ReviewClip(start, end, _publish_proxy(
                 publish_review_video, source, info, start, end, proxies / f"window-{index}.mp4",
             ))
-            for index, (start, end) in enumerate(review_spans(info.duration_ms), 1)
+            for index, (start, end) in enumerate(review_spans(info.duration_ms, settings.video_mode), 1)
         ]
         outline = plan_director_outline(
             client, api_key, duration_ms=info.duration_ms, evidence=evidence,
             utterances=transcript.cues, clips=clips, product_image_urls=product_image_urls,
-            market=settings.market, language=settings.language,
+            market=settings.market, language=settings.language, video_mode=settings.video_mode,
             brief="\n".join(filter(None, (settings.instruction, settings.brief))),
         )
 

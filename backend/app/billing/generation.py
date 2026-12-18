@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ApiError
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Asset, DirectorPreview, Order, PriceRule, Project, Quote, QuoteAsset, VideoJob, Wallet
-from app.editing.timeline import TimelineError, required_segment_count
+from app.editing.timeline import TimelineError, VideoMode, required_segment_count
 from app.jobs.policy import generation_snapshot, missing_model_keys
 from app.jobs.segments import attach_plan
 
@@ -23,7 +23,8 @@ def generation_inputs(database: Session, owner_id: UUID, project_id: UUID, asset
     if project is None:
         raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在或已删除。")
 
-    return generation_snapshot(database, owner_id, resolution, market, language), _validate_inputs(database, owner_id, asset_ids)
+    config = generation_snapshot(database, owner_id, resolution, market, language)
+    return config, _validate_inputs(database, owner_id, asset_ids, config["video_mode"])
 
 
 def preview_inputs(asset_ids: list[UUID], market: str, language: str, resolution: str, ratio: str, brief: str,
@@ -92,7 +93,7 @@ def queue_generation(
     asset_ids = list(database.scalars(
         select(QuoteAsset.asset_id).where(QuoteAsset.quote_id == quote_id).order_by(QuoteAsset.position)
     ))
-    _validate_inputs(database, owner_id, asset_ids)
+    _validate_inputs(database, owner_id, asset_ids, quote.video_mode)
     now = datetime.now(UTC)
     if quote.expires_at <= now:
         raise ApiError(409, "QUOTE_EXPIRED", "报价已过期，请重新获取报价。")
@@ -116,7 +117,7 @@ def queue_generation(
     database.flush()
     job = VideoJob(
         generation_config=config,
-        order_id=order.id, status="queued", progress=0, total_segments=required_segment_count(quote.duration_ms),
+        order_id=order.id, status="queued", progress=0, total_segments=required_segment_count(quote.duration_ms, quote.video_mode),
         message="排队中", created_at=now,
     )
     database.add(job)
@@ -135,7 +136,7 @@ def job_details():
     return select(VideoJob, Order, Quote).join(Order, Order.id == VideoJob.order_id).join(Quote, Quote.id == Order.quote_id)
 
 
-def _validate_inputs(database: Session, owner_id: UUID, asset_ids: list[UUID]) -> tuple[Asset, ...]:
+def _validate_inputs(database: Session, owner_id: UUID, asset_ids: list[UUID], video_mode: VideoMode) -> tuple[Asset, ...]:
     assets = {
         asset.id: asset for asset in database.scalars(
             select(Asset).where(Asset.id.in_(asset_ids), Asset.owner_id == owner_id, Asset.status == "ready")
@@ -147,7 +148,7 @@ def _validate_inputs(database: Session, owner_id: UUID, asset_ids: list[UUID]) -
     if video is None or video.kind != "video" or video.duration_ms is None or video.expires_at <= now:
         raise ApiError(422, "VIDEO_ASSET_UNAVAILABLE", "参考视频不可用，请重新上传。")
     try:
-        required_segment_count(video.duration_ms)
+        required_segment_count(video.duration_ms, video_mode)
     except TimelineError as error:
         raise ApiError(422, "VIDEO_DURATION_INVALID", str(error)) from error
 
