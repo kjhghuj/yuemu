@@ -27,6 +27,11 @@ export type Asset = {
 
 type VideoOption = { value: string; label: string };
 export type VideoOptions = {
+    video_mode: "wan3" | "happywan";
+    model_id: string;
+    min_duration_ms: number;
+    max_duration_ms: number;
+    priced_resolutions: string[];
     markets: readonly VideoOption[];
     languages: readonly VideoOption[];
     resolutions: readonly VideoOption[];
@@ -49,6 +54,8 @@ export type DirectorQuestion = { question: string; options: string[] };
 export type DirectorTurn = { role: "user" | "assistant"; text: string; questions?: DirectorQuestion[] };
 export type DirectorReply = { reply: string; brief: string; questions: DirectorQuestion[] };
 export type DirectorPreview = {
+    video_mode: "wan3" | "happywan";
+    estimated_fen: number | null;
     preview_id: string | null;
     warnings: string[];
     segments: {

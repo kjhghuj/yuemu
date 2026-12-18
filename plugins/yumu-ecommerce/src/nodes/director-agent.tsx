@@ -34,7 +34,7 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
                     <span className="line-clamp-2 break-all leading-5">{current?.messages.at(-1)?.text || "点击与导演对话"}</span>
                 </span>
                 <span className="truncate" style={{ color: theme.node.muted }}>
-                    {current?.preview ? `已预览 ${current.preview.segments.length} 段分镜` : ready ? `参考视频 · ${request.image_asset_ids.length} 张商品图` : "请连接参考视频和商品图"}
+                    {current?.preview?.video_mode === "happywan" ? "已预览 HappyWan 全片方案" : current?.preview ? `已预览 ${current.preview.segments.length} 段分镜` : ready ? `参考视频 · ${request.image_asset_ids.length} 张商品图` : "请连接参考视频和商品图"}
                 </span>
             </button>
         </DirectorPopover>

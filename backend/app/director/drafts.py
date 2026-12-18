@@ -29,7 +29,7 @@ PRODUCT_DIRECTION = (
     "按原片顺序写明景别和视角、谁从何处接触商品、商品移动方向与落点、镜头如何跟随或保持固定。"
     "区分主体运动与相机运动，只描述原片已有的变化。明确哪些区域替换、哪些保留，遮挡解除前后形状、比例、标识和光影须连续。"
     "看不清的字样和材质不猜测，不新增镜头、演示动作、价格或未经证实的功效。"
-    "按 Wan3 视频编辑任务组织内容，先明确底片和修改目标，再依次描述商品替换、画面文字清除、字幕替换、声音层和画面约束。"
+    "明确底片和修改目标，说明商品替换、画面文字清除、字幕替换、声音层和画面约束。"
     "商品由多个部件组成时，从可辨认的连接点沿固定方向描述部件顺序、相对大小、颜色和表面反光。"
     "区分商品与包装、道具、背景，辅图仅用于标注的细节。参考片无声，不声称听到或能直接保留原声。"
 )
@@ -108,7 +108,7 @@ def draft_wan_segment(
     if type(ordinal) is not int or not 1 <= ordinal <= len(outline.timeline.segments):
         raise ValueError("导演片段序号无效。")
     if settings.resolution not in RESOLUTIONS or settings.ratio not in RATIOS:
-        raise ValueError("导演使用的 Wan3 分辨率或画幅无效。")
+        raise ValueError("导演使用的分辨率或画幅无效。")
 
     segment = outline.timeline.segments[ordinal - 1]
     start, end = segment.start_ms, segment.end_ms
@@ -143,7 +143,15 @@ def draft_wan_segment(
         "visible_subtitles": visible,
         "source_utterances": matching,
     }
-    response = _request(client, api_key, DRAFT_RULES % (ordinal, duration_ms), packet, silent_clip_url, product_image_urls)
+    rules = DRAFT_RULES % (ordinal, duration_ms)
+    if settings.video_mode == "happywan":
+        packet["review_windows"] = [w for w in outline.review_windows if w["readable"]]
+        rules = (
+            "为 HappyWan 一次生成全片。只返回一条全片草案，段内时间就是全片时间。复核窗有重叠，按时间去重。"
+            "保持人物身份、场景、商品、光影和口播音色连续。按原片顺序精炼为最多 24 个连续镜头组，"
+            "相邻短镜头可合写但不遗漏动作和替换范围。"
+        ) + rules.replace("不使用原片绝对时间或向上取整后的时间", "不使用向上取整后的时间")
+    response = _request(client, api_key, rules, packet, silent_clip_url, product_image_urls)
     usage = [DirectorUsage("draft", response.request_id, response.usage)]
     rows = response.document.get("segments")
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
@@ -266,6 +274,23 @@ def build_wan_prompt(draft: SegmentDraft, settings: DirectorSettings) -> str:
             f"取整余量 {seconds(duration_ms)}–{seconds(requested_ms)} 冻结末帧并静音，"
             f"无新动作、字幕或台词。{tail}"
         )
+    if settings.video_mode == "happywan":
+        images = "、".join(f"@图{i}" for i in range(1, draft.image_count + 1))
+        lock = re.sub(r"<图片(\d+)>", r"@图\1", spec["product_lock"])
+        shots = "\n".join(
+            f'{seconds(shot["start_ms"])}–{seconds(shot["end_ms"])} {shot["direction"]}。{shot["replacement"]}'
+            for shot in draft.shots
+        )
+        shots = re.sub(r"<图片(\d+)>", r"@图\1", shots).replace("<视频1>", "@视频1")
+        sections = (
+            ("一、参考素材", f"@视频1 为完整无声底片。商品图按顺序为{images}。以 @图1 锁定款式，辅助图仅补充标注细节。"),
+            ("二、全片一致性", f"{draft.role}。{lock}\n保持人物、场景、光影、机位与剪辑节奏，除指定替换外保留原片。"),
+            ("三、全片分镜与商品替换", shots),
+            ("四、声音设计", audio + ("\n已有声音保持统一音色与声场，按原片节奏自然衔接。" if settings.audio else "")),
+            ("五、字幕与画面文字", "\n".join([cleanup, *captions])),
+            ("六、生成约束", "\n".join(filter(None, constraints))),
+        )
+        return "\n\n".join(f"{name}\n{value}" for name, value in sections)
     sections = (
         ("一、商品替换", product), ("二、画面文字清除", cleanup), ("三、字幕替换", "\n".join(captions)),
         ("四、声音层", audio), ("五、画面约束", "\n".join(filter(None, constraints))),

@@ -89,7 +89,7 @@ def _prepare_plan(
 ) -> None:
     plan, references = prepare_plan_media(
         services, DirectorSettings(quote.market, quote.language, quote.resolution, quote.ratio, quote.brief,
-                                   instruction=instruction), assets, folder, prefix, deadline,
+                                   instruction=instruction, video_mode=quote.video_mode), assets, folder, prefix, deadline,
     )
     store_plan(database, lease, plan, references)
     if all(segment.wan_prompt is not None for segment in plan.segments):

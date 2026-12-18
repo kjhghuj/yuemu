@@ -62,7 +62,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const { market, language, resolution, ratio } = optionsOf(ctx.node);
     const active = Boolean(job && JOB_ACTIVE.includes(job.status));
     const pending = Boolean(data.pendingKey && data.pendingQuoteId);
-    const signature = JSON.stringify([inputs.videoAssetId, inputs.imageAssetIds, inputs.imageNotes, market, language, resolution, ratio, data.brief]);
+    const signature = JSON.stringify([inputs.videoAssetId, inputs.imageAssetIds, inputs.imageNotes, market, language, resolution, ratio, data.brief, options?.model_id, options?.video_mode]);
     const supported = options?.markets.some((item) => item.value === market) && options.languages.some((item) => item.value === language)
         && options.resolutions.some((item) => item.value === resolution) && options.ratios.includes(ratio);
     const patch = (value: Partial<GeneratorData>) => void save<GeneratorData>(ctx, value).catch(() => undefined);
@@ -129,11 +129,12 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const price = quote.signature === signature && brief === data.brief ? quote.value : null;
     const approved = data.approvedPreviewId;
     const changed = approved && (!data.director || data.director.preview?.preview_id !== approved || data.director.brief !== brief?.trim()
+        || data.director.preview?.video_mode !== options?.video_mode || data.director.preview?.segments[0]?.parameters.model !== options?.model_id
         || !ready || data.director.context !== directorContext(generationInput(ctx)));
     const optionError = options === null ? "无法获取生成选项" : options && !options.resolutions.length
         ? "当前暂停接单" : options && !supported ? "请重新选择可用的生成参数" : null;
     return (
-        <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="SV 电商视频" status={
+        <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label={!options || active ? "SV 电商视频" : options.video_mode === "happywan" ? "HappyWan 全片生成" : "Wan3 分段生成"} status={
             active && job && <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span>
         }>
             <DirectorPopover ctx={ctx} jobActive={active || pending || submitting}>
@@ -148,7 +149,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                 <Options theme={theme} label="画幅" value={ratio} options={(options?.ratios ?? []).map((ratio) => ({ value: ratio, label: ratio }))} columns={3} onChange={(ratio) => patch({ ratio })} />
                 {approved ? (
                     <p role="status" className={changed ? "text-destructive" : "text-muted-foreground"}>
-                        {changed ? "方案已变化，请在导演对话中重新确认或恢复自动分镜。" : `已采用导演方案 · ${data.director?.preview?.segments.length} 段，按预览原文生成`}
+                        {changed ? "方案已变化，请在导演对话中重新确认或恢复自动分镜。" : options?.video_mode === "happywan" ? "已采用全片方案，按预览原文生成" : `已采用导演方案 · ${data.director?.preview?.segments.length} 段，按预览原文生成`}
                     </p>
                 ) : <Textarea
                     value={brief}
@@ -179,7 +180,9 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                 ) : (
                     <>
                         <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl border px-3 py-2" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
-                            <Stat label="成片时长" value={`${(price.duration_ms / 1000).toFixed(1)} 秒`} />
+                            <Stat label="成片时长" value={`${price.duration_ms / 1000} 秒`} />
+                            <Stat label="计费时长" value={`${price.billable_seconds} 秒`} />
+                            <Stat label="视频模型" value={price.model_id} />
                             <Stat label="单价" value={`${formatFen(price.unit_price_fen)}/秒`} />
                             <Stat label="预计费用" value={formatFen(price.total_fen)} strong />
                             <Stat label="可用余额" value={formatFen(price.available_balance_fen)} />

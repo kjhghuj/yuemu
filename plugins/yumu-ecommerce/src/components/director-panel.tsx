@@ -5,7 +5,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
-import { api, type DirectorTurn, type VideoQuoteRequest } from "@infinite-canvas/yumu-client";
+import { api, formatFen, type DirectorTurn, type VideoQuoteRequest, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput, withImageNotes } from "../lib/generation";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
@@ -62,7 +62,18 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const settingsVersion = useRef(0);
     const assetReady = !!request.video_asset_id && request.image_asset_ids.length > 0;
     const locked = !!busy || jobActive || !assetReady;
-    const preview = draft.preview?.segments.every((segment) => segment.parameters) ? draft.preview : undefined;
+    const [video, setVideo] = useState<Pick<VideoOptions, "video_mode" | "model_id">>();
+    useEffect(() => {
+        let current = true;
+        void api.getVideoOptions().then((options) => {
+            if (current) setVideo((previous) => previous ?? options);
+        }).catch(() => undefined);
+        return () => { current = false; };
+    }, []);
+    const preview = video && draft.preview?.video_mode === video.video_mode
+        && draft.preview.segments.every((s) => s.parameters?.model === video.model_id) ? draft.preview : undefined;
+    const whole = video?.video_mode === "happywan";
+    const target = !video ? "视频" : whole ? "HappyWan" : "Wan3";
     const adopted = !!preview?.preview_id && data.approvedPreviewId === preview.preview_id;
     const { theme } = ctx;
     const scope = ctx.scope.signal;
@@ -154,6 +165,8 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                 next = { context, messages: [...messages, reply], brief: result.brief.trim() };
             } else {
                 const plan = await api.directorPreview(withImageNotes({ ...current, brief }), signal);
+                signal.throwIfAborted();
+                setVideo({ video_mode: plan.video_mode, model_id: plan.segments[0].parameters.model });
                 next = { ...draft, brief, preview: plan };
             }
             signal.throwIfAborted();
@@ -261,10 +274,10 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                         setTab("plan");
                                         if (!preview) void run("preview");
                                     }}>
-                                    <ListVideo />{preview ? "查看 Wan3 提示词和参数" : "输出 Wan3 提示词"}
+                                    <ListVideo />{preview ? `查看 ${target} 提示词和参数` : `输出 ${target} 提示词`}
                                 </Button>
                                 {!preview && <span className="text-xs" style={{ color: theme.node.muted }}>
-                                    {message ? "请先发送本轮修改" : "按镜头分段，可复制五层正文和建议参数"}
+                                    {message ? "请先发送本轮修改" : whole ? "全片一次生成，可复制完整时间轴和参数" : "可复制分镜正文和建议参数"}
                                 </span>}
                             </div>}
                         </div>
@@ -337,30 +350,33 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                     onChange={(event) => { setDraft({ ...draft, brief: event.target.value, preview: undefined }); setNotice(""); }} />
                             </label>
                             <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="mr-auto text-sm font-medium">Wan3 五层提示词</h3>
+                                <h3 className="mr-auto text-sm font-medium">{target} {whole ? "全片" : "分镜"}提示词</h3>
                                 {preview?.preview_id && <Button type="button" size="xs" variant="ghost" disabled={!!busy} onClick={() => void copy(
-                                    preview.segments.map((s) => `第 ${s.ordinal} 段\n\n${s.prompt}\n\n建议参数\n${JSON.stringify(s.parameters, null, 2)}`).join("\n\n"),
+                                    preview.segments.map((s) => `${whole ? "全片" : `第 ${s.ordinal} 段`}\n\n${s.prompt}\n\n建议参数\n${JSON.stringify(s.parameters, null, 2)}`).join("\n\n"),
                                     "全部提示词和参数",
                                 )}><Copy />复制全部</Button>}
                                 <Button type="button" size="xs" variant="ghost" disabled={locked || !draft.brief.trim() || !!message} onClick={() => void run("preview")}>
-                                    {busy === "preview" ? <><Spinner />正在分镜…</> : preview ? "重新预览" : "输出 Wan3 提示词"}
+                                    {busy === "preview" ? <><Spinner />正在分镜…</> : preview ? "重新预览" : `输出 ${target} 提示词`}
                                 </Button>
                             </div>
                             {!!message && !sent && <p className="text-xs" style={{ color: theme.node.muted }}>请先发送或清空对话里的草稿和选项。</p>}
-                            {!preview && !message && <p className="text-xs" style={{ color: theme.node.muted }}>按原片逐段整理商品替换、文字清除、字幕、声音和画面约束。</p>}
+                            {!preview && !message && <p className="text-xs" style={{ color: theme.node.muted }}>
+                                {video && draft.preview ? "视频模型已切换，请重新预览。" : "根据原片整理商品替换、文字清除、字幕、声音和画面约束。"}
+                            </p>}
                             {preview && <p className="text-xs leading-relaxed" style={{ color: theme.node.muted }}>
-                                每段单独使用。视频 1 为对应的无声片段，图片 1 为商品主图。建议参数按当前视频渠道填写，段内时间从零开始。
+                                {whole ? "全片一次生成，@视频1 为完整无声参考视频，@图1 为商品主图。" : "每段单独使用。视频 1 为对应的无声片段，图片 1 为商品主图，段内时间从零开始。"}
+                                {preview.estimated_fen == null ? "当前清晰度未定价，暂不能下单。" : `预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
                             </p>}
                             {preview?.warnings.map((warning, index) => <p key={index} className="text-xs" style={{ color: theme.node.muted }}>{warning}</p>)}
                             {preview?.segments.map((segment) => (
                                 <article key={segment.ordinal} className="space-y-2 border-t pt-3 text-sm" style={{ borderColor: theme.node.stroke }}>
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <h4 className="font-medium">第 {segment.ordinal} 段</h4>
+                                        <h4 className="font-medium">{whole ? "全片" : `第 ${segment.ordinal} 段`}</h4>
                                         <span className="mr-auto text-xs tabular-nums" style={{ color: theme.node.muted }}>
                                             原片 {(segment.start_ms / 1000).toFixed(3)} – {(segment.end_ms / 1000).toFixed(3)} 秒
                                         </span>
                                         {segment.prompt && <Button type="button" size="sm" variant="ghost" disabled={!!busy}
-                                            onClick={() => void copy(segment.prompt!, `第 ${segment.ordinal} 段提示词`)}><Copy />复制提示词</Button>}
+                                            onClick={() => void copy(segment.prompt!, whole ? "全片提示词" : `第 ${segment.ordinal} 段提示词`)}><Copy />复制提示词</Button>}
                                     </div>
                                     {segment.issue && <p className="text-destructive">{segment.issue}</p>}
                                     {segment.prompt && <>
@@ -368,7 +384,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                             <div className="flex items-center justify-between gap-2">
                                                 <span className="font-medium">建议参数</span>
                                                 <Button type="button" size="xs" variant="ghost" disabled={!!busy} title="复制 JSON 参数"
-                                                    onClick={() => void copy(JSON.stringify(segment.parameters, null, 2), `第 ${segment.ordinal} 段参数`)}><Copy />复制参数</Button>
+                                                    onClick={() => void copy(JSON.stringify(segment.parameters, null, 2), whole ? "全片参数" : `第 ${segment.ordinal} 段参数`)}><Copy />复制参数</Button>
                                             </div>
                                             <div className="flex flex-wrap gap-x-4 gap-y-1 py-1 tabular-nums">
                                                 <span className="min-w-0 break-all">{segment.parameters.model}</span>
@@ -384,7 +400,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                         </div>
                         {ctx.node.type === TYPES.generator && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
                             {data.approvedPreviewId && <Button type="button" size="xs" variant="ghost" disabled={!!busy || jobActive} onClick={() => void run("reset")}>恢复自动分镜</Button>}
-                            <Button type="button" size="sm" disabled={locked || adopted || !!message || !preview?.preview_id} onClick={() => void run("apply")}><Check />{adopted ? "已采用" : "采用分段方案"}</Button>
+                            <Button type="button" size="sm" disabled={locked || adopted || !!message || !preview?.preview_id} onClick={() => void run("apply")}><Check />{adopted ? "已采用" : whole ? "采用全片方案" : "采用分段方案"}</Button>
                         </footer>}
                     </TabsContent>
                     <TabsContent value="settings" className="thin-scrollbar min-h-40 overflow-y-auto overscroll-contain px-1 py-3">

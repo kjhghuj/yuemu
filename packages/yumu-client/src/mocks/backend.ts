@@ -229,7 +229,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             if (!(video ? videoTypes : imageTypes).includes(meta.content_type)) fail(422, video ? "只支持 MP4、MOV 格式的视频" : "只支持 JPG、PNG、WebP 格式的图片");
             if (video && meta.size > 512 * 1024 * 1024) fail(422, "视频不能超过 512 MB");
             if (!video && meta.size > 30 * 1024 * 1024) fail(422, "图片不能超过 30 MB");
-            if (video && meta.duration_ms !== undefined && (meta.duration_ms < 2000 || meta.duration_ms >= 45_000)) fail(422, "视频时长需在 2 秒到 45 秒之间");
+            if (video && meta.duration_ms !== undefined && (meta.duration_ms < 2000 || meta.duration_ms > 45_000)) fail(422, "视频时长需在 2 秒到 45 秒之间");
             let { width, height } = meta;
             if (!video && !width) {
                 const bitmap = await createImageBitmap(file).catch(() => null);
@@ -252,7 +252,12 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             return Promise.all(owned(state.assets, (await currentUser()).id).map(publicAsset));
         },
         async getVideoOptions() {
-            return { markets: VIDEO_MARKETS, languages: VIDEO_LANGUAGES, resolutions: VIDEO_RESOLUTIONS, ratios: VIDEO_RATIOS };
+            await ready;
+            const { model, video_mode } = state.models[0];
+            return { model_id: model, video_mode: video_mode ?? "happywan", min_duration_ms: 2000,
+                max_duration_ms: video_mode === "wan3" ? 44997 : 45000,
+                priced_resolutions: state.prices.filter((p) => p.model_id === model).map((p) => p.resolution),
+                markets: VIDEO_MARKETS, languages: VIDEO_LANGUAGES, resolutions: VIDEO_RESOLUTIONS, ratios: VIDEO_RATIOS };
         },
         directorChannel: closedChannels,
         async directorChat() { throw new ApiError(503, "演示模式没有接入 AI 导演。"); },
@@ -290,7 +295,8 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             const wallet = state.wallets[user.id];
             if (wallet.available_fen < entry.quote.total_fen) fail(422, "余额不足，请先充值");
             const durationMs = entry.quote.duration_ms;
-            const segments = durationMs < 15_000 ? 1 : durationMs < 30_000 ? 2 : 3;
+            if (entry.quote.model_id !== state.models[0].model) fail(409, "模型已切换，请重新报价");
+            const segments = entry.quote.video_mode === "happywan" ? 1 : Math.floor(durationMs / 15_000) + 1;
             entry.used = true;
             wallet.available_fen -= entry.quote.total_fen;
             wallet.frozen_fen += entry.quote.total_fen;

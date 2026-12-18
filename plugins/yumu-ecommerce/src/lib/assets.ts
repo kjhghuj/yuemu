@@ -21,7 +21,7 @@ export async function uploadChecked(file: File, signal?: AbortSignal, onProgress
         if (problem) throw new Error(problem);
         const media = await probeVideo(file);
         signal?.throwIfAborted();
-        if (media.durationMs < REFERENCE_VIDEO.minDurationMs || media.durationMs >= REFERENCE_VIDEO.maxDurationMs) throw new Error("视频时长需在 2 秒到 45 秒之间");
+        if (media.durationMs < REFERENCE_VIDEO.minDurationMs || media.durationMs > REFERENCE_VIDEO.maxDurationMs) throw new Error("视频时长需在 2 秒到 45 秒之间");
         return uploadAsset(
             file,
             {

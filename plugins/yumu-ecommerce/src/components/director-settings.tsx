@@ -106,7 +106,7 @@ export function DirectorSettings({ onBack, onSaved, saving, setSaving }: {
         : models?.filter((name) => name.toLowerCase().includes(search));
     return (
         <div className="space-y-4">
-            <p className="text-xs text-muted-foreground">设置用于当前账号的导演对话、分镜和审核，不会更改 Wan3 渠道。</p>
+            <p className="text-xs text-muted-foreground">设置用于当前账号的导演对话、分镜和审核，不会更改视频生成渠道。</p>
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-y py-3 text-sm">
                 <span className="text-muted-foreground">当前导演模型</span>
                 <span className="min-w-0 font-medium break-all">{hasPersonalKey ? currentModel : "平台默认"}</span>
