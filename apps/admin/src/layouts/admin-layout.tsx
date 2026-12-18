@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import {
     Clapperboard, Coins, Cpu, ExternalLink, LayoutDashboard, LogOut, Moon, ScanEye, ScrollText, Settings2, Sun, Ticket, Users, Wallet, WandSparkles,
 } from "lucide-react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
@@ -28,6 +28,7 @@ export default function AdminLayout() {
     const user = useAuthStore((state) => state.user);
     const dark = useThemeStore((state) => state.baseTheme === "dark");
     const navigate = useNavigate();
+    const { pathname } = useLocation();
     const toggleTheme = () => useThemeStore.getState().setTheme(dark ? "light" : "dark");
     const logout = async () => {
         await useAuthStore.getState().logout();
@@ -35,8 +36,8 @@ export default function AdminLayout() {
     };
     const themeTitle = dark ? "切换为浅色主题" : "切换为深色主题";
     return (
-        <div className="flex min-h-dvh flex-col bg-background text-foreground md:flex-row">
-            <aside className="sticky top-0 z-20 flex w-full shrink-0 flex-col border-b border-border bg-background md:h-dvh md:w-60 md:border-r md:border-b-0">
+        <div className="flex h-dvh flex-col bg-background text-foreground md:flex-row">
+            <aside className="flex min-h-0 w-full shrink-0 flex-col border-b border-border bg-background md:w-52 md:border-r md:border-b-0 lg:w-60">
                 <div className="flex items-center justify-between gap-3 px-4 pt-3 md:py-4">
                     <Link to="overview" className="flex min-w-0 items-center gap-2 rounded-md text-base font-medium tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
                         <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-gradient-to-br from-brand to-electric text-white">
@@ -50,7 +51,7 @@ export default function AdminLayout() {
                         <Button variant="ghost" size="icon-sm" aria-label="退出登录" onClick={() => void logout()}><LogOut /></Button>
                     </div>
                 </div>
-                <nav aria-label="管理导航" className="flex gap-1 overflow-x-auto px-3 py-2 md:flex-col md:py-3">
+                <nav aria-label="管理导航" className="flex min-h-0 gap-1 overflow-x-auto px-3 py-2 md:flex-col md:overflow-y-auto md:py-3">
                     {nav.map(({ to, label, icon: Icon }) => (
                         <NavLink
                             key={to}
@@ -75,9 +76,11 @@ export default function AdminLayout() {
                     </div>
                 </div>
             </aside>
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {mockMode ? <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">演示模式：后端尚未接入，当前使用模拟接口，数据只保存在本浏览器。</p> : null}
-                <main className="min-w-0 flex-1 px-4 py-6 sm:px-8"><Outlet /></main>
+                <main key={pathname} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
+                    <div className="mx-auto max-w-screen-2xl"><Outlet /></div>
+                </main>
             </div>
         </div>
     );

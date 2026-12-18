@@ -32,9 +32,8 @@ export default function JobsPage() {
     }, [active, reload]);
     return (
         <>
-            <AdminPage title="视频任务" description="全部用户的生成任务，按订单查看分段进度和费用。">
-                <Button variant="outline" size="sm" onClick={reload}><RefreshCw />刷新</Button>
-            </AdminPage>
+            <AdminPage title="视频任务" description="全部用户的生成任务，按订单查看分段进度和费用。"
+                actions={<Button variant="outline" size="sm" onClick={reload}><RefreshCw />刷新</Button>} />
             {admin.jobs && <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <Tabs value={filter} onValueChange={setFilter}>
                     <TabsList>

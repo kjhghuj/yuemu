@@ -20,7 +20,7 @@ export default function DirectorsPage() {
     return (
         <AdminPage title="导演管理" description="导演决定成片的提示词与剪辑规则，并限定适用的语言与市场。">
             <ListState data={data} failed={failed} onRetry={reload}>
-                <div className="grid gap-4 xl:grid-cols-2">
+                <div className="grid min-w-0 grid-cols-1 gap-4">
                     {data?.map((director) => (
                         <Panel key={director.id} className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
                             <div className="min-w-0 flex-1 basis-64">

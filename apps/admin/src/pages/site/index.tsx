@@ -14,9 +14,9 @@ export default function SitePage() {
     }, [data]);
     const dirty = JSON.stringify(form) !== JSON.stringify(data);
     return (
-        <AdminPage title="网站设置" description="前台展示的 Logo、公告、客服联系方式，以及各充值商品的购买链接。">
-            <Button disabled={busy || !form || !dirty} onClick={() => form && void run(() => admin.saveSite(form), "网站设置已保存", reload)}>保存设置</Button>
-            <Panel className="max-w-3xl">
+        <AdminPage title="网站设置" description="前台展示的 Logo、公告、客服联系方式，以及各充值商品的购买链接。"
+            actions={<Button disabled={busy || !form || !dirty} onClick={() => form && void run(() => admin.saveSite(form), "网站设置已保存", reload)}>保存设置</Button>}>
+            <Panel>
                 <ListState data={form} failed={failed} onRetry={reload}>
                     {form ? (
                         <div className="grid gap-6 px-5 py-5">

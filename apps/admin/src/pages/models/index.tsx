@@ -39,12 +39,12 @@ export default function ModelsPage() {
     const canSave = changes.length > 0 && changes.every(({ endpoint, modelId, moved, key }) =>
         endpoint.trim() && modelId.trim() && (!moved || key.trim()));
     return (
-        <AdminPage title="模型管理" description="配置视频生成使用的模型、渠道与接单规则。">
-            {admin.generation && <div className="flex flex-wrap gap-2">
+        <AdminPage title="模型管理" description="配置视频生成使用的模型、渠道与接单规则。"
+            actions={admin.generation && <>
                 <Button variant="outline" onClick={() => setSettings("limits")}>接单限制</Button>
                 <Button variant="outline" onClick={() => setSettings("channels")}>余额与重做费用</Button>
-                {settings && <GenerationDialog mode={settings} api={admin.generation} onClose={() => setSettings(undefined)} />}
-            </div>}
+            </>}>
+            {settings && admin.generation && <GenerationDialog mode={settings} api={admin.generation} onClose={() => setSettings(undefined)} />}
             <ListState data={data} failed={failed} onRetry={reload}>
                 {admin.generation && data && (
                     <Panel className="w-full space-y-4 p-5">
