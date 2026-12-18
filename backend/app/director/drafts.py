@@ -49,7 +49,9 @@ DRAFT_RULES = PRODUCT_DIRECTION + (
     '相邻镜头首尾相接，不使用原片绝对时间或向上取整后的时间。所有可选文字字段没有内容时返回空字符串。'
     '没有核准宣称时 facts_used 为 []。不添加字幕时 subtitle 为 {"mode":"none","style":"","cues":[],"pending":false}。'
     '字幕只依据画面可见原文和已核准时间点，用户提供的字幕逐字保留。画面指令不重复台词或字幕。'
-    '按指定语言给口播安排时间窗，原声和前段口播仅作为证据。'
+    'voice_suppressed 为 true 时不生成口播，voiceover 和 voice_style 为空串，voice_window 为 null。'
+    'voice_required 为 true 时必须提供指定语言的单行逐字台词，voice_window 含整数 start_ms 和 end_ms，'
+    '按每秒最多 5 个汉字或 2.5 个英文词安排。原声和前段口播仅作为证据。'
     '宣称限 facts 中的核准内容，facts_used 写原文摘录。'
     '只返回一个 JSON 对象，不加代码围栏或解释。以下示例按单镜头展示，按实际镜头拆分。'
     '{"segments":[{"ordinal":%d,"role":"段落任务","shots":'
@@ -198,7 +200,7 @@ def draft_wan_segment(
         except DirectorResponseError:
             issues.append("导演未返回完整的口播修正方案。")
         if not voice:
-            issues.append("本段要求生成口播，台词或朗读时间尚待补全。")
+            issues.append("需要口播，请在创作要求中补充所选语言的简短台词，或明确写「不生成口播」后重新预览。")
     warnings.extend(issues)
     if window and _explicit_voice(fields["audio_direction"]) is False:
         fields["audio_direction"] = ""

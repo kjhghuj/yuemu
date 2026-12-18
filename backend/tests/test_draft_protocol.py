@@ -10,6 +10,25 @@ from app.providers.glm import DirectorResponseError
 
 
 class WanDraftProtocolTest(unittest.TestCase):
+    def test_happywan_negative_voice_list_needs_no_voice_repair(self):
+        settings = DirectorSettings("PH", "en", "720p", "9:16",
+                                    "声音层不开启任何口播（用户明确否定口播）。不启用口播或 AI 配音，保留原片音轨与BGM。",
+                                    video_mode="happywan")
+
+        def handle(request):
+            instruction = json.loads(request.content)["messages"][1]["content"][-1]["text"]
+            packet = json.loads(instruction.splitlines()[-2])
+            self.assertFalse(packet["voice_required"])
+            self.assertTrue(packet["voice_suppressed"])
+            return self.reply({"segments": [{**self.draft_row(), "voiceover": "Unwanted voice."}]})
+
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            draft = self.request(client, settings)
+        self.assertEqual(len(draft.usage), 1)
+        self.assertFalse(draft.voiceover)
+        self.assertIsNone(draft.edit_spec["voice_window"])
+        self.assertIn("不生成口播", build_wan_prompt(draft, settings))
+
     def test_invalid_narration_can_use_requested_checked_captions_without_another_call(self):
         row = self.draft_row()
         row.update(voiceover="Free shipping.", voice_style="温柔女声",

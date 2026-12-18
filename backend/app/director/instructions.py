@@ -80,14 +80,14 @@ def _explicit_subtitle_mode(*texts):
 def _explicit_voice(value):
     if not value:
         return None
-    term = r'(?:口播|配音|女声|男声|画外音|旁白|voice[- ]?over|narration)'
+    term = r'(?:AI\s*)?(?:口播|配音|女声|男声|画外音|旁白|voice[- ]?over|narration)'
     old_voice = (r'(?:去除|移除|删除|清除|不要|不保留|消除)\s*(?:视频中?的?|全片的?)?\s*'
                  r'(?:原片的?|原来的?|原有的?|原|旧)\s*(?:全部|所有)?\s*(?:人声|口播|配音|画外音|旁白)')
     value = re.sub(old_voice, '', value, flags=re.I)
     value = re.sub(r'(?:原片的?|原有的?|原|旧)\s*(?:口播|配音|画外音|旁白)', '', value, flags=re.I)
-    negative = (r'全片静音|整段静音|(?:无配音|无口播)(?!素材|文件|参考)|'
-                r'(?:不要|无需|不需要|不加|不添加|不生成|禁止|关闭|取消|去掉|去除)'
-                r'\s*(?:任何|新增|新的?|英文|英语|生成|添加){0,3}\s*(?:字幕\s*[和与或、及]\s*)?'
+    negative = (r'全片静音|整段静音|无' + term + r'(?!素材|文件|参考)|'
+                r'(?:不要|无需|不需要|不加|不添加|不生成|不启用|不开启|不使用|不做|禁止|关闭|取消|去掉|去除|否定)'
+                r'\s*(?:任何|新增|新的?|英文|英语|生成|添加|开启|启用|使用){0,3}\s*(?:字幕\s*[和与或、及]\s*)?'
                 + term + rf'(?:\s*(?:和|与|或|、)?\s*{term})*' +
                 r'|\b(?:no|without) (?:new )?(?:voice[- ]?over|narration)\b')
     matched = list(re.finditer(rf'(?P<off>{negative})|{term}', value, re.I))
