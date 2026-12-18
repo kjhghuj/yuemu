@@ -151,10 +151,11 @@ export function DirectorSettings({ onBack, onSaved, saving, setSaving }: {
                     <p className="-mt-2 text-xs text-muted-foreground">粘贴密钥或按 Enter 获取模型。保存后，密钥由悦目助手后端加密存储。</p>
                     <div className="flex items-center justify-between gap-2">
                         <label htmlFor={modelId} className="text-sm font-medium">导演模型</label>
-                        <Button type="button" size="xs" variant="ghost" disabled={!ready || listing} onClick={() => void fetchModels(key)}>
-                            {listing ? <Spinner /> : <RefreshCw />}获取模型
+                        <Button type="button" size="sm" variant="outline" disabled={!ready || listing} onClick={() => void fetchModels(key)}>
+                            {listing ? <Spinner /> : <RefreshCw />}获取模型列表
                         </Button>
                     </div>
+                    {!hasPersonalKey && !ready && <p className="-mt-2 text-xs text-muted-foreground">平台模型由管理员设置。填写个人端点和密钥后，可获取个人渠道的模型列表。</p>}
                     <Input id={modelId} className="-mt-2" value={model} placeholder="搜索模型或手动填写模型 ID" spellCheck={false}
                         onChange={(event) => setModel(event.target.value)} />
                     {listing && <p role="status" className="-mt-2 text-xs text-muted-foreground">正在获取模型列表…</p>}

@@ -19,6 +19,7 @@ export default function ModelsPage() {
     const [drafts, setDrafts] = useState<Record<string, Connection>>({});
     const [settings, setSettings] = useState<"limits" | "channels">();
     const [model, setModel] = useState<ModelSave | null>(null);
+    const [editModels, setEditModels] = useState<string[]>();
     const { busy, run } = useAdminAction();
     const valid = Boolean(model?.name.trim() && model.provider.trim() && model.model.trim());
     const patch = (value: Partial<ModelSave>) => setModel((current) => current && { ...current, ...value });
@@ -37,6 +38,8 @@ export default function ModelsPage() {
     });
     const video = connections.find(({ item }) => item.id === "wan");
     const changes = connections.filter((row) => row.dirty);
+    const editingDirector = admin.generation && model?.id === "glm";
+    const directorDirty = changes.some(({ item }) => item.id === "glm");
     const canSave = changes.length > 0 && changes.every(({ endpoint, modelId, moved, key }) =>
         endpoint.trim() && modelId.trim() && (!moved || key.trim()));
     return (
@@ -93,7 +96,7 @@ export default function ModelsPage() {
                                                     change(item.id, { candidates: undefined });
                                                     const ids = await admin.discoverModels({ id: item.id, endpoint: endpoint.trim(), api_key: key.trim() || undefined });
                                                     change(item.id, { candidates: ids });
-                                                }, "已获取模型列表")}>获取模型</Button>
+                                                }, "已获取模型列表")}>{item.id === "glm" ? "获取模型列表" : "获取模型"}</Button>
                                         </div>
                                         {candidates && modelId.trim() && !candidates.includes(modelId.trim()) && (
                                             <p role="status" className="text-xs text-muted-foreground">渠道列表中没有当前 ID，请核对模型名称和令牌权限。</p>
@@ -112,6 +115,7 @@ export default function ModelsPage() {
                             <Button disabled={busy || !canSave} onClick={() => {
                                 const updates = changes.map(({ item, endpoint, modelId, key, mode }) => ({
                                     ...toSave(item), video_mode: mode, endpoint: endpoint.trim(), model: modelId.trim(), api_key: key.trim() || undefined,
+                                    name: item.id === "glm" && item.name === item.model ? modelId.trim() : item.name,
                                 }));
                                 void run(() => admin.saveModels(updates), "模型端点与密钥已保存", () => { setDrafts({}); reload(); });
                             }}>保存配置</Button>
@@ -137,7 +141,11 @@ export default function ModelsPage() {
                                     disabled={busy}
                                     onCheckedChange={(enabled) => void run(() => admin.saveModels([{ ...toSave(item), enabled }]), enabled ? "已启用模型" : "已停用模型", reload)}
                                 />
-                                <Button variant="outline" size="sm" onClick={() => setModel(toSave(item))}>编辑</Button>
+                                <Button variant="outline" size="sm" onClick={() => {
+                                    setEditModels(undefined);
+                                    if (item.id === "glm" && !directorDirty) change("glm", { model: undefined });
+                                    setModel(toSave(item));
+                                }}>编辑</Button>
                             </div>
                         </Panel>
                     ))}
@@ -147,7 +155,9 @@ export default function ModelsPage() {
                 <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>编辑模型渠道</DialogTitle>
-                        <DialogDescription>{admin.generation ? "可修改名称和说明。端点、模型 ID 和密钥请在页面顶部配置。" : "密钥留空表示保持原值。"}</DialogDescription>
+                        <DialogDescription>{!admin.generation ? "密钥留空表示保持原值。" : model?.id === "glm"
+                            ? "使用已保存的导演端点和密钥获取模型，选择后点击保存，对平台新请求生效。"
+                            : "可修改名称和说明。端点、模型 ID 和密钥请在页面顶部配置。"}</DialogDescription>
                     </DialogHeader>
                     {model ? (
                         <div className="grid gap-4">
@@ -159,6 +169,17 @@ export default function ModelsPage() {
                             </Field>
                             <Field label="模型标识" htmlFor="model-id">
                                 <Input id="model-id" value={model.model} className="font-mono" readOnly={!!admin.generation} onChange={(event) => patch({ model: event.target.value })} />
+                                {editingDirector && (
+                                    <Button type="button" size="sm" variant="outline" disabled={busy || directorDirty}
+                                        onClick={() => void run(async () => {
+                                            setEditModels(await admin.discoverModels({ id: "glm", endpoint: model.endpoint }));
+                                        }, "已获取导演模型列表")}>获取模型列表</Button>
+                                )}
+                                {editingDirector && directorDirty &&
+                                    <p className="text-xs text-muted-foreground">请先保存页面顶部的导演渠道更改。</p>}
+                                {editingDirector && editModels && <ModelChoices ids={editModels} onPick={(id) => {
+                                    patch({ model: id, name: model.name === model.model ? id : model.name });
+                                }} />}
                             </Field>
                             <Field label="说明" htmlFor="model-note">
                                 <Input id="model-note" value={model.note ?? ""} onChange={(event) => patch({ note: event.target.value || null })} />
