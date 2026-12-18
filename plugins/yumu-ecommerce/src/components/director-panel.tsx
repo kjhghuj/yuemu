@@ -32,6 +32,21 @@ export function DirectorPopover({ ctx, children, jobActive = false }: {
     );
 }
 
+function ChatProgress({ status }: { status: string }) {
+    const [start] = useState(Date.now);
+    const [seconds, setSeconds] = useState(0);
+    useEffect(() => {
+        const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+        return () => window.clearInterval(timer);
+    }, [start]);
+    return (
+        <span className="flex flex-wrap items-center gap-2 text-xs font-medium">
+            <Spinner />{status}
+            <span className="tabular-nums">已用 {seconds} 秒</span>
+        </span>
+    );
+}
+
 function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     ctx: CanvasNodeContext;
     request: VideoQuoteRequest;
@@ -227,7 +242,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
             onEscapeKeyDown={(event) => { if (savingSettings || event.isComposing) event.preventDefault(); }}
             onInteractOutside={(event) => {
                 const target = event.target;
-                if (savingSettings || (target instanceof Element && target.closest("[data-node-id]")?.getAttribute("data-node-id") === ctx.node.id)) event.preventDefault();
+                if (savingSettings || busy === "chat" || (target instanceof Element && target.closest("[data-node-id]")?.getAttribute("data-node-id") === ctx.node.id)) event.preventDefault();
             }}
             onKeyDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
@@ -253,7 +268,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                 <Button type="button" size="xs" variant="ghost" disabled={locked} onClick={() => {
                                     setText("请按原片镜头顺序梳理动作，说明商品替换范围、手部遮挡、材质和光影，列出需要我确认的细节。");
                                     input.current?.focus({ preventScroll: true });
-                                }}><ListVideo />从镜头分析和商品替换开始</Button>
+                                }}><ListVideo />填入镜头分析和商品替换要求</Button>
                             </div>}
                             {draft.messages.concat(sent ? [{ role: "user", text: sent }] : []).map((turn, index) => (
                                 <div key={index} className={turn.role === "user" ? "ml-auto w-fit max-w-[90%] rounded-xl rounded-tr-sm px-3 py-2" : "pr-2"} style={turn.role === "user" ? { background: theme.node.fill } : undefined}>
@@ -262,9 +277,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                 </div>
                             ))}
                             {sent && <div className="pr-2" aria-busy="true">
-                                <p className="mb-1 flex items-center gap-2 text-xs font-medium" style={{ color: theme.node.muted }}>
-                                    <Spinner />{status}
-                                </p>
+                                <div className="mb-1" style={{ color: theme.node.muted }}>
+                                    <ChatProgress status={status} />
+                                </div>
                                 <p className="whitespace-pre-wrap break-words">{partial}</p>
                             </div>}
                             {!sent && !currentQuestion && draft.brief.trim() && <div className="flex flex-wrap items-center gap-2">
@@ -413,7 +428,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                 <div data-canvas-no-zoom className="max-h-24 shrink-0 space-y-1 overflow-y-auto overscroll-contain text-[11px]" style={{ color: theme.node.muted }}>
                     {error && <p role="alert" className="break-words text-destructive">{error}</p>}
                     {notice && <p role="status">{notice}</p>}
-                    <p>对话和预览可能产生模型费用，不会自动生成视频。</p>
+                    <p>{busy === "chat" ? "视频分析可能需要几分钟。关闭对话会中断接收，模型仍可能计费。" : "对话和预览可能产生模型费用，不会自动生成视频。"}</p>
                 </div>
             </div>
         </PopoverContent>
