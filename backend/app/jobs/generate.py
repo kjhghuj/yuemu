@@ -14,12 +14,12 @@ from app.editing.timeline import Segment
 from app.jobs.policy import model_key
 from app.jobs.publication import publish_delivery
 from app.jobs.queue import JOB_LIFETIME, JobLease, fail_job, hold_for_review, save_checkpoint
-from app.jobs.segments import last_attempt, load_generation, record_result, record_submission, reserve_attempt, store_plan
+from app.jobs.segments import last_attempt, load_generation, record_result, record_submission, reject_attempt, reserve_attempt, store_plan
 from app.jobs.settings import WorkerSettings
 from app.media.delivery import GeneratedClip, assemble_delivery, review_generated_clip
 from app.media.intake import MAX_VIDEO_BYTES, MIB, MediaValidationError
 from app.providers.director_channel import DirectorChannel
-from app.providers.wan3 import Wan3Client, Wan3SubmissionUnknown, encode_product_references
+from app.providers.wan3 import VideoRejected, Wan3Client, Wan3SubmissionUnknown, encode_product_references, product_jpegs
 from app.storage.oss import OssStorage
 
 
@@ -51,7 +51,7 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
     services = replace(
         services, keys=job.generation_config.get("keys", {}),
         channel=job.generation_config.get("director_channel"),
-        wan_channel=job.generation_config.get("wan_channel", {}),
+        wan_channel={**job.generation_config.get("wan_channel", {}), "video_mode": quote.video_mode},
     )
     if len(assets) < 2:
         raise MediaValidationError("任务素材不完整。")
@@ -61,15 +61,19 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
         folder = Path(temporary)
         if not segments:
             save_checkpoint(database, lease, stage="director_analysis", progress=10, message="正在分析原片。")
-            _prepare_plan(database, lease, services, quote, assets, folder, prefix, deadline,
-                          job.generation_config.get("instruction", ""))
+            try:
+                _prepare_plan(database, lease, services, quote, assets, folder, prefix, deadline,
+                              job.generation_config.get("instruction", ""))
+            except MediaValidationError as error:
+                fail_job(database, lease, message=f"{error} 已全额解冻。")
             return
 
         current = next((segment for segment in segments if segment.result_key is None), None)
         if current is not None:
             progress = 35 + (current.ordinal - 1) * 50 // len(segments)
             save_checkpoint(database, lease, stage="video_generation", progress=progress,
-                            message=f"正在生成第 {current.ordinal} 段。", current_segment=current.ordinal)
+                            message="正在生成完整视频。" if quote.video_mode == "happywan" else f"正在生成第 {current.ordinal} 段。",
+                            current_segment=current.ordinal)
             _process_segment(database, lease, services, quote, assets[1:], current, folder, prefix, deadline)
             return
 
@@ -78,7 +82,7 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
         for segment in segments:
             path = folder / f"segment-{segment.ordinal}.mp4"
             services.storage.download_object(segment.result_key, path, segment.result_size)
-            clips.append(_clip(segment, path))
+            clips.append(_clip(segment, path, quote))
         output = assemble_delivery(clips, folder / "output.mp4", ratio=quote.ratio, resolution=quote.resolution)
         publish_delivery(database, lease, services.storage, output.path)
 
@@ -137,9 +141,23 @@ def _process_segment(
         fail_job(database, lease, message=f"第 {segment.ordinal} 段未能生成可交付视频，已全额解冻。")
         return
 
-    image_refs = encode_product_references(_download_assets(services.storage, images, folder))
+    paths = _download_assets(services.storage, images, folder)
+    try:
+        if quote.video_mode == "happywan":
+            image_refs = []
+            for index, jpeg in enumerate(product_jpegs(paths), 1):
+                path = folder / f"product-{index}.jpg"
+                path.write_bytes(jpeg)
+                key = f"{prefix}/{path.name}"
+                services.storage.store_verified(key, path, "image/jpeg")
+                image_refs.append(services.storage.sign_download(key, deadline))
+        else:
+            image_refs = encode_product_references(paths)
+    except ValueError as error:
+        fail_job(database, lease, message=f"{error} 已全额解冻。")
+        return
     url = services.storage.sign_download(segment.reference_key, deadline)
-    seconds = Segment(segment.start_ms, segment.end_ms).generation_seconds
+    seconds = Segment(segment.start_ms, segment.end_ms, quote.video_mode).generation_seconds
     attempt_id = reserve_attempt(
         database, lease, segment.id, max_attempts=services.settings.wan_attempts,
         seconds=seconds, resolution=quote.resolution, ratio=quote.ratio,
@@ -151,6 +169,9 @@ def _process_segment(
             prompt=segment.prompt, seconds=seconds, resolution=quote.resolution, ratio=quote.ratio,
             images=image_refs, silent_video_url=url,
         )
+    except (VideoRejected, ValueError) as error:
+        reject_attempt(database, lease, attempt_id, str(error))
+        return
     except Wan3SubmissionUnknown:
         record_submission(database, lease, attempt_id, None)
         return
@@ -162,17 +183,26 @@ def _poll_segment(
     database: Session, lease: JobLease, services: GenerationServices, quote: Quote, images: tuple[Asset, ...],
     segment: VideoSegment, attempt: ProviderAttempt, folder: Path, prefix: str, deadline: datetime,
 ) -> None:
-    status = services.wan.get_status(attempt.task_id).status
+    result = services.wan.get_status(attempt.task_id)
+    status = result.status
     if status in ("queued", "in_progress"):
-        _schedule_segment(database, lease, services, segment, "视频模型正在生成。")
+        message = "视频模型排队中。" if status == "queued" else "视频模型正在生成。"
+        if quote.video_mode == "happywan":
+            message = "全片排队中。" if status == "queued" else "正在生成完整视频。"
+        _schedule_segment(database, lease, services, segment, message,
+                          percent=result.progress if quote.video_mode == "happywan" else None)
         return
     if status != "completed":
-        record_result(database, lease, attempt.id, message=f"Wan3 任务状态：{status}")
+        reason = result.error or f"视频任务状态：{status}"
+        if quote.video_mode == "happywan":
+            reject_attempt(database, lease, attempt.id, reason)
+            return
+        record_result(database, lease, attempt.id, message=reason)
         _schedule_segment(database, lease, services, segment, "模型分段未完成，等待处理。")
         return
 
     path = folder / "generated.mp4"
-    clip = _clip(segment, path)
+    clip = _clip(segment, path, quote)
     try:
         _download_candidate(services.wan, attempt.task_id, path)
         technical = review_generated_clip(clip, ratio=quote.ratio, resolution=quote.resolution)
@@ -200,7 +230,8 @@ def _poll_segment(
                   result_key=key, result_size=path.stat().st_size)
     if review["decision"] == "pass":
         save_checkpoint(database, lease, stage="video_generation", progress=35,
-                        message=f"第 {segment.ordinal} 段已保存。", next_run_at=datetime.now(UTC))
+                        message="全片已保存。" if quote.video_mode == "happywan" else f"第 {segment.ordinal} 段已保存。",
+                        next_run_at=datetime.now(UTC))
 
 
 def _download_candidate(wan: Wan3Client, task_id: str, path: Path) -> None:
@@ -215,9 +246,9 @@ def _download_candidate(wan: Wan3Client, task_id: str, path: Path) -> None:
             raise MediaValidationError("视频模型返回了空文件。")
 
 
-def _clip(segment: VideoSegment, path: Path) -> GeneratedClip:
+def _clip(segment: VideoSegment, path: Path, quote: Quote) -> GeneratedClip:
     return GeneratedClip(
-        path, Segment(segment.start_ms, segment.end_ms), (segment.edit_spec or {}).get("voice_window"),
+        path, Segment(segment.start_ms, segment.end_ms, quote.video_mode), (segment.edit_spec or {}).get("voice_window"),
         segment.tail_confirmed,
     )
 
@@ -243,8 +274,10 @@ def publish_proxy(storage: OssStorage, prefix: str, path: Path, deadline: dateti
 
 def _schedule_segment(
     database: Session, lease: JobLease, services: GenerationServices, segment: VideoSegment, message: str,
+    percent: float | None = None,
 ) -> None:
     save_checkpoint(
-        database, lease, stage="video_generation", progress=35, message=message, current_segment=segment.ordinal,
+        database, lease, stage="video_generation", progress=35 + int((percent or 0) / 2),
+        message=message, current_segment=segment.ordinal,
         next_run_at=datetime.now(UTC) + timedelta(seconds=services.settings.poll_seconds), reset_failures=True,
     )

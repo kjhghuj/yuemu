@@ -11,10 +11,48 @@ from app.api.director_settings import ChannelInput, list_models
 from app.providers.director_channel import DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint, public_address
 from app.providers.glm import DirectorContentFiltered, DirectorRejected, DirectorResponseError, director_events, request_director_json
-from app.providers.wan3 import Wan3Client, Wan3SubmissionUnknown
+from app.providers.wan3 import VideoRejected, Wan3Client, Wan3SubmissionUnknown
 
 
 class Wan3ProtocolTest(unittest.TestCase):
+    def test_happywan_single_reference_and_integer_duration(self):
+        calls = []
+
+        def handle(request):
+            calls.append(json.loads(request.content))
+            return httpx.Response(200, json={"id": "task_1"})
+
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            wan = Wan3Client(client, "video-key", model="happywan", video_mode="happywan")
+            args = dict(prompt="按全片时间轴替换商品", resolution="1080p", ratio="9:16",
+                        images=["https://media.example/product.jpg"], silent_video_url="https://media.example/ref.mp4")
+            for seconds in (2, 15, 18, 30, 45):
+                self.assertEqual(wan.submit(seconds=seconds, **args), "task_1")
+                self.assertEqual(calls[-1], dict(model="happywan", seconds=seconds, prompt=args["prompt"],
+                                 resolution="1080p", aspect_ratio="9:16", images=args["images"],
+                                 videos=[args["silent_video_url"]]))
+            for seconds in (1, 17.067, 46):
+                with self.assertRaises(ValueError):
+                    wan.submit(seconds=seconds, **args)
+            with self.assertRaises(ValueError):
+                Wan3Client(client, "video-key").submit(seconds=18, **args)
+            self.assertEqual(len(calls), 5)
+
+    def test_happywan_rejection_and_failed_task_do_not_expose_signed_urls(self):
+        def handle(request):
+            if request.method == "POST":
+                return httpx.Response(422, json={"error": {"message": "参考片时长超过渠道限制"}})
+            return httpx.Response(200, json={"status": "failed", "error": "https://media.example/?signature=private"})
+
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            wan = Wan3Client(client, "video-key", model="happywan", video_mode="happywan")
+            with self.assertRaisesRegex(VideoRejected, "参考片时长超过渠道限制"):
+                wan.submit(prompt="替换商品", seconds=45, resolution="720p", ratio="9:16",
+                           images=["https://media.example/p.jpg"], silent_video_url="https://media.example/ref.mp4")
+            result = wan.get_status("task_1")
+            self.assertEqual(result.status, "failed")
+            self.assertIsNone(result.error)
+
     def test_custom_endpoint_keeps_its_model_and_base_path_through_download(self):
         calls = []
 

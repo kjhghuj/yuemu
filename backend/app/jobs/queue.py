@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Order, Quote, VideoJob
-from app.jobs.policy import GenerationLimits, apply_model_channel, missing_model_keys, read_setting
+from app.jobs.policy import ENDPOINTS, GenerationLimits, apply_model_channel, missing_model_keys, read_setting
 
 SCHEDULER_LOCK = 0x79756D75  # PostgreSQL 事务级锁，用于串行判断生成配额。
 JOB_LIFETIME = timedelta(hours=24)
@@ -67,7 +67,13 @@ def claim_job(database: Session, lease_duration: timedelta) -> JobLease | None:
                 config = {**job.generation_config, "keys": dict(job.generation_config.get("keys", {}))}
                 for name, row in defaults.items():
                     if name not in config["keys"]:
-                        apply_model_channel(config, name, row)
+                        if name == "wan" and "wan_channel" in config:
+                            if config["wan_channel"]["endpoint"] != row.get("endpoint", ENDPOINTS["wan"]):
+                                mark_review(job, "视频端点已改变，请核对原任务密钥。")
+                                return None
+                            config["keys"][name] = row["encrypted_key"]
+                        else:
+                            apply_model_channel(config, name, row)
                 job.generation_config = config
             job.status = "generating"
             job.stage = "preparing"

@@ -132,6 +132,16 @@ def record_submission(
             job.step_failures = 0
 
 
+def reject_attempt(database: Session, lease: JobLease, attempt_id: UUID, reason: str) -> None:
+    with database.begin():
+        job, _, attempt = _attempt_for_lease(database, lease, attempt_id)
+        if attempt.status not in ("submitting", "submitted"):
+            raise RuntimeError("模型调用记录已更新。")
+        attempt.status = "failed"
+        attempt.message = reason
+        release_order(database, job, database.scalar(func.clock_timestamp()), status="failed", message=f"{reason} 已全额解冻。")
+
+
 def record_result(
     database: Session, lease: JobLease, attempt_id: UUID, *, message: str | None = None,
     duration_ms: int | None = None, review: dict | None = None, result_key: str | None = None,

@@ -11,6 +11,7 @@ import httpx
 from PIL import Image, ImageOps
 
 from app.media.intake import MAX_PRODUCT_IMAGES
+from app.editing.timeline import VideoMode
 from app.providers.endpoint import ChannelError, public_stream
 
 MODEL = "wan-3.0-value2"
@@ -28,6 +29,10 @@ class Wan3SubmissionUnknown(Wan3Error):
     """提交请求已发起，但任务号未得到确认。"""
 
 
+class VideoRejected(Wan3Error):
+    """渠道明确拒绝本次请求，无需重复提交。"""
+
+
 @dataclass(frozen=True, slots=True)
 class WanParameters:
     model: str
@@ -40,13 +45,13 @@ class WanParameters:
 class Wan3Status:
     status: str
     progress: float | None
+    error: str | None = None
 
 
-def encode_product_references(paths: Sequence[Path]) -> tuple[str, ...]:
+def product_jpegs(paths: Sequence[Path]) -> Iterator[bytes]:
     if not 1 <= len(paths) <= MAX_PRODUCT_IMAGES:
         raise ValueError("请提供 1 到 6 张已校验的商品图。")
 
-    images = []
     for path in paths:
         with Image.open(path) as original, BytesIO() as buffer:
             image = ImageOps.exif_transpose(original).convert("RGB")
@@ -54,16 +59,21 @@ def encode_product_references(paths: Sequence[Path]) -> tuple[str, ...]:
             image.save(buffer, "JPEG", quality=93)
             if buffer.tell() > 10_000_000:
                 raise ValueError("商品图编码后超过 SavorHeart 的 10 MB 上限。")
-            images.append("data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"))
-    return tuple(images)
+            yield buffer.getvalue()
+
+
+def encode_product_references(paths: Sequence[Path]) -> tuple[str, ...]:
+    return tuple("data:image/jpeg;base64," + base64.b64encode(data).decode("ascii") for data in product_jpegs(paths))
 
 
 class Wan3Client:
-    def __init__(self, client: httpx.Client, api_key: str, *, endpoint: str = BASE_URL, model: str = MODEL):
+    def __init__(self, client: httpx.Client, api_key: str, *, endpoint: str = BASE_URL, model: str = MODEL,
+                 video_mode: VideoMode = "wan3"):
         self.client = client
         self.api_key = api_key
         self.endpoint = endpoint
         self.model = model
+        self.video_mode = video_mode
 
     def submit(
         self,
@@ -75,10 +85,11 @@ class Wan3Client:
         images: Sequence[str],
         silent_video_url: str,
     ) -> str:
-        if not prompt.strip() or type(seconds) is not int or not 3 <= seconds <= 15:
-            raise ValueError("请提供已校验的导演提示词和 3 到 15 整秒的生成时长。")
+        minimum, maximum = (2, 45) if self.video_mode == "happywan" else (3, 15)
+        if not prompt.strip() or type(seconds) is not int or not minimum <= seconds <= maximum:
+            raise ValueError(f"请提供已校验的导演提示词和 {minimum} 到 {maximum} 整秒的生成时长。")
         if resolution not in RESOLUTIONS or ratio not in RATIOS:
-            raise ValueError("Wan3 分辨率或画幅无效。")
+            raise ValueError("视频分辨率或画幅无效。")
         if not 1 <= len(images) <= MAX_PRODUCT_IMAGES:
             raise ValueError("请按商品主图、辅助图的顺序提供 1 到 6 张商品图。")
         reference = urlsplit(silent_video_url)
@@ -96,8 +107,10 @@ class Wan3Client:
             task_id = body.get("id")
             if not isinstance(task_id, str) or not TASK_ID.fullmatch(task_id):
                 raise Wan3Error("提交响应缺少有效任务号。")
+        except VideoRejected:
+            raise
         except Wan3Error as error:
-            raise Wan3SubmissionUnknown("Wan3 提交结果待核查，请在供应商确认任务后恢复。") from error
+            raise Wan3SubmissionUnknown("视频提交结果待核查，请在供应商确认任务后恢复。") from error
         return task_id
 
     def get_status(self, task_id: str) -> Wan3Status:
@@ -112,7 +125,17 @@ class Wan3Client:
             percent = None
         if percent is not None and not 0 <= percent <= 100:
             percent = None
-        return Wan3Status(status, percent)
+        return Wan3Status(status, percent, self._reason(body))
+
+    def _reason(self, body: dict) -> str | None:
+        error = body.get("error") or body.get("message")
+        if isinstance(error, dict):
+            error = error.get("message") or error.get("code")
+        if not isinstance(error, str) or self.api_key in error:
+            return None
+        if re.search(r"https?://|data:|bearer\s|sk-|signature=|traceback|\x00", error, re.I):
+            return None
+        return error.strip() or None
 
     @contextmanager
     def open_output(self, task_id: str) -> Iterator[httpx.Response]:
@@ -122,7 +145,7 @@ class Wan3Client:
 
     def _task_url(self, task_id: str) -> str:
         if not TASK_ID.fullmatch(task_id):
-            raise ValueError("Wan3 任务号无效。")
+            raise ValueError("视频任务号无效。")
         return f"{self.endpoint}/videos/{task_id}"
 
     def _stream(self, method: str, url: str, payload: dict | None = None):
@@ -134,13 +157,22 @@ class Wan3Client:
     def _request_json(self, method: str, url: str, payload: dict | None = None) -> dict:
         try:
             with self._stream(method, url, payload) as response:
-                response.raise_for_status()
                 response.read()
+                if method == "POST" and response.status_code in (400, 401, 403, 404, 413, 415, 422, 429):
+                    try:
+                        detail = response.json()
+                    except ValueError:
+                        detail = {"message": response.text} if response.headers.get("content-type", "").startswith("text/plain") else {}
+                    reason = self._reason(detail) if isinstance(detail, dict) else None
+                    raise VideoRejected(reason or f"SavorHeart 拒绝请求，HTTP {response.status_code}。")
+                response.raise_for_status()
                 body = response.json()
         except httpx.HTTPStatusError as error:
             raise Wan3Error(f"SavorHeart 请求返回 HTTP {error.response.status_code}。") from error
         except (ChannelError, httpx.RequestError, ValueError) as error:
             raise Wan3Error("SavorHeart 暂未返回可读取的响应。") from error
-        if not isinstance(body, dict) or body.get("error"):
+        if not isinstance(body, dict):
             raise Wan3Error("SavorHeart 返回了错误响应。")
+        if method == "POST" and not body.get("id") and (body.get("error") or body.get("status") == "failed"):
+            raise VideoRejected(self._reason(body) or "SavorHeart 拒绝本次生成请求。")
         return body
