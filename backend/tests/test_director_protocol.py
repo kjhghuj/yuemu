@@ -40,7 +40,7 @@ class DirectorOutlineProtocolTest(unittest.TestCase):
             payload = json.loads(request.content)
             content = payload["messages"][1]["content"]
             packet = json.loads(content[-1]["text"].splitlines()[-2])
-            self.assertEqual(payload["model"], "glm-5.4")
+            self.assertEqual(payload["model"], "glm-5.3-flash")
             if "window" in packet:
                 stage = "window"
                 self.assertEqual(content[0], {

@@ -10,7 +10,7 @@ from pydantic_core import from_json
 from app.providers.director_channel import DEFAULT_ENDPOINT, DirectorChannel
 from app.providers.endpoint import ChannelError, public_stream
 
-MODEL = "glm-5.4"
+MODEL = "glm-5.3-flash"
 CHAT_URL = DEFAULT_ENDPOINT + "/chat/completions"
 
 

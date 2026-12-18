@@ -260,7 +260,7 @@ class GlmProtocolTest(unittest.TestCase):
             self.assertEqual(str(request.url), "https://open.bigmodel.cn/api/paas/v4/chat/completions")
             self.assertEqual(request.headers["Authorization"], "Bearer test-key")
             payload = json.loads(request.content)
-            self.assertEqual(payload["model"], "glm-5.4")
+            self.assertEqual(payload["model"], "glm-5.3-flash")
             self.assertFalse(payload["stream"])
             self.assertEqual(payload["response_format"], {"type": "json_object"})
             self.assertEqual(payload["messages"][1]["content"][:2], [
