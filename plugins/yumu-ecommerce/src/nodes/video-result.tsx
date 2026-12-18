@@ -23,11 +23,11 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
     } catch {
         source = null;
     }
-    const sourceData = source ? read<GeneratorData>(source) : {};
+    const sourceData = read<GeneratorData>(data.directJobId ? null : source);
     const history = sourceData.history ?? [];
     // 未指定成片时显示最近一次完成的版本。
-    const outputId = data.outputId ?? history.at(-1)?.outputId;
-    const { job, error: pollError } = useJob(sourceData.jobId ?? null);
+    const { job, error: pollError } = useJob(data.directJobId ?? sourceData.jobId);
+    const outputId = data.directJobId ? job?.output_id : data.outputId ?? history.at(-1)?.outputId;
     const running = Boolean(job && JOB_ACTIVE.includes(job.status));
     const output = useOutput(outputId);
     const expiry = output ? expiryOf(output) : null;
@@ -52,7 +52,9 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
     return (
         <NodeFrame ctx={ctx} icon={<Film className="size-3.5" />} label="生成结果" status={history.length > 1 ? <span>{history.length} 个版本</span> : undefined}>
             <div className="flex min-h-0 flex-1 flex-col gap-2">
-                {running ? (
+                {data.directJobId && job && !running && job.status !== "completed" ? (
+                    <p role="alert" className="m-auto text-destructive">{job.message || "生成未完成，请重新提交。"}</p>
+                ) : running || (data.directJobId && !job) ? (
                     <JobProgress job={job} error={pollError} theme={theme} />
                 ) : expiry?.expired ? (
                     <p className="grid flex-1 place-items-center text-muted-foreground">成片已过期，无法预览或下载。</p>
@@ -76,10 +78,10 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
                         {busy === "download" ? <Spinner /> : <Download />}
                         下载 MP4
                     </Button>
-                    <Button type="button" size="sm" variant="outline" disabled={!source || running || !!busy} onClick={() => void perform("generate")}>
+                    {!data.directJobId && <Button type="button" size="sm" variant="outline" disabled={!source || running || !!busy} onClick={() => void perform("generate")}>
                         {busy === "generate" ? <Spinner /> : <RefreshCw />}
                         再次生成
-                    </Button>
+                    </Button>}
                     {history.length ? (
                         <Popover>
                             <PopoverTrigger asChild>

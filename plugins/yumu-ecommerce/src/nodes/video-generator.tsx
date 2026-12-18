@@ -4,15 +4,13 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import type { CanvasDocumentOp, CanvasNodeContentProps, CanvasNodeContext, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
 import { api, DEFAULT_VIDEO_OPTIONS, formatFen, JOB_ACTIVE, useWalletStore, type VideoJob, type VideoOptions, type VideoQuote } from "@infinite-canvas/yumu-client";
-import { directorContext, fetchQuote, generationInput, inputsReady, readInputs, startJob, type Inputs } from "../lib/generation";
+import { addResult, directorContext, fetchQuote, generationInput, inputsReady, readInputs, startJob, type Inputs } from "../lib/generation";
 import { DirectorPopover } from "../components/director-panel";
 import { useJob } from "../lib/jobs";
-import { buildNode, connect } from "../lib/node-build";
 import { errorMessage, optionsOf, read, save, type GeneratorData, type ResultData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { Spinner } from "../components/asset-picker";
 import { JobProgress, NodeFrame, primaryAction } from "../components/node-frame";
-import { result } from "./video-result";
 
 const currentInputs = (ctx: CanvasNodeContext): Inputs => {
     try {
@@ -29,7 +27,7 @@ async function settle(ctx: CanvasNodeContext, job: VideoJob) {
     if (!generator || !job.output_id) return;
     const data = read<GeneratorData>(generator);
     const history = data.history ?? [];
-    const target = ctx.getDownstream().find((node) => node.type === TYPES.result);
+    const target = ctx.getDownstream().find((node) => node.type === TYPES.result && !read<ResultData>(node).directJobId);
     const recorded = history.some((item) => item.jobId === job.job_id);
     const published = target && read<ResultData>(target).outputId === job.output_id;
     if (recorded && published) return;
@@ -38,11 +36,7 @@ async function settle(ctx: CanvasNodeContext, job: VideoJob) {
         ...(recorded ? [] : [{ type: "update_node" as const, id: generator.id, metadata: { yumu: { ...data, history: [...history, { jobId: job.job_id, outputId: job.output_id, createdAt: new Date().toISOString() }] } } }]),
     ];
     if (target) ops.push({ type: "update_node", id: target.id, metadata: output });
-    else {
-        // 还没有结果节点时在右侧新建一个并接上连线。
-        const node = buildNode(result, { x: generator.position.x + generator.width + 60, y: generator.position.y + 40 }, output);
-        ops.push({ type: "add_node", node }, { type: "connect_nodes", connection: connect(generator.id, node.id) });
-    }
+    else ops.push(...addResult(ctx, generator, output));
     await ctx.transact(ops).catch(() => undefined);
 }
 

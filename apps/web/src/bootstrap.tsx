@@ -2,6 +2,8 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import "@infinite-canvas/workbench/styles/app.css";
 import { RouterProvider } from "react-router-dom";
+import { toast } from "sonner";
+import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 
 import { AppProviders } from "@infinite-canvas/workbench/components/layout/app-providers";
 import { useAuthStore } from "@infinite-canvas/yumu-client";
@@ -21,6 +23,9 @@ function syncProjects(owner: string | undefined) {
 }
 syncProjects(useAuthStore.getState().user?.id);
 useAuthStore.subscribe((state) => syncProjects(state.user?.id));
+window.addEventListener("yumu:video-ready", () => {
+    toast.success("视频已生成，可在结果节点或历史作品中查看。", workbenchMessageOptions.success);
+});
 
 createRoot(document.getElementById("root")!).render(
     <React.StrictMode>

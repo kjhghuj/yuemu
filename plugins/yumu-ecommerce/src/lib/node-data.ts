@@ -40,11 +40,13 @@ export type GeneratorData = {
     pendingKey?: string | null;
     pendingQuoteId?: string | null;
     pendingPreviewId?: string | null;
+    pendingDirect?: boolean;
+    submittedPreviewId?: string | null;
     /** 已完成的历史版本，按生成顺序排列。 */
     history: HistoryVersion[];
 };
 
-export type ResultData = { outputId?: string; jobId?: string | null };
+export type ResultData = { outputId?: string; jobId?: string | null; directJobId?: string };
 
 export const read = <T extends object>(node: ReadonlyCanvasNode | null | undefined) => (node?.metadata?.yumu ?? {}) as Partial<T>;
 export const write = <T extends object>(node: ReadonlyCanvasNode | null | undefined, patch: Partial<T>) => ({ yumu: { ...read<T>(node), ...patch } }) as CanvasNodeMetadata;

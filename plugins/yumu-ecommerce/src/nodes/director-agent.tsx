@@ -45,10 +45,9 @@ export const directorAgent: CanvasNodeDefinition = {
     type: TYPES.directorAgent,
     title: "导演 Agent",
     icon: <Bot className="size-4" />,
-    description: "接入参考视频和商品图，点击节点与导演对话、预览分镜",
+    description: "接入参考视频和商品图，与导演对话、确认提示词并提交生成",
     defaultSize: { width: 304, height: 152 },
     hidePanel: true,
-    hasSourceHandle: false,
     appearance: { background: "fill", border: "normal", bottomGradient: false },
     Content: DirectorAgentContent,
 };

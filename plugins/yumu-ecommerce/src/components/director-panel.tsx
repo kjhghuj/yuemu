@@ -1,4 +1,4 @@
-import { ArrowUp, Bot, Check, ChevronLeft, ChevronRight, Copy, Film, Images, ListVideo, MessageSquare, Settings2, X } from "lucide-react";
+import { ArrowUp, Bot, Check, ChevronLeft, ChevronRight, Copy, Film, Images, ListVideo, MessageSquare, Settings2, Sparkles, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -6,7 +6,8 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@infinit
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import { api, formatFen, type DirectorTurn, type VideoQuoteRequest, type VideoOptions } from "@infinite-canvas/yumu-client";
-import { directorContext, generationInput, withImageNotes } from "../lib/generation";
+import { directorContext, generationInput, startJob, withImageNotes } from "../lib/generation";
+import { enableJobSound } from "../lib/jobs";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { Spinner } from "./asset-picker";
@@ -67,7 +68,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const [sent, setSent] = useState("");
     const [partial, setPartial] = useState("");
     const [status, setStatus] = useState("");
-    const [busy, setBusy] = useState<"chat" | "preview" | "apply" | "reset" | null>(null);
+    const [busy, setBusy] = useState<"chat" | "preview" | "apply" | "reset" | "submit" | "next" | null>(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const history = useRef<HTMLDivElement>(null);
@@ -76,7 +77,8 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const running = useRef<AbortController | null>(null);
     const settingsVersion = useRef(0);
     const assetReady = !!request.video_asset_id && request.image_asset_ids.length > 0;
-    const locked = !!busy || jobActive || !assetReady;
+    const retry = !!data.pendingDirect && !!data.pendingKey && !!data.pendingQuoteId;
+    const locked = !!busy || jobActive || retry || !assetReady;
     const [video, setVideo] = useState<Pick<VideoOptions, "video_mode" | "model_id">>();
     useEffect(() => {
         let current = true;
@@ -90,6 +92,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const whole = video?.video_mode === "happywan";
     const target = !video ? "视频" : whole ? "HappyWan" : "Wan3";
     const adopted = !!preview?.preview_id && data.approvedPreviewId === preview.preview_id;
+    const submitted = !!preview?.preview_id && data.submittedPreviewId === preview.preview_id;
     const { theme } = ctx;
     const scope = ctx.scope.signal;
     const questions = draft.messages.at(-1)?.questions ?? [];
@@ -130,11 +133,15 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
         if (tab === "chat" && history.current) history.current.scrollTop = history.current.scrollHeight;
     }, [tab, draft.messages, busy, partial, status]);
 
-    async function run(action: NonNullable<typeof busy>) {
-        if (scope.aborted || running.current || (action === "reset" ? jobActive : locked)) return;
+    async function run(action: NonNullable<typeof busy>, withoutVoice = false) {
+        if (scope.aborted || running.current || (locked && !(action === "submit" && retry) && !(action === "reset" && !jobActive))) return;
         if (action === "chat" && (!message || (currentQuestion && (!lastQuestion || replies.includes(""))))) return;
         if (action === "preview" && (!draft.brief.trim() || message)) return;
         if (action === "apply" && (!preview?.preview_id || message)) return;
+        if (action === "submit") {
+            if (!retry && (!preview?.preview_id || message || submitted)) return;
+            enableJobSound();
+        }
         if (action === "chat") {
             input.current?.focus({ preventScroll: true });
             setSent(message);
@@ -149,9 +156,42 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
         setNotice("");
         try {
             signal.throwIfAborted();
+            if (action === "submit" && retry) {
+                await startJob(ctx);
+                setNotice("已确认提交，可在结果节点查看进度。");
+                return;
+            }
             const current = generationInput(ctx);
             if (directorContext(current) !== context) throw new Error("素材或参数已变化，请按当前配置重新规划。");
-            const brief = draft.brief.trim();
+            const brief = withoutVoice ? draft.brief.trim() + "\n不生成口播。" : draft.brief.trim();
+            if (action === "submit" && preview?.preview_id) {
+                const quote = await api.quoteVideo(withImageNotes({ ...current, brief }));
+                signal.throwIfAborted();
+                const latest = read<GeneratorData>(ctx.getNode(ctx.node.id));
+                if (latest.pendingKey || latest.jobId !== data.jobId || latest.director?.preview?.preview_id !== preview.preview_id
+                    || directorContext(generationInput(ctx)) !== context || quote.model_id !== preview.segments[0].parameters.model
+                    || quote.video_mode !== preview.video_mode) throw new Error("素材、模型或方案有变化，请重新预览。");
+                if (quote.total_fen !== preview.estimated_fen) {
+                    setDraft({ ...draft, preview: { ...preview, estimated_fen: quote.total_fen } });
+                    setNotice(`最新报价为 ${formatFen(quote.total_fen)}，请确认后再提交。`);
+                    return;
+                }
+                if (!quote.can_generate) throw new Error(`余额不足，当前可用 ${formatFen(quote.available_balance_fen)}，请先充值。`);
+                await startJob(ctx, ctx.node.id, quote, draft);
+                setNotice("已提交到后台，进度见结果节点。可以继续制作下一条视频。");
+                return;
+            }
+            if (action === "next") {
+                const next = { context, messages: [], brief: "" };
+                await save<GeneratorData>(ctx, { director: next, brief: "", approvedPreviewId: null }, signal);
+                setDraft(next);
+                setText("");
+                setAnswers({});
+                setStep(0);
+                setFreeChat(false);
+                setTab("chat");
+                return;
+            }
             if (action === "apply" || action === "reset") {
                 const latest = read<GeneratorData>(ctx.getNode(ctx.node.id));
                 if (latest.pendingKey || latest.jobId !== data.jobId) throw new Error("正在提交生成任务，请稍后再操作。");
@@ -239,10 +279,10 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                 event.preventDefault();
                 (questionTitle.current ?? input.current)?.focus({ preventScroll: true });
             }}
-            onEscapeKeyDown={(event) => { if (savingSettings || event.isComposing) event.preventDefault(); }}
+            onEscapeKeyDown={(event) => { if (savingSettings || busy === "submit" || event.isComposing) event.preventDefault(); }}
             onInteractOutside={(event) => {
                 const target = event.target;
-                if (savingSettings || busy === "chat" || (target instanceof Element && target.closest("[data-node-id]")?.getAttribute("data-node-id") === ctx.node.id)) event.preventDefault();
+                if (savingSettings || busy === "chat" || busy === "submit" || (target instanceof Element && target.closest("[data-node-id]")?.getAttribute("data-node-id") === ctx.node.id)) event.preventDefault();
             }}
             onKeyDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
@@ -252,12 +292,12 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                     <Bot className="size-4 shrink-0" />
                     <h2 className="truncate text-sm font-medium">{ctx.node.title}</h2>
                     <span className="ml-auto truncate" style={{ color: theme.node.muted }}>{model || "平台默认"}</span>
-                    <Button type="button" size="icon-sm" variant="ghost" title="关闭对话（Esc）" aria-label="关闭导演对话" disabled={savingSettings} onClick={onClose}><X /></Button>
+                    <Button type="button" size="icon-sm" variant="ghost" title="关闭对话（Esc）" aria-label="关闭导演对话" disabled={savingSettings || busy === "submit"} onClick={onClose}><X /></Button>
                 </header>
                 <Tabs data-canvas-no-zoom value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0 overflow-y-auto overscroll-contain select-text">
                     <TabsList variant="line" aria-label="导演工作区" className="w-full shrink-0 justify-start border-b [&>button]:flex-none" style={{ borderColor: theme.node.stroke }}>
                         <TabsTrigger value="chat" disabled={savingSettings}><MessageSquare />对话</TabsTrigger>
-                        <TabsTrigger value="plan" disabled={savingSettings}><ListVideo />分镜</TabsTrigger>
+                        <TabsTrigger value="plan" disabled={savingSettings}><ListVideo />{whole ? "全片提示词" : "分镜"}</TabsTrigger>
                         <TabsTrigger value="settings" disabled={!!busy}><Settings2 />设置</TabsTrigger>
                     </TabsList>
                     <TabsContent value="chat" className="min-h-48 data-[state=active]:flex flex-col">
@@ -380,9 +420,13 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                             </p>}
                             {preview && <p className="text-xs leading-relaxed" style={{ color: theme.node.muted }}>
                                 {whole ? "全片一次生成，@视频1 为完整无声参考视频，@图1 为商品主图。" : "每段单独使用。视频 1 为对应的无声片段，图片 1 为商品主图，段内时间从零开始。"}
-                                {preview.estimated_fen == null ? "当前清晰度未定价，暂不能下单。" : `预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
+                                {preview.estimated_fen == null ? "预览时未定价，可在后台「价格管理」设置后获取报价。" : `预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
                             </p>}
                             {preview?.warnings.map((warning, index) => <p key={index} className="text-xs" style={{ color: theme.node.muted }}>{warning}</p>)}
+                            {preview?.segments.some((segment) => segment.issue?.includes("口播")) &&
+                                <Button type="button" size="sm" variant="ghost" disabled={locked || !!message} onClick={() => void run("preview", true)}>
+                                    明确不生成口播并重新预览
+                                </Button>}
                             {preview?.segments.map((segment) => (
                                 <article key={segment.ordinal} className="space-y-2 border-t pt-3 text-sm" style={{ borderColor: theme.node.stroke }}>
                                     <div className="flex flex-wrap items-center gap-2">
@@ -413,10 +457,19 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                                 </article>
                             ))}
                         </div>
-                        {ctx.node.type === TYPES.generator && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
-                            {data.approvedPreviewId && <Button type="button" size="xs" variant="ghost" disabled={!!busy || jobActive} onClick={() => void run("reset")}>恢复自动分镜</Button>}
-                            <Button type="button" size="sm" disabled={locked || adopted || !!message || !preview?.preview_id} onClick={() => void run("apply")}><Check />{adopted ? "已采用" : whole ? "采用全片方案" : "采用分段方案"}</Button>
-                        </footer>}
+                        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
+                            {ctx.node.type === TYPES.generator && !retry && !submitted && <>
+                                {data.approvedPreviewId && <Button type="button" size="xs" variant="ghost" disabled={!!busy || jobActive} onClick={() => void run("reset")}>恢复自动分镜</Button>}
+                                <Button type="button" variant="ghost" size="sm" disabled={locked || adopted || !!message || !preview?.preview_id} onClick={() => void run("apply")}><Check />{adopted ? "已采用" : whole ? "采用全片方案" : "采用分段方案"}</Button>
+                            </>}
+                            {submitted ? <Button type="button" size="sm" disabled={locked} onClick={() => void run("next")}>新对话，制作下一条</Button> :
+                                <Button type="button" size="sm" className={primaryAction} onClick={() => void run("submit")}
+                                    disabled={!!busy || (!retry && (locked || !!message || !preview?.preview_id))}>
+                                    {busy === "submit" ? <Spinner /> : <Sparkles />}
+                                    {busy === "submit" ? "正在提交…" : retry ? "重试上次提交" : preview?.preview_id && preview.estimated_fen == null ? "获取最新报价"
+                                        : `确认并生成视频${preview?.estimated_fen != null ? " · " + formatFen(preview.estimated_fen) : ""}`}
+                                </Button>}
+                        </footer>
                     </TabsContent>
                     <TabsContent value="settings" className="thin-scrollbar min-h-40 overflow-y-auto overscroll-contain px-1 py-3">
                         <DirectorSettings saving={savingSettings} setSaving={setSavingSettings} onSaved={updateModel} onBack={() => {
@@ -428,7 +481,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                 <div data-canvas-no-zoom className="max-h-24 shrink-0 space-y-1 overflow-y-auto overscroll-contain text-[11px]" style={{ color: theme.node.muted }}>
                     {error && <p role="alert" className="break-words text-destructive">{error}</p>}
                     {notice && <p role="status">{notice}</p>}
-                    <p>{busy === "chat" ? "视频分析可能需要几分钟。关闭对话会中断接收，模型仍可能计费。" : "对话和预览可能产生模型费用，不会自动生成视频。"}</p>
+                    <p>{busy === "chat" ? "视频分析可能需要几分钟。关闭对话会中断接收，模型仍可能计费。" : retry ? "正在确认上次提交，请到提示词页重试，不会重复扣费。" : submitted ? "保持网页打开，成片就绪时会播放提示音。" : "对话和预览可能产生模型费用，确认生成后将提交提示词、参考视频和全部商品图。"}</p>
                 </div>
             </div>
         </PopoverContent>

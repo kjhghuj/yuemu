@@ -1,7 +1,10 @@
 import { nanoid } from "nanoid";
-import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
+import type { CanvasDocumentOp, CanvasNodeContext, ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
 import { ApiError, api, useWalletStore, type VideoJob, type VideoQuote, type VideoQuoteRequest } from "@infinite-canvas/yumu-client";
-import { optionsOf, read, saveNode, type GeneratorData, type ProductImagesData, type ReferenceVideoData } from "./node-data";
+import { optionsOf, read, saveNode, write, type DirectorSession, type GeneratorData, type ProductImagesData, type ReferenceVideoData, type ResultData } from "./node-data";
+import { buildNode, connect } from "./node-build";
+import { enableJobSound, watchJob } from "./jobs";
+import { result } from "../nodes/video-result";
 import { TYPES } from "./types";
 
 export type Inputs = { videoAssetId?: string; imageAssetIds: string[]; imageNotes?: string };
@@ -60,36 +63,53 @@ export function fetchQuote(ctx: CanvasNodeContext, generatorId = ctx.node.id): P
 
 const submissions = new Map<string, Promise<VideoJob>>();
 
-export function startJob(ctx: CanvasNodeContext, nodeId = ctx.node.id, quote?: VideoQuote): Promise<VideoJob> {
+export function addResult(ctx: CanvasNodeContext, source: ReadonlyCanvasNode, metadata: { yumu: ResultData }): CanvasDocumentOp[] {
+    const position = { x: source.position.x + source.width + 60, y: source.position.y + 40 };
+    const { width, height } = result.defaultSize;
+    for (const node of [...ctx.getNodes()].sort((a, b) => a.position.y - b.position.y)) {
+        if (node.position.x < position.x + width && node.position.x + node.width > position.x
+            && node.position.y < position.y + height && node.position.y + node.height > position.y) {
+            position.y = node.position.y + node.height + 60;
+        }
+    }
+    const node = buildNode(result, position, metadata);
+    return [{ type: "add_node", node }, { type: "connect_nodes", connection: connect(source.id, node.id) }];
+}
+
+export function startJob(ctx: CanvasNodeContext, nodeId = ctx.node.id, quote?: VideoQuote, director?: DirectorSession): Promise<VideoJob> {
     const id = `${ctx.getSnapshot().projectId}:${nodeId}`;
     const active = submissions.get(id);
     if (active) return active;
-    const submission = submit(ctx, nodeId, quote).finally(() => submissions.delete(id));
+    enableJobSound();
+    const submission = submit(ctx, nodeId, quote, director).finally(() => submissions.delete(id));
     submissions.set(id, submission);
     return submission;
 }
 
-async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote) {
+async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote, director?: DirectorSession) {
     const pending = read<GeneratorData>(ctx.getNode(nodeId));
     let key = pending.pendingKey;
     let quoteId = pending.pendingQuoteId;
     let previewId = pending.pendingPreviewId;
     if (!key || !quoteId) {
-        previewId = pending.approvedPreviewId;
+        const plan = director ?? pending.director;
+        previewId = director ? director.preview?.preview_id : pending.approvedPreviewId;
         const input = generationInput(ctx, nodeId);
-        if (previewId && (!pending.director || pending.director.context !== directorContext(input) || pending.director.brief !== input.brief
-            || pending.director.preview?.preview_id !== previewId)) {
+        if ((director && (!previewId || !quote)) || (previewId && (!plan || plan.context !== directorContext(input)
+            || (!director && plan.brief !== input.brief) || plan.preview?.preview_id !== previewId))) {
             throw new Error("素材或参数已变化，请打开导演对话重新确认。");
         }
         const selected = quote ?? await fetchQuote(ctx, nodeId);
         if (!selected.can_generate) throw new ApiError(422, "余额不足，请先充值");
         key = nanoid();
         quoteId = selected.quote_id;
-        await saveNode<GeneratorData>(ctx, nodeId, { pendingKey: key, pendingQuoteId: quoteId, pendingPreviewId: previewId ?? null });
+        await saveNode<GeneratorData>(ctx, nodeId, {
+            pendingKey: key, pendingQuoteId: quoteId, pendingPreviewId: previewId ?? null, pendingDirect: !!director,
+        });
     }
     // 先确认云端画布保存成功，响应丢失时才能用原报价和原提交编号续查。
     await ctx.plugin.canvas().flush();
-    const clear = { pendingKey: null, pendingQuoteId: null, pendingPreviewId: null };
+    const clear = { pendingKey: null, pendingQuoteId: null, pendingPreviewId: null, pendingDirect: false };
     let job: VideoJob;
     try {
         job = await api.createJob(quoteId, key, previewId);
@@ -99,7 +119,24 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
         }
         throw error;
     }
-    await saveNode<GeneratorData>(ctx, nodeId, { jobId: job.job_id, ...clear });
+    watchJob(job);
+    if (director || pending.pendingDirect) {
+        const source = ctx.getNode(nodeId);
+        if (!source) throw new Error("任务已提交，节点已移除，请在历史作品中查看。");
+        const targets = new Set(ctx.getConnections().filter((c) => c.fromNodeId === nodeId).map((c) => c.toNodeId));
+        const blank = ctx.getNodes().find((node) => {
+            if (node.type !== TYPES.result || !targets.has(node.id)) return false;
+            const data = read<ResultData>(node);
+            return !data.jobId && !data.outputId && !data.directJobId && !pending.jobId;
+        });
+        const output = { yumu: { directJobId: job.job_id } };
+        await ctx.transact([
+            { type: "update_node", id: nodeId, metadata: write<GeneratorData>(source, { ...clear, approvedPreviewId: null, submittedPreviewId: previewId }) },
+            ...(blank ? [{ type: "update_node" as const, id: blank.id, metadata: output }] : addResult(ctx, source, output)),
+        ]);
+    } else {
+        await saveNode<GeneratorData>(ctx, nodeId, { jobId: job.job_id, ...clear });
+    }
     void useWalletStore.getState().refresh();
     return job;
 }
