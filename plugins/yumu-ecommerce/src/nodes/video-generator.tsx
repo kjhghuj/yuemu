@@ -4,7 +4,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import type { CanvasDocumentOp, CanvasNodeContentProps, CanvasNodeContext, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
 import { api, DEFAULT_VIDEO_OPTIONS, formatFen, JOB_ACTIVE, useWalletStore, type VideoJob, type VideoOptions, type VideoQuote } from "@infinite-canvas/yumu-client";
-import { addResult, directorContext, fetchQuote, generationInput, inputsReady, readInputs, startJob, type Inputs } from "../lib/generation";
+import { addResult, directorContext, fetchQuote, generationInput, inputsReady, needsDirectorConfirmation, readInputs, startJob, type Inputs } from "../lib/generation";
 import { DirectorPopover } from "../components/director-panel";
 import { useJob } from "../lib/jobs";
 import { errorMessage, optionsOf, read, save, type GeneratorData, type ResultData } from "../lib/node-data";
@@ -56,6 +56,10 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const { market, language, resolution, ratio } = optionsOf(ctx.node);
     const active = Boolean(job && JOB_ACTIVE.includes(job.status));
     const pending = Boolean(data.pendingKey && data.pendingQuoteId);
+    const openPlan = useRef<(() => void) | null>(null);
+    const confirmPlan = needsDirectorConfirmation(data);
+    const preview = data.director?.preview;
+    const submitted = !!preview?.preview_id && data.submittedPreviewId === preview.preview_id;
     const unpriced = options && !options.priced_resolutions.includes(resolution);
     const signature = JSON.stringify([inputs.videoAssetId, inputs.imageAssetIds, inputs.imageNotes, market, language, resolution, ratio, data.brief, options?.model_id, options?.video_mode]);
     const supported = options?.markets.some((item) => item.value === market) && options.languages.some((item) => item.value === language)
@@ -75,7 +79,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     }, [version]);
     useEffect(() => {
         setQuote({ value: null });
-        if (!ready || !supported || unpriced || pending || active) return;
+        if (!ready || !supported || unpriced || pending || active || confirmPlan) return;
         let current = true;
         const timer = window.setTimeout(() => {
             void fetchQuote(ctx).then(
@@ -87,7 +91,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             current = false;
             window.clearTimeout(timer);
         };
-    }, [signature, version, supported, unpriced, pending, active, ready]);
+    }, [signature, version, supported, unpriced, pending, active, ready, confirmPlan]);
     // 从充值页回到画布后刷新余额与报价，素材和参数保持不变。
     useEffect(() => {
         const resume = () => {
@@ -132,7 +136,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
         <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label={!options || active ? "SV 电商视频" : options.video_mode === "happywan" ? "HappyWan 全片生成" : "Wan3 分段生成"} status={
             job?.status === "review" ? "待核查" : active && job && <span className="flex items-center gap-1 tabular-nums"><Spinner />{Math.min(100, job.progress)}%</span>
         }>
-            <DirectorPopover ctx={ctx} jobActive={active || pending || submitting}>
+            <DirectorPopover ctx={ctx} jobActive={active || pending || submitting} openPlan={openPlan}>
                 <Button type="button" size="lg" className="h-11 w-full rounded-xl text-[15px] font-semibold">
                     <Clapperboard className="size-[18px]" />与导演对话
                 </Button>
@@ -142,7 +146,12 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                 <Options theme={theme} label="语言" value={language} options={options?.languages ?? []} columns={5} onChange={(language) => patch({ language })} />
                 <Options theme={theme} label="清晰度" value={resolution} options={options?.resolutions ?? []} columns={3} onChange={(resolution) => patch({ resolution })} />
                 <Options theme={theme} label="画幅" value={ratio} options={(options?.ratios ?? []).map((ratio) => ({ value: ratio, label: ratio }))} columns={3} onChange={(ratio) => patch({ ratio })} />
-                {approved ? (
+                {confirmPlan ? (
+                    <p role="status" className="leading-relaxed text-muted-foreground">
+                        {submitted ? "已提交，进度见结果节点。" : preview?.preview_id ? "请确认导演提示词和报价后生成。" :
+                            preview?.segments.find((segment) => segment.issue)?.issue || "导演提示词尚未定稿，请先预览并确认。"}
+                    </p>
+                ) : approved ? (
                     <p role="status" className={changed ? "text-destructive" : "text-muted-foreground"}>
                         {changed ? "方案已变化，请在导演对话中重新确认或恢复自动分镜。" : options?.video_mode === "happywan" ? "已采用全片方案，按预览原文生成" : `已采用导演方案 · ${data.director?.preview?.segments.length} 段，按预览原文生成`}
                     </p>
@@ -158,7 +167,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                 />}
                 {active ? null : pending ? (
                     <p role="status" className="text-muted-foreground">正在确认上次提交。重试将沿用原报价和参数。</p>
-                ) : optionError ? (
+                ) : confirmPlan ? null : optionError ? (
                     <p role="alert" className="flex items-center justify-between text-destructive">
                         {optionError}
                         <Button type="button" size="xs" variant="ghost" onClick={() => setVersion((v) => v + 1)}>刷新</Button>
@@ -207,6 +216,10 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             </div>
             {active ? (
                 <JobProgress job={job} error={pollError} theme={theme} />
+            ) : confirmPlan && !pending ? (
+                <Button type="button" size="sm" className={`self-end rounded-lg text-xs ${primaryAction}`} onClick={() => openPlan.current?.()}>
+                    <Clapperboard />{submitted ? "查看方案或制作下一条" : preview?.preview_id ? "确认提示词并生成" : "检查导演提示词"}
+                </Button>
             ) : (
                 <Button type="button" size="sm" className={`self-end rounded-lg text-xs ${primaryAction}`} disabled={submitting || (!pending && (!!changed || !ready || !supported || !price?.can_generate))} onClick={() => void generate()}>
                     {submitting ? <Spinner /> : <Sparkles className="size-3.5" />}

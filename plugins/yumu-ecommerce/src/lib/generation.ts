@@ -61,6 +61,11 @@ export function fetchQuote(ctx: CanvasNodeContext, generatorId = ctx.node.id): P
     return api.quoteVideo(withImageNotes(generationInput(ctx, generatorId)));
 }
 
+// 导演草稿可能尚未通过校验。只有用户明确恢复自动分镜，才允许绕过已有草稿。
+export function needsDirectorConfirmation(data: Partial<GeneratorData>) {
+    return !!data.director && !data.automaticStoryboard && !data.approvedPreviewId;
+}
+
 const submissions = new Map<string, Promise<VideoJob>>();
 
 export function addResult(ctx: CanvasNodeContext, source: ReadonlyCanvasNode, metadata: { yumu: ResultData }): CanvasDocumentOp[] {
@@ -92,10 +97,14 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
     let quoteId = pending.pendingQuoteId;
     let previewId = pending.pendingPreviewId;
     if (!key || !quoteId) {
+        if (!director && needsDirectorConfirmation(pending)) {
+            throw new Error("请在导演对话中确认提示词后生成，或选择恢复自动分镜。");
+        }
         const plan = director ?? pending.director;
         previewId = director ? director.preview?.preview_id : pending.approvedPreviewId;
         const input = generationInput(ctx, nodeId);
-        if ((director && (!previewId || !quote)) || (previewId && (!plan || plan.context !== directorContext(input)
+        if ((director && (!previewId || !quote || pending.director?.preview?.preview_id !== previewId
+            || pending.submittedPreviewId === previewId)) || (previewId && (!plan || plan.context !== directorContext(input)
             || (!director && plan.brief !== input.brief) || plan.preview?.preview_id !== previewId))) {
             throw new Error("素材或参数已变化，请打开导演对话重新确认。");
         }
@@ -104,12 +113,12 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
         key = nanoid();
         quoteId = selected.quote_id;
         await saveNode<GeneratorData>(ctx, nodeId, {
-            pendingKey: key, pendingQuoteId: quoteId, pendingPreviewId: previewId ?? null, pendingDirect: !!director,
+            pendingKey: key, pendingQuoteId: quoteId, pendingPreviewId: previewId ?? null,
         });
     }
     // 先确认云端画布保存成功，响应丢失时才能用原报价和原提交编号续查。
     await ctx.plugin.canvas().flush();
-    const clear = { pendingKey: null, pendingQuoteId: null, pendingPreviewId: null, pendingDirect: false };
+    const clear = { pendingKey: null, pendingQuoteId: null, pendingPreviewId: null };
     let job: VideoJob;
     try {
         job = await api.createJob(quoteId, key, previewId);
@@ -120,18 +129,20 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
         throw error;
     }
     watchJob(job);
-    if (director || pending.pendingDirect) {
+    if (previewId) {
         const source = ctx.getNode(nodeId);
         if (!source) throw new Error("任务已提交，节点已移除，请在历史作品中查看。");
         const targets = new Set(ctx.getConnections().filter((c) => c.fromNodeId === nodeId).map((c) => c.toNodeId));
         const blank = ctx.getNodes().find((node) => {
             if (node.type !== TYPES.result || !targets.has(node.id)) return false;
             const data = read<ResultData>(node);
-            return !data.jobId && !data.outputId && !data.directJobId && !pending.jobId;
+            return !data.jobId && !data.outputId && !data.directJobId && !pending.history?.length;
         });
         const output = { yumu: { directJobId: job.job_id } };
         await ctx.transact([
-            { type: "update_node", id: nodeId, metadata: write<GeneratorData>(source, { ...clear, approvedPreviewId: null, submittedPreviewId: previewId }) },
+            { type: "update_node", id: nodeId, metadata: write<GeneratorData>(source, {
+                ...clear, jobId: null, approvedPreviewId: null, submittedPreviewId: previewId, automaticStoryboard: false,
+            }) },
             ...(blank ? [{ type: "update_node" as const, id: blank.id, metadata: output }] : addResult(ctx, source, output)),
         ]);
     } else {

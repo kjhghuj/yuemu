@@ -34,13 +34,13 @@ export type GeneratorData = {
     brief: string;
     director?: DirectorSession;
     approvedPreviewId?: string | null;
+    automaticStoryboard?: boolean;
     /** 进行中或最近一次任务的编号，刷新后据此继续查询任务状态。 */
     jobId?: string | null;
     /** 提交中保留的幂等键：网络异常后重试不会重复建立任务、重复扣费。 */
     pendingKey?: string | null;
     pendingQuoteId?: string | null;
     pendingPreviewId?: string | null;
-    pendingDirect?: boolean;
     submittedPreviewId?: string | null;
     /** 已完成的历史版本，按生成顺序排列。 */
     history: HistoryVersion[];

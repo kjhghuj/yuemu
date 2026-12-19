@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin
 import type { CanvasNodeContentProps, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
 import { formatFen, JOB_ACTIVE } from "@infinite-canvas/yumu-client";
 import { formatDuration } from "../lib/media";
-import { startJob } from "../lib/generation";
+import { needsDirectorConfirmation, startJob } from "../lib/generation";
 import { useJob } from "../lib/jobs";
 import { errorMessage, read, save, type GeneratorData, type ResultData } from "../lib/node-data";
 import { downloadOutput, expiryOf, useOutput, useOutputUrl } from "../lib/outputs";
@@ -24,6 +24,7 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
         source = null;
     }
     const sourceData = read<GeneratorData>(data.directJobId ? null : source);
+    const confirmPlan = needsDirectorConfirmation(sourceData);
     const history = sourceData.history ?? [];
     // 未指定成片时显示最近一次完成的版本。
     const { job, error: pollError } = useJob(data.directJobId ?? sourceData.jobId);
@@ -78,9 +79,9 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
                         {busy === "download" ? <Spinner /> : <Download />}
                         下载 MP4
                     </Button>
-                    {!data.directJobId && <Button type="button" size="sm" variant="outline" disabled={!source || running || !!busy} onClick={() => void perform("generate")}>
+                    {!data.directJobId && <Button type="button" size="sm" variant="outline" disabled={!source || running || !!busy || confirmPlan || !!sourceData.pendingKey} onClick={() => void perform("generate")}>
                         {busy === "generate" ? <Spinner /> : <RefreshCw />}
-                        再次生成
+                        {confirmPlan ? "请在视频节点确认" : "再次生成"}
                     </Button>}
                     {history.length ? (
                         <Popover>

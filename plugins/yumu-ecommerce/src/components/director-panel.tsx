@@ -1,5 +1,5 @@
 import { ArrowUp, Bot, Check, ChevronLeft, ChevronRight, Copy, Film, Images, ListVideo, MessageSquare, Settings2, Sparkles, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactElement, type Ref } from "react";
 import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
@@ -14,21 +14,23 @@ import { Spinner } from "./asset-picker";
 import { DirectorSettings } from "./director-settings";
 import { primaryAction } from "./node-frame";
 
-export function DirectorPopover({ ctx, children, jobActive = false }: {
+export function DirectorPopover({ ctx, children, jobActive = false, openPlan }: {
     ctx: CanvasNodeContext;
     children: ReactElement;
     jobActive?: boolean;
+    openPlan?: Ref<() => void>;
 }) {
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState<"chat" | "plan" | null>(null);
+    useImperativeHandle(openPlan, () => () => setOpen("plan"), []);
     const request = open ? generationInput(ctx) : null;
     const context = request ? directorContext(request) : "";
     return (
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={!!open} onOpenChange={(value) => setOpen(value ? "chat" : null)}>
             <PopoverTrigger asChild>{children}</PopoverTrigger>
             {/* 锚点在触发器之后挂载，避免 Radix 首次渲染时用临时按钮锚点覆盖节点位置。 */}
             <PopoverAnchor className="pointer-events-none absolute inset-0" />
-            {request && <DirectorConversation key={context} ctx={ctx} request={request} context={context}
-                jobActive={jobActive} onClose={() => setOpen(false)} />}
+            {open && request && <DirectorConversation key={context} ctx={ctx} request={request} context={context}
+                initialTab={open} jobActive={jobActive} onClose={() => setOpen(null)} />}
         </Popover>
     );
 }
@@ -48,7 +50,8 @@ function ChatProgress({ status }: { status: string }) {
     );
 }
 
-function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
+function DirectorConversation({ ctx, onClose, request, context, jobActive, initialTab }: {
+    initialTab: "chat" | "plan";
     ctx: CanvasNodeContext;
     request: VideoQuoteRequest;
     context: string;
@@ -58,7 +61,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const data = read<GeneratorData>(ctx.node);
     const [draft, setDraft] = useState<DirectorSession>(() => data.director?.context === context
         ? data.director : { context, messages: [], brief: request.brief });
-    const [tab, setTab] = useState("chat");
+    const [tab, setTab] = useState<string>(initialTab);
     const [savingSettings, setSavingSettings] = useState(false);
     const [model, setModel] = useState("");
     const [text, setText] = useState("");
@@ -77,7 +80,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
     const running = useRef<AbortController | null>(null);
     const settingsVersion = useRef(0);
     const assetReady = !!request.video_asset_id && request.image_asset_ids.length > 0;
-    const retry = !!data.pendingDirect && !!data.pendingKey && !!data.pendingQuoteId;
+    const retry = !!data.pendingPreviewId && !!data.pendingKey && !!data.pendingQuoteId;
     const locked = !!busy || jobActive || retry || !assetReady;
     const [video, setVideo] = useState<Pick<VideoOptions, "video_mode" | "model_id">>();
     useEffect(() => {
@@ -183,7 +186,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
             }
             if (action === "next") {
                 const next = { context, messages: [], brief: "" };
-                await save<GeneratorData>(ctx, { director: next, brief: "", approvedPreviewId: null }, signal);
+                await save<GeneratorData>(ctx, { director: next, brief: "", approvedPreviewId: null, automaticStoryboard: false }, signal);
                 setDraft(next);
                 setText("");
                 setAnswers({});
@@ -196,8 +199,8 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                 const latest = read<GeneratorData>(ctx.getNode(ctx.node.id));
                 if (latest.pendingKey || latest.jobId !== data.jobId) throw new Error("正在提交生成任务，请稍后再操作。");
                 const patch = action === "apply"
-                    ? { brief, director: draft, approvedPreviewId: preview?.preview_id }
-                    : { approvedPreviewId: null };
+                    ? { brief, director: draft, approvedPreviewId: preview?.preview_id, automaticStoryboard: false }
+                    : { approvedPreviewId: null, automaticStoryboard: true };
                 await save<GeneratorData>(ctx, patch, signal);
                 if (!signal.aborted) setNotice(action === "apply" ? "方案已采用，可在视频节点按方案生成。" : "已恢复自动分镜。");
                 return;
@@ -228,7 +231,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
             if (directorContext(generationInput(ctx)) !== context) throw new Error("素材或参数已变化，本次结果未写入画布。");
             const latest = read<GeneratorData>(ctx.getNode(ctx.node.id));
             if (latest.pendingKey || latest.jobId !== data.jobId) throw new Error("节点已提交生成，本次导演结果未写入画布。");
-            await save<GeneratorData>(ctx, { director: next }, signal);
+            await save<GeneratorData>(ctx, { director: next, approvedPreviewId: null, automaticStoryboard: false }, signal);
             if (signal.aborted) return;
             setDraft(next);
             if (action === "chat") {
@@ -276,6 +279,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                 height: "min(790px, 100dvh - 24px)", background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text,
             }}
             onOpenAutoFocus={(event) => {
+                if (initialTab === "plan") return;
                 event.preventDefault();
                 (questionTitle.current ?? input.current)?.focus({ preventScroll: true });
             }}
@@ -459,7 +463,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive }: {
                         </div>
                         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
                             {ctx.node.type === TYPES.generator && !retry && !submitted && <>
-                                {data.approvedPreviewId && <Button type="button" size="xs" variant="ghost" disabled={!!busy || jobActive} onClick={() => void run("reset")}>恢复自动分镜</Button>}
+                                {data.director && !data.automaticStoryboard && <Button type="button" size="xs" variant="ghost" disabled={!!busy || jobActive} onClick={() => void run("reset")}>恢复自动分镜</Button>}
                                 <Button type="button" variant="ghost" size="sm" disabled={locked || adopted || !!message || !preview?.preview_id} onClick={() => void run("apply")}><Check />{adopted ? "已采用" : whole ? "采用全片方案" : "采用分段方案"}</Button>
                             </>}
                             {submitted ? <Button type="button" size="sm" disabled={locked} onClick={() => void run("next")}>新对话，制作下一条</Button> :
