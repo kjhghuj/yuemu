@@ -10,6 +10,16 @@ from app.providers.glm import DirectorResponseError
 
 
 class WanDraftProtocolTest(unittest.TestCase):
+    def test_voice_request_follows_last_instruction(self):
+        row = {**self.draft_row(), "voiceover": "Look at the label."}
+        with httpx.Client(transport=httpx.MockTransport(lambda _: self.reply({"segments": [row]}))) as client:
+            quiet = self.request(client, self.settings("声音层不开口播，保留音乐。"))
+            spoken = self.request(client, self.settings("之前不开口播，改为需要英文口播。"))
+        self.assertFalse(quiet.edit_spec["voice_required"])
+        self.assertFalse(quiet.voiceover)
+        self.assertTrue(spoken.edit_spec["voice_required"])
+        self.assertEqual(spoken.voiceover, row["voiceover"])
+
     def test_happywan_negative_voice_list_needs_no_voice_repair(self):
         settings = DirectorSettings("PH", "en", "720p", "9:16",
                                     "声音层不开启任何口播（用户明确否定口播）。不启用口播或 AI 配音，保留原片音轨与BGM。",
