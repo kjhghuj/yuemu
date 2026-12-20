@@ -19,6 +19,7 @@ from app.billing.generation import generation_inputs, preview_inputs
 from app.database.models import DirectorPreview, PriceRule, Project
 from app.database.session import DatabaseSession
 from app.director.drafts import PRODUCT_DIRECTION, DirectorSettings
+from app.director.instructions import preserve_voice_request
 from app.director.outline import SYSTEM_PROMPT
 from app.jobs.generate import DirectorServices, prepare_plan_media, publish_proxy
 from app.jobs.policy import missing_model_keys
@@ -180,6 +181,7 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs):
                 raise DirectorResponseError("导演没有返回完整回复和创作要求。") from None
             if any(s in answer.model_dump_json().lower() for s in ("https://", "http://", "data:", "\\u0000")):
                 raise DirectorResponseError("导演回复包含无法保存的链接或内容。")
+    answer.brief = preserve_voice_request(answer.brief, body.messages[-1].text, body.brief)
     yield {"type": "done", **answer.model_dump()}
 
 

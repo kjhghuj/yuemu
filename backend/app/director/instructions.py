@@ -86,9 +86,19 @@ def _explicit_voice(value):
     value = re.sub(old_voice, '', value, flags=re.I)
     value = re.sub(r'(?:原片的?|原有的?|原|旧)\s*(?:口播|配音|画外音|旁白)', '', value, flags=re.I)
     negative = (r'全片静音|整段静音|无' + term + r'(?!素材|文件|参考)|'
-                r'(?:不要|无需|不需要|不加|不添加|不生成|不启用|不开启?|不使用|不做|禁止|关闭|取消|去掉|去除|否定)'
+                r'(?:不要|无需|不需要|不加|不添加|不生成|不启用|不开启?|不使用|不做|禁止|关闭|取消|去掉|去除|否定|不)'
                 r'\s*(?:任何|新增|新的?|英文|英语|生成|添加|开启|启用|使用){0,3}\s*(?:字幕\s*[和与或、及]\s*)?'
                 + term + rf'(?:\s*(?:和|与|或|、)?\s*{term})*' +
                 r'|\b(?:no|without) (?:new )?(?:voice[- ]?over|narration)\b')
     matched = list(re.finditer(rf'(?P<off>{negative})|{term}', value, re.I))
     return matched[-1].lastgroup != 'off' if matched else None
+
+
+def preserve_voice_request(brief: str, message: str, previous_brief: str) -> str:
+    # 导演改写时可能在禁用要求后又提及「旁白」等词。以本轮明确要求为准，未提及时沿用当前草稿。
+    requested = _explicit_voice(message)
+    if requested is None:
+        requested = _explicit_voice(previous_brief)
+    if requested is False and _explicit_voice(brief) is not False:
+        return brief.rstrip() + "\n不生成口播。"
+    return brief

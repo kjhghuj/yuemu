@@ -4,12 +4,28 @@ import unittest
 import httpx
 
 from app.director.drafts import DirectorSettings, DraftNeedsReview, build_wan_prompt, draft_wan_segment
+from app.director.instructions import preserve_voice_request
 from app.director.outline import DirectorOutline
 from app.editing.timeline import Segment, TimelinePlan
 from app.providers.glm import DirectorResponseError
 
 
 class WanDraftProtocolTest(unittest.TestCase):
+    def test_chat_brief_preserves_silence_across_rewrites(self):
+        quiet = "不生成口播，不配音，不加音效。"
+        self.assertEqual(preserve_voice_request(quiet, "不开口播", ""), quiet)
+        rewritten = "保持静音，不生成口播，不出现任何旁白。"
+        brief = preserve_voice_request(rewritten, "不开口播，不要配音，不要字幕。", "")
+        followup = preserve_voice_request("仅把瓶身改为蓝色。", "改成蓝色", brief)
+        self.assertEqual(preserve_voice_request(brief, "保持不变", brief), brief)
+        spoken = "改为英文口播。"
+        self.assertEqual(preserve_voice_request(spoken, spoken, followup), spoken)
+        with httpx.Client(transport=httpx.MockTransport(lambda _: self.reply({"segments": [self.draft_row()]}))) as client:
+            for text in (quiet, brief, followup):
+                draft = self.request(client, self.settings(text))
+                self.assertFalse(draft.edit_spec["voice_required"])
+                self.assertFalse(draft.voiceover)
+
     def test_voice_request_follows_last_instruction(self):
         row = {**self.draft_row(), "voiceover": "Look at the label."}
         with httpx.Client(transport=httpx.MockTransport(lambda _: self.reply({"segments": [row]}))) as client:
