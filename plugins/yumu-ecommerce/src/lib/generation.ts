@@ -97,24 +97,34 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
     let quoteId = pending.pendingQuoteId;
     let previewId = pending.pendingPreviewId;
     if (!key || !quoteId) {
-        if (!director && needsDirectorConfirmation(pending)) {
-            throw new Error("请在导演对话中确认提示词后生成，或选择恢复自动分镜。");
-        }
-        const plan = director ?? pending.director;
-        previewId = director ? director.preview?.preview_id : pending.approvedPreviewId;
-        const input = generationInput(ctx, nodeId);
-        if ((director && (!previewId || !quote || pending.director?.preview?.preview_id !== previewId
-            || pending.submittedPreviewId === previewId)) || (previewId && (!plan || plan.context !== directorContext(input)
-            || (!director && plan.brief !== input.brief) || plan.preview?.preview_id !== previewId))) {
-            throw new Error("素材或参数已变化，请打开导演对话重新确认。");
-        }
+        // 按最新节点核对定稿：报价等待期间素材、参数或采用状态都可能变化，拿到报价后必须再核对一次。
+        const verify = (selected?: VideoQuote) => {
+            const current = read<GeneratorData>(ctx.getNode(nodeId));
+            if (!director && needsDirectorConfirmation(current)) {
+                throw new Error("请在导演对话中确认提示词后生成，或选择恢复自动分镜。");
+            }
+            const plan = director ?? current.director;
+            const approved = director ? director.preview?.preview_id : current.approvedPreviewId;
+            const input = generationInput(ctx, nodeId);
+            if ((director && (!approved || !quote || current.director?.preview?.preview_id !== approved
+                || current.submittedPreviewId === approved)) || (approved && (!plan || plan.context !== directorContext(input)
+                || (!director && plan.brief !== input.brief) || plan.preview?.preview_id !== approved))) {
+                throw new Error("素材或参数已变化，请打开导演对话重新确认。");
+            }
+            if (approved && selected && (selected.video_mode !== plan?.preview?.video_mode
+                || selected.model_id !== plan?.preview?.segments[0]?.parameters.model)) {
+                throw new Error("视频模型已变化，请重新预览后再生成。");
+            }
+            return approved ?? null;
+        };
+        previewId = verify(quote);
         const selected = quote ?? await fetchQuote(ctx, nodeId);
         if (!selected.can_generate) throw new ApiError(422, "余额不足，请先充值");
+        // 期间换了方案或恢复自动分镜时不再提交，不沿用点击时的旧定稿。
+        if (!quote && verify(selected) !== previewId) throw new Error("素材或参数已变化，请打开导演对话重新确认。");
         key = nanoid();
         quoteId = selected.quote_id;
-        await saveNode<GeneratorData>(ctx, nodeId, {
-            pendingKey: key, pendingQuoteId: quoteId, pendingPreviewId: previewId ?? null,
-        });
+        await saveNode<GeneratorData>(ctx, nodeId, { pendingKey: key, pendingQuoteId: quoteId, pendingPreviewId: previewId });
     }
     // 先确认云端画布保存成功，响应丢失时才能用原报价和原提交编号续查。
     await ctx.plugin.canvas().flush();
