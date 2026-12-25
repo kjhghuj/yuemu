@@ -3,7 +3,7 @@ import { DropdownMenu } from "radix-ui";
 import { Link } from "react-router-dom";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
-import { useAuthStore } from "@infinite-canvas/yumu-client";
+import { development, useAuthStore } from "@infinite-canvas/yumu-client";
 import { canvasThemes } from "@infinite-canvas/workbench/lib/canvas-theme";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { useLogout } from "../hooks/use-logout";
@@ -59,9 +59,9 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                         </DropdownMenu.Item>
                     ) : null}
                     <DropdownMenu.Separator className="my-1 border-t border-current/15" />
-                    <DropdownMenu.Item className={cn(itemClassName, "text-destructive")} onSelect={() => void logout()}>
+                    {!development && <DropdownMenu.Item className={cn(itemClassName, "text-destructive")} onSelect={() => void logout()}>
                         <LogOut />退出登录
-                    </DropdownMenu.Item>
+                    </DropdownMenu.Item>}
                 </DropdownMenu.Content>
             </DropdownMenu.Portal>
         </DropdownMenu.Root>

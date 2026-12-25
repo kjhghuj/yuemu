@@ -1,6 +1,6 @@
 // 登录状态：令牌保存在本机，刷新后向后端确认；接口调用统一从 getToken 读取令牌。
 import { create } from "zustand";
-import { api, ApiError, tokenKey, type User } from "../api";
+import { development, api, ApiError, tokenKey, type User } from "../api";
 
 // 页面只用已经确认身份的会话，避免其他标签页换号后把旧画布写入新账号。
 let session: string | null = null;
@@ -21,6 +21,10 @@ export const useAuthStore = create<AuthState>((set) => ({
     user: null,
     ready: false,
     async restore() {
+        if (development) {
+            set({ user: await api.me(), ready: true });
+            return;
+        }
         const token = localStorage.getItem(tokenKey);
         session = token;
         if (token) {

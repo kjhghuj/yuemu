@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import DEVELOPMENT
 from app.api.errors import ApiError
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Asset, DirectorPreview, Order, PriceRule, Project, Quote, QuoteAsset, VideoJob, Wallet
@@ -97,7 +98,7 @@ def queue_generation(
     now = datetime.now(UTC)
     if quote.expires_at <= now:
         raise ApiError(409, "QUOTE_EXPIRED", "报价已过期，请重新获取报价。")
-    if wallet.available_fen < quote.total_fen:
+    if not DEVELOPMENT and wallet.available_fen < quote.total_fen:
         raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
 
     config = generation_snapshot(database, owner_id, quote.resolution, quote.market, quote.language)
@@ -124,10 +125,11 @@ def queue_generation(
     if preview:
         database.flush()
         attach_plan(database, job, preview.plan)
-    wallet.available_fen -= quote.total_fen
-    wallet.frozen_fen += quote.total_fen
-    record_movement(database, wallet, kind="freeze", amount=quote.total_fen, now=now,
-                    note="生成任务冻结", order_id=order.id)
+    if not DEVELOPMENT:
+        wallet.available_fen -= quote.total_fen
+        wallet.frozen_fen += quote.total_fen
+        record_movement(database, wallet, kind="freeze", amount=quote.total_fen, now=now,
+                        note="生成任务冻结", order_id=order.id)
     database.flush()
     return job, order, quote, True
 

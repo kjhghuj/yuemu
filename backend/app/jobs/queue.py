@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.config import DEVELOPMENT
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Order, Quote, VideoJob
 from app.jobs.policy import ENDPOINTS, GenerationLimits, apply_model_channel, missing_model_keys, read_setting
@@ -177,11 +178,12 @@ def release_order(
         raise RuntimeError("任务对应的订单已结束。")
     quote = database.get(Quote, order.quote_id)
     wallet = lock_wallet(database, order.owner_id)
-    wallet.frozen_fen -= quote.total_fen
-    wallet.available_fen += quote.total_fen
-    record_movement(
-        database, wallet, kind="unfreeze", amount=quote.total_fen, now=now, note="视频任务全额解冻", order_id=order.id,
-    )
+    if not DEVELOPMENT:
+        wallet.frozen_fen -= quote.total_fen
+        wallet.available_fen += quote.total_fen
+        record_movement(
+            database, wallet, kind="unfreeze", amount=quote.total_fen, now=now, note="视频任务全额解冻", order_id=order.id,
+        )
     order.status = "released"
     order.finished_at = now
     job.status = status

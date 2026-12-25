@@ -15,7 +15,7 @@ import { initializeWorkspaceConfig } from "@infinite-canvas/workbench/services/w
 import { loadWorkspaceConfig } from "@workbench/stores/use-workspace-config-store";
 import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import {
-    closedChannels, closedModels, createHttpApi, createMockApi, createYumuPlugins, createYumuStorage, directNetwork,
+    closedChannels, closedModels, loadEnvironment, createHttpApi, createMockApi, createYumuPlugins, createYumuStorage, directNetwork,
     getToken, initializeYumu, useAuthStore, useSiteStore, useWalletStore,
 } from "@infinite-canvas/yumu-client";
 
@@ -35,6 +35,7 @@ export async function startYumuWeb() {
     initializeModels(closedModels);
 
     const base = import.meta.env.VITE_YUMU_API_BASE?.trim() || "/api/v1";
+    await loadEnvironment(base);
     const http = createHttpApi(base, getToken, (error) => {
         if (error.status === 401 && error.code === "AUTH_REQUIRED") useAuthStore.getState().expire();
     });

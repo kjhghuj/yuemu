@@ -8,8 +8,8 @@ export default {
     server: {
         ...config.server,
         proxy: {
-            "/api/v1": "http://127.0.0.1:8000",
-            "/admin": { target: "http://127.0.0.1:3001", ws: true },
+            "/api/v1": `http://127.0.0.1:${process.env.YUMU_API_PORT || 8000}`,
+            "/admin": { target: `http://127.0.0.1:${process.env.YUMU_ADMIN_PORT || 3001}`, ws: true },
         },
     },
 };

@@ -2,10 +2,11 @@ import hashlib
 import re
 from typing import Annotated
 
-from fastapi import Depends, Security
+from fastapi import Depends, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func, select
 
+from app.config import DEVELOPMENT
 from app.api.errors import ApiError
 from app.database.models import User, UserSession
 from app.database.session import DatabaseSession
@@ -28,7 +29,9 @@ def supplied_digest(credentials: SessionCredentials) -> str | None:
 SessionDigest = Annotated[str | None, Depends(supplied_digest)]
 
 
-def get_current_user(database: DatabaseSession, digest: SessionDigest) -> User:
+def get_current_user(database: DatabaseSession, digest: SessionDigest, request: Request) -> User:
+    if DEVELOPMENT:
+        return database.get(User, request.app.state.developer)
     if digest is not None:
         user = database.scalar(
             select(User)

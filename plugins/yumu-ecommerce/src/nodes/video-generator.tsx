@@ -1,3 +1,4 @@
+import { development } from "@infinite-canvas/yumu-client";
 import { Clapperboard, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -194,7 +195,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                             <Stat label="视频模型" value={price.model_id} />
                             <Stat label="单价" value={`${formatFen(price.unit_price_fen)}/秒`} />
                             <Stat label="预计费用" value={formatFen(price.total_fen)} strong />
-                            <Stat label="可用余额" value={formatFen(price.available_balance_fen)} />
+                            <Stat label="可用余额" value={development ? "无限余额" : formatFen(price.available_balance_fen)} />
                         </dl>
                         {price.can_generate ? null : (
                             <p role="alert" className="flex items-center gap-2 text-destructive">

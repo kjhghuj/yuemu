@@ -1,4 +1,4 @@
-export { api, admin, mockMode, initializeYumu, ApiError, createHttpApi } from "./api";
+export { development, environment, environmentName, loadEnvironment, api, admin, mockMode, initializeYumu, ApiError, createHttpApi } from "./api";
 export type { YumuApi, YumuAdminApi } from "./api";
 export type * from "./api/types";
 export type * from "./api/admin";

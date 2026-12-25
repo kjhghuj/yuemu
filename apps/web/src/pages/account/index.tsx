@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Badge } from "@infinite-canvas/plugin-sdk/ui/badge";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
-import { useAuthStore, useSiteStore } from "@infinite-canvas/yumu-client";
+import { development, useAuthStore, useSiteStore } from "@infinite-canvas/yumu-client";
 import { PageHeader } from "../../components/page-header";
 import { WalletStats } from "../../components/wallet-stats";
 import { useLogout } from "../../hooks/use-logout";
@@ -68,7 +68,7 @@ export default function AccountPage() {
                 </ul>
             ) : null}
 
-            <section className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-6">
+            {!development && <section className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-6">
                 <div>
                     <h2 className="font-medium">退出登录</h2>
                     <p className="mt-1 text-sm text-muted-foreground">画布内容保存到云端后退出，下次需要重新验证邮箱。</p>
@@ -77,7 +77,7 @@ export default function AccountPage() {
                     <LogOut />
                     退出登录
                 </Button>
-            </section>
+            </section>}
         </div>
     );
 }

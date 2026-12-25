@@ -6,7 +6,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
-import { mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
+import { development, environmentName, mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
 import { frontUrl } from "../components/admin-ui";
 
 const nav = [
@@ -47,12 +47,12 @@ export default function AdminLayout() {
                         <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-gradient-to-br from-brand to-electric text-white">
                             <Clapperboard className="size-3.5" />
                         </span>
-                        <span className="truncate">悦目助手 <span className="text-muted-foreground">管理后台</span></span>
+                        <span className="truncate">悦目助手 <span className="text-muted-foreground">{environmentName}后台</span></span>
                     </Link>
                     <div className="flex shrink-0 items-center gap-1 md:hidden">
                         <Button variant="ghost" size="icon-sm" asChild><a href={frontUrl} title="返回前台" aria-label="返回前台"><ExternalLink /></a></Button>
                         <Button variant="ghost" size="icon-sm" aria-label={themeTitle} onClick={toggleTheme}>{dark ? <Sun /> : <Moon />}</Button>
-                        <Button variant="ghost" size="icon-sm" aria-label="退出登录" onClick={() => void logout()}><LogOut /></Button>
+                        {!development && <Button variant="ghost" size="icon-sm" aria-label="退出登录" onClick={() => void logout()}><LogOut /></Button>}
                     </div>
                 </div>
                 <nav ref={navigation} aria-label="管理导航" className="flex min-h-0 gap-1 overflow-x-auto px-3 py-2 md:flex-col md:overflow-y-auto md:py-3">
@@ -76,7 +76,7 @@ export default function AdminLayout() {
                     <div className="mt-3 flex items-center gap-1">
                         <Button variant="ghost" size="sm" className="px-2.5" asChild><a href={frontUrl}><ExternalLink />返回前台</a></Button>
                         <Button variant="ghost" size="icon-sm" aria-label={themeTitle} onClick={toggleTheme}>{dark ? <Sun /> : <Moon />}</Button>
-                        <Button variant="ghost" size="icon-sm" aria-label="退出登录" onClick={() => void logout()}><LogOut /></Button>
+                        {!development && <Button variant="ghost" size="icon-sm" aria-label="退出登录" onClick={() => void logout()}><LogOut /></Button>}
                     </div>
                 </div>
             </aside>

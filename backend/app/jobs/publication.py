@@ -8,6 +8,7 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import DEVELOPMENT
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Order, Quote, VideoJob, VideoOutput
 from app.jobs.queue import JobLease, clear_lease, lock_leased_job
@@ -43,10 +44,11 @@ def publish_delivery(database: Session, lease: JobLease, storage: OssStorage, pa
         quote = database.get(Quote, order.quote_id)
         wallet = lock_wallet(database, order.owner_id)
         _, now = lock_leased_job(database, lease)
-        wallet.frozen_fen -= quote.total_fen
-        record_movement(
-            database, wallet, kind="consume", amount=quote.total_fen, now=now, note="成片已交付", order_id=order.id,
-        )
+        if not DEVELOPMENT:
+            wallet.frozen_fen -= quote.total_fen
+            record_movement(
+                database, wallet, kind="consume", amount=quote.total_fen, now=now, note="成片已交付", order_id=order.id,
+            )
         output.created_at, output.expires_at = now, now + OUTPUT_RETENTION
         database.add(output)
         output_id = output.id

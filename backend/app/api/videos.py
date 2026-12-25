@@ -6,6 +6,7 @@ from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import and_, select
 
+from app.config import DEVELOPMENT
 from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
 from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
@@ -143,7 +144,7 @@ def quote_video(body: VideoQuoteInput, database: DatabaseSession, user: CurrentU
         model_id=quote.model_id, video_mode=quote.video_mode,
         quote_id=quote.id, duration_ms=quote.duration_ms, billable_seconds=quote.billable_seconds,
         unit_price_fen=quote.unit_price_fen, total_fen=quote.total_fen, available_balance_fen=balance,
-        can_generate=balance >= quote.total_fen, expires_in=int(QUOTE_LIFETIME.total_seconds()),
+        can_generate=DEVELOPMENT or balance >= quote.total_fen, expires_in=int(QUOTE_LIFETIME.total_seconds()),
     )
     database.commit()
     return result
@@ -227,14 +228,14 @@ def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote:
         message = f"生成延迟。{message}" if message else "生成延迟，请稍候。"
     result = VideoJobResponse(
         job_id=job.id, status=status, progress=job.progress, stage=job.stage, current_segment=job.current_segment,
-        total_segments=job.total_segments, message=message, frozen_fen=quote.total_fen if order.status == "frozen" else 0,
+        total_segments=job.total_segments, message=message, frozen_fen=quote.total_fen if not DEVELOPMENT and order.status == "frozen" else 0,
         quote_id=quote.id, project_id=quote.project_id, created_at=job.created_at,
     )
     if status == "completed":
         output, balance = database.execute(
             select(VideoOutput, WalletTransaction.available_after_fen)
             .join(VideoJob, VideoJob.id == VideoOutput.job_id)
-            .join(WalletTransaction, and_(
+            .outerjoin(WalletTransaction, and_(
                 WalletTransaction.order_id == VideoJob.order_id, WalletTransaction.type == "consume",
             ))
             .where(VideoOutput.job_id == job.id)
@@ -242,7 +243,7 @@ def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote:
         result.output_id = output.id
         result.duration_ms = output.duration_ms
         result.resolution = quote.resolution
-        result.charged_fen = quote.total_fen
+        result.charged_fen = 0 if DEVELOPMENT else quote.total_fen
         result.available_balance_fen = balance
         result.retention_days = OUTPUT_RETENTION.days
     return result

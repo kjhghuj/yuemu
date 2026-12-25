@@ -1,8 +1,9 @@
 // 管理后台启动：只接入悦目助手后端与登录状态，不初始化画布、模型和插件。
-import { createHttpApi, createMockApi, getToken, initializeYumu, useAuthStore } from "@infinite-canvas/yumu-client";
+import { loadEnvironment, createHttpApi, createMockApi, getToken, initializeYumu, useAuthStore } from "@infinite-canvas/yumu-client";
 
 export async function startAdmin() {
     const base = import.meta.env.VITE_YUMU_API_BASE?.trim() || "/api/v1";
+    await loadEnvironment(base);
     const http = createHttpApi(base, getToken, (error) => {
         if (error.status === 401 && error.code === "AUTH_REQUIRED") useAuthStore.getState().expire();
     });

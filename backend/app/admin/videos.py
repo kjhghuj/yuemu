@@ -7,6 +7,7 @@ from pydantic import BaseModel, StrictBool
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.config import DEVELOPMENT
 from app.admin.access import Admin, audit
 from app.api.errors import ApiError
 from app.api.videos import DownloadResponse, VideoJobResponse, VideoOutputResponse
@@ -93,9 +94,9 @@ def list_jobs(database: DatabaseSession) -> list[AdminJob]:
     return [AdminJob(
         order_id=order.id, job_id=job.id, user_id=order.owner_id, user_email=email, status=job.status,
         progress=job.progress, stage=job.stage, current_segment=job.current_segment, total_segments=job.total_segments,
-        message=job.message, frozen_fen=quote.total_fen if order.status == "frozen" else 0, quote_id=quote.id,
+        message=job.message, frozen_fen=quote.total_fen if not DEVELOPMENT and order.status == "frozen" else 0, quote_id=quote.id,
         project_id=quote.project_id, created_at=job.created_at, output_id=output_id, duration_ms=quote.duration_ms,
-        resolution=quote.resolution, charged_fen=quote.total_fen if output_id else None,
+        resolution=quote.resolution, charged_fen=(0 if DEVELOPMENT else quote.total_fen) if output_id else None,
         available_balance_fen=balance, retention_days=OUTPUT_RETENTION.days if output_id else None,
         lease_expires_at=job.lease_expires_at, step_failures=job.step_failures,
         reconciled=reconciled, refunded=refunded,

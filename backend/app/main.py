@@ -1,7 +1,11 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from sqlalchemy.dialects.postgresql import insert
+
+from app.database.models import User
+from app.config import DEVELOPMENT, ENVIRONMENT
 
 from app.admin import access, accounts, finance, generation, site, videos
 
@@ -24,6 +28,12 @@ API_PREFIX = "/api/v1"
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     database = create_database_engine(Settings())
     app.state.database = database
+    if DEVELOPMENT:
+        with database.begin() as conn:
+            account = insert(User).values(email="developer@yumu.local", nickname="开发管理员", is_admin=True)
+            app.state.developer = conn.scalar(account.on_conflict_do_update(
+                index_elements=[User.email], set_={"is_admin": True, "is_disabled": False},
+            ).returning(User.id))
     try:
         yield
     finally:
@@ -39,6 +49,25 @@ app = FastAPI(
     swagger_ui_oauth2_redirect_url=None,
     redoc_url=None,
 )
+if DEVELOPMENT:
+    @app.middleware("http")
+    async def local_only(request: Request, call_next):
+        # 免登录接口只允许本机和本环境的页面访问，拒绝跨站请求。
+        origin = request.headers.get("origin")
+        if (not request.client or request.client.host != "127.0.0.1"
+                or request.url.hostname not in ("127.0.0.1", "localhost")
+                or (origin and origin not in {"http://127.0.0.1:3000", "http://127.0.0.1:3001",
+                                              "http://127.0.0.1:8000"})
+                or request.headers.get("sec-fetch-site") == "cross-site"):
+            return Response(status_code=403)
+        return await call_next(request)
+
+
+@app.get(f"{API_PREFIX}/environment")
+def environment():
+    return {"environment": ENVIRONMENT}
+
+
 register_error_handlers(app)
 app.include_router(health_router, prefix=API_PREFIX)
 app.include_router(auth_router, prefix=API_PREFIX)

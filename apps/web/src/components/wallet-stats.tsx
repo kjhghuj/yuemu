@@ -1,3 +1,4 @@
+import { development } from "@infinite-canvas/yumu-client";
 import { Wallet } from "lucide-react";
 import { formatFen, useWalletStore } from "@infinite-canvas/yumu-client";
 
@@ -9,7 +10,7 @@ export function WalletStats() {
         <dl className="grid gap-6 sm:grid-cols-2">
             <div>
                 <dt className="flex items-center gap-1.5 text-sm text-muted-foreground"><Wallet className="size-4" />可用余额</dt>
-                <dd className="mt-2 text-3xl font-semibold tabular-nums">{formatFen(availableFen)}</dd>
+                <dd className="mt-2 text-3xl font-semibold tabular-nums">{development ? "无限余额" : formatFen(availableFen)}</dd>
             </div>
             <div>
                 <dt className="text-sm text-muted-foreground">冻结金额</dt>

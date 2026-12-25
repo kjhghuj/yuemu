@@ -1,5 +1,5 @@
 import { Outlet } from "react-router-dom";
-import { mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
+import { environmentName, mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
 import { AccountMenu } from "../components/account-menu";
 import { Brand } from "../components/brand";
 import { MainNav } from "../components/main-nav";
@@ -14,6 +14,7 @@ export default function AppLayout() {
             <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/90 px-3 backdrop-blur-xl sm:gap-5 sm:px-6">
                 <div className="flex min-w-0 items-center gap-4 sm:gap-6">
                     <Brand />
+                    <span className="text-xs text-muted-foreground">{environmentName}</span>
                     <MainNav />
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
