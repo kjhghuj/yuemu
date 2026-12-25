@@ -156,6 +156,7 @@ export function getModelConfigIssue(config: AiConfig, value: string, scripts: Ca
     if (!value) reason = "modelRequired";
     else if (decoded && !group) reason = "groupUnavailable";
     else if (!channel || !group || !model) reason = "modelUnavailable";
+    else if (channels?.managed) return null;
     else if (!channel.baseUrl) reason = "baseUrlRequired";
     else if (!group.apiKey && !group.hasApiKey) reason = "apiKeyRequired";
     else if (!scriptId) reason = "scriptRequired";
@@ -251,7 +252,7 @@ export function resolveModelRequestConfig(config: AiConfig, value: string, reque
     if (issue) throw new Error(issue.message);
     const { channel, group, model } = findGroupModel(config, value)!;
     const scriptId = requestedScriptId ?? model!.scriptId ?? defaultCallScriptId(model!.name, model!.capability);
-    const callScript = listCallScripts().find((item) => item.id === scriptId)!;
+    const callScript = channels.managed ? null : listCallScripts().find((item) => item.id === scriptId)!;
     return {
         groupId: group.id,
         model: model!.name,
@@ -260,7 +261,7 @@ export function resolveModelRequestConfig(config: AiConfig, value: string, reque
         systemPrompt: config.systemPrompt,
         reasoningEffort: config.reasoningEffort,
         scriptId,
-        script: callScript.source,
+        script: callScript?.source ?? "",
         agentSettings: model!.agentSettings,
     };
 }
@@ -286,7 +287,7 @@ export async function loadChannelConfig() {
     const saved = await channels.load();
     const initial = saved === null ? await channels.save(defaultConfig.channels) : saved;
     useConfigStore.setState((state) => ({ config: withChannels(state.config, initial.map(createModelChannel)) }));
-    void importChannelFromUrl();
+    if (!channels.managed) void importChannelFromUrl();
 }
 
 /** 地址栏带 baseUrl 与 apiKey 时补齐渠道与分组，读取后立即从地址栏移除；模型由渠道设置面板自动拉取。 */

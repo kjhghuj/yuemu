@@ -9,6 +9,7 @@ import DirectorsPage from "./pages/directors";
 import JobsPage from "./pages/jobs";
 import LoginPage from "./pages/login";
 import LogsPage from "./pages/logs";
+import RelaysPage from "./pages/relays";
 import ModelsPage from "./pages/models";
 import OverviewPage from "./pages/overview";
 import PricesPage from "./pages/prices";
@@ -53,6 +54,7 @@ export const router = createBrowserRouter(
                 { path: "codes", element: <CodesPage /> },
                 { path: "jobs", element: <JobsPage /> },
                 { path: "reviews", element: <ReviewsPage /> },
+                { path: "relays", element: <RelaysPage /> },
                 { path: "models", element: <ModelsPage /> },
                 { path: "directors", element: <DirectorsPage /> },
                 { path: "prices", element: <PricesPage /> },

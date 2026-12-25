@@ -7,8 +7,8 @@ import { arrange } from "../commands/arrange";
 import { directorAgent, generator, productImages, referenceVideo, result } from "../nodes";
 import { MARGIN, WORKFLOW_SIZE, fitViewport } from "../workflow";
 
-/** 悦目助手不提供的上游入口：内置生成节点、本地上传资产、画布导出与主页。 */
-const closed = new Set(["create:text", "create:image", "create:video", "create:audio", "builtin:upload", "builtin:home", "builtin:export"]);
+/** 悦目助手不提供的上游入口：本地上传资产、画布导出与主页。 */
+const closed = new Set(["create:image", "create:video", "create:audio", "builtin:upload", "builtin:home", "builtin:export"]);
 const nodes = [referenceVideo, productImages, generator, result];
 
 /** 让全部节点完整出现在当前视野内；画布为空时只把原点放回中间。 */
@@ -95,9 +95,9 @@ export const canvasMenu: PluginMenu = {
             case "canvas.extensions":
                 return [addGroupItem(props), arrangeItem(props), ...items.map((item) =>
                     item.type === "action" && item.id === `create:${directorAgent.type}` ? { ...item, run: () => addDirector(props) } : item)];
-            // 上游这里只列内置生成节点，收起后换成电商视频工作流的节点。
+            // 保留宿主生成节点，追加电商工作流入口。
             case "canvas.connectionCreate":
-                return (target.handleType === "source" ? [...nodes, directorAgent] : nodes).map((node) => createItem(props, node, target));
+                return [...items, ...(target.handleType === "source" ? [...nodes, directorAgent] : nodes).map((node) => createItem(props, node, target))];
             case "canvas.projectMenu":
                 return items.map((item) => item.id === "builtin:projects" ? { ...item, title: "我的项目" } : item);
             case "canvas.zoomControls":

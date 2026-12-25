@@ -1,4 +1,4 @@
-// 悦目助手启动：项目保存在云端，关闭模型渠道、本地媒体与第三方插件，只随应用打包官方电商视频插件。
+// 悦目助手启动：项目保存在云端，模型由后端管理，关闭第三方插件，只随应用打包官方电商视频插件。
 import ecommerce from "canvas-plugin-yumu-ecommerce/package.json";
 import { readPluginPackage } from "@infinite-canvas/shared/plugins";
 import { closeLocalMedia } from "@infinite-canvas/workbench/lib/canvas/local-media";
@@ -15,7 +15,7 @@ import { initializeWorkspaceConfig } from "@infinite-canvas/workbench/services/w
 import { loadWorkspaceConfig } from "@workbench/stores/use-workspace-config-store";
 import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import {
-    closedChannels, closedModels, loadEnvironment, createHttpApi, createMockApi, createYumuPlugins, createYumuStorage, directNetwork,
+    loadEnvironment, createHttpApi, createMockApi, createYumuPlugins, createYumuStorage, directNetwork,
     getToken, initializeYumu, useAuthStore, useSiteStore, useWalletStore,
 } from "@infinite-canvas/yumu-client";
 
@@ -30,9 +30,9 @@ export async function startYumuWeb() {
     initializeNetwork(directNetwork);
     // 模型脚本库在导入时读取存储，必须等存储初始化后再加载。
     const { loadChannelConfig } = await import("@workbench/stores/use-config-store");
-    initializeChannels(closedChannels);
-    await loadChannelConfig();
-    initializeModels(closedModels);
+    const { managedChannels, managedModels } = await import("@infinite-canvas/yumu-client/adapters/models");
+    initializeChannels(managedChannels);
+    initializeModels(managedModels);
 
     const base = import.meta.env.VITE_YUMU_API_BASE?.trim() || "/api/v1";
     await loadEnvironment(base);
@@ -67,6 +67,10 @@ export async function startYumuWeb() {
     await useAuthStore.getState().restore();
     // 本机留有登录令牌却无法向后台确认时，不进入未登录界面，避免被误认为已经退出。
     if (getToken() && !useAuthStore.getState().user) throw new Error("YUMU_UNREACHABLE");
+    await loadChannelConfig();
+    const refresh = () => void loadChannelConfig().catch((error) => console.error("[yumu] 模型列表更新失败", error));
+    useAuthStore.subscribe((state, previous) => { if (state.user?.id !== previous.user?.id) refresh(); });
+    window.addEventListener("focus", refresh);
     void useSiteStore.getState().load();
     void useWalletStore.getState().refresh();
 }

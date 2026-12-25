@@ -1,3 +1,4 @@
+export * from "./api/relays";
 export { development, environment, environmentName, loadEnvironment, api, admin, mockMode, initializeYumu, ApiError, createHttpApi } from "./api";
 export type { YumuApi, YumuAdminApi } from "./api";
 export type * from "./api/types";
@@ -8,4 +9,4 @@ export { useWalletStore } from "./stores/wallet";
 export { useSiteStore } from "./stores/site";
 export { createMockApi } from "./mocks/backend";
 export { createYumuStorage } from "./adapters/storage";
-export { closedChannels, closedModels, directNetwork, createYumuPlugins } from "./adapters/closed";
+export { directNetwork, createYumuPlugins } from "./adapters/closed";

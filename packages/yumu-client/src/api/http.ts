@@ -240,7 +240,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
 }
 
 /** 优先展示后端 detail 中的文字说明（字符串或 {code, message}），没有时按状态码提示。 */
-async function toApiError(response: Response) {
+export async function toApiError(response: Response) {
     let message = "";
     let code = "";
     try {

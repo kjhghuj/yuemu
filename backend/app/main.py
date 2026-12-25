@@ -9,6 +9,8 @@ from app.config import DEVELOPMENT, ENVIRONMENT
 
 from app.admin import access, accounts, finance, generation, site, videos
 
+from app.api.canvas_runs import router as runs_router
+from app.api.relays import router as relay_router
 from app.api.assets import router as assets_router
 from app.api.auth import router as auth_router
 from app.api.director import router as director_router
@@ -72,6 +74,8 @@ register_error_handlers(app)
 app.include_router(health_router, prefix=API_PREFIX)
 app.include_router(auth_router, prefix=API_PREFIX)
 app.include_router(projects_router, prefix=API_PREFIX)
+app.include_router(runs_router, prefix=API_PREFIX)
+app.include_router(relay_router, prefix=API_PREFIX)
 app.include_router(assets_router, prefix=API_PREFIX)
 app.include_router(videos_router, prefix=API_PREFIX)
 app.include_router(director_router, prefix=API_PREFIX)

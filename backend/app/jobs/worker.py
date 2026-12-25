@@ -1,4 +1,5 @@
 import logging
+import os
 import signal
 import traceback
 from datetime import timedelta
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.database.session import create_database_engine
+from app.jobs.canvas import recover, run_canvas
 from app.jobs.generate import GenerationServices, process_generation
 from app.jobs.queue import JobLease, LeaseLost, claim_job, close_overdue_job, fail_job, renew_lease, retry_job
 from app.jobs.settings import WorkerSettings
@@ -77,8 +79,9 @@ def _run_step(database: Session, lease: JobLease, services: GenerationServices) 
 def main() -> None:
     logging.basicConfig(level=logging.WARNING)
     settings = WorkerSettings()
-    storage = get_oss_storage()
+    storage = get_oss_storage() if os.getenv("YUMU_OSS_BUCKET") else None
     engine = create_database_engine(Settings())
+    recover(engine)
     stopped = Event()
     signal.signal(signal.SIGTERM, lambda *_: stopped.set())
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
@@ -87,7 +90,8 @@ def main() -> None:
             services = GenerationServices(settings, storage, client)
             while not stopped.is_set():
                 try:
-                    if run_once(engine, services):
+                    worked = run_canvas(engine, services)
+                    if (storage and run_once(engine, services)) or worked:
                         continue
                 except SQLAlchemyError as error:
                     logger.error("任务数据库操作失败，异常类型 %s。", type(error).__name__)

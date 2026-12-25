@@ -6,12 +6,14 @@ export { ApiError, createHttpApi, type YumuApi } from "./http";
 export type * from "./types";
 export type { YumuAdminApi } from "./admin";
 
+export let apiBase = "/api/v1";
 export let environment: "development" | "test" | "production" = "production";
 export let environmentName = "";
 export let development = false;
 
 export async function loadEnvironment(base: string) {
     if (base === "mock") return;
+    apiBase = base.replace(/\/+$/, "");
     const response = await fetch(`${base}/environment`, { cache: "no-store" });
     if (!response.ok) throw new Error("无法读取运行环境");
     environment = (await response.json()).environment;

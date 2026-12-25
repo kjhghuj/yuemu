@@ -204,10 +204,7 @@ def main():
     home = start_pages(pnpm, env)
 
     print("正在启动视频 Worker，已有排队任务会继续处理。")
-    if not env.get("YUMU_OSS_BUCKET"):
-        print("尚未配置本环境 OSS，视频 Worker 未启动。")
-    else:
-        services["视频 Worker"] = subprocess.Popen([sys.executable, "-m", "app.jobs.worker"], cwd=BACKEND, env=env)
+    services["视频 Worker"] = subprocess.Popen([sys.executable, "-m", "app.jobs.worker"], cwd=BACKEND, env=env)
     print(f"\n前台  {home}\n后台  {home}admin/")
     print("请保留此窗口，按 Ctrl+C 停止本次启动的服务。")
     webbrowser.open(home)

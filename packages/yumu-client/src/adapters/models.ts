@@ -1,0 +1,95 @@
+import { assertModelTaskTarget, ModelExecutionError, type ModelTask } from "@infinite-canvas/shared/model-http";
+import type { ModelCall } from "@infinite-canvas/shared/model-execution";
+import type { ChannelAdapter } from "@infinite-canvas/workbench/services/channels/runtime";
+import type { ModelAdapter, ModelRequestOptions } from "@infinite-canvas/workbench/services/api/models/types";
+import { development, mockMode, ApiError } from "../api";
+import { relayRequest, type RelayModel } from "../api/relays";
+import { useAuthStore } from "../stores/auth";
+import { useWalletStore } from "../stores/wallet";
+
+type Offer = Pick<RelayModel, "model" | "unit" | "price"> & { capability: ModelTask["action"]; group: string; channel: string };
+type Snapshot = ModelTask & { poll: number };
+let offers: Offer[] = [];
+let revision = 0;
+
+export const managedChannels: ChannelAdapter = {
+    managed: true,
+    async load() {
+        const current = ++revision;
+        const next = !mockMode && useAuthStore.getState().user ? await relayRequest<Offer[]>("/relays") : [];
+        if (current === revision) offers = next;
+        return Array.from(new Set(offers.map((m) => m.group)), (id) => {
+            const models = offers.filter((m) => m.group === id);
+            return { id, name: models[0].channel, baseUrl: "", groups: [{
+                id, name: "画布生成", apiKey: "", hasApiKey: true,
+                models: models.map((m) => ({ name: m.model, capability: m.capability, scriptId: "managed" })),
+            }] };
+        });
+    },
+    save: () => Promise.reject(new Error("请在管理后台设置模型。")),
+    listModels: async () => [],
+};
+
+const path = (id: string) => "/canvas-runs/" + encodeURIComponent(id);
+const tasks: NonNullable<ModelAdapter["tasks"]> = {
+    read: (id, signal) => relayRequest<Snapshot>(path(id), undefined, "GET", signal),
+    async wait(id, options) {
+        for (;;) {
+            const state = await relayRequest<Snapshot>(path(id), undefined, "GET", options?.signal);
+            assertModelTaskTarget(state, id, options?.target);
+            if (state.status !== "running") {
+                void useWalletStore.getState().refresh();
+                if (state.status === "completed") return state;
+                if (state.status !== "paused") options?.onTerminalFailure?.(state);
+                throw new ModelExecutionError(state.code || "MODEL_FAILED", state.message);
+            }
+            await new Promise((resolve) => setTimeout(resolve, state.poll * 1000));
+        }
+    },
+    cancel: (id, _target, signal) => relayRequest<ModelTask>(path(id) + "/cancel", {}, "POST", signal),
+};
+
+async function submit(action: ModelTask["action"], call: ModelCall, input: Record<string, unknown>, options?: ModelRequestOptions) {
+    const offer = offers.find((m) => m.group === call.groupId && m.model === call.model && m.capability === action);
+    if (!offer || !options?.taskId || options.target?.page !== "canvas") throw new ModelExecutionError("MODEL_CONFIG_MISSING");
+    const params = input.options as { count?: number; seconds?: string } | undefined;
+    const units = offer.unit === "second" ? Number(params?.seconds) : offer.unit === "image" ? params?.count ?? 1 : 1;
+    const confirmed = offer.price * units;
+    if (!development && !window.confirm("使用 " + offer.model + " 生成，本次费用 ¥" + (confirmed / 100).toFixed(2) + "，确认提交？")) {
+        throw new ModelExecutionError("MODEL_TASK_CANCELLED");
+    }
+    await options.beforeSubmit?.();
+    options.signal?.throwIfAborted();
+    const receipt = relayRequest<Snapshot>("/canvas-runs", {
+        ...input, action, model: call.model, group: call.groupId, confirmed, taskId: options.taskId, target: options.target,
+    });
+    options.onTaskSubmission?.(receipt);
+    try {
+        assertModelTaskTarget(await receipt, options.taskId, options.target);
+    } catch (error) {
+        if (error instanceof ApiError && error.status < 500) options.onTerminal?.();
+        throw new ModelExecutionError("MODEL_FAILED", error instanceof Error ? error.message : undefined);
+    }
+    void useWalletStore.getState().refresh();
+    return options.taskId;
+}
+
+async function result(action: ModelTask["action"], call: ModelCall, input: Record<string, unknown>, options?: ModelRequestOptions) {
+    const id = await submit(action, call, input, options);
+    return (await tasks.wait(id, { ...options, onTerminalFailure: options?.onTerminal })).result;
+}
+
+const unsupported = async (): Promise<never> => { throw new ModelExecutionError("MODEL_CONFIG_MISSING"); };
+export const managedModels: ModelAdapter = {
+    tasks,
+    async generateText({ call, messages }, options) {
+        const text = await result("text", call, { messages }, options) as string;
+        options.onEvent({ type: "text", text });
+        return text;
+    },
+    generateImages: unsupported,
+    generateAudio: unsupported,
+    createVideoTask: unsupported,
+    queryVideoTask: unsupported,
+    fetchText: unsupported,
+};

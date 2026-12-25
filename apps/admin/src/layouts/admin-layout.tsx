@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ComponentType } from "react";
 import {
-    Clapperboard, Coins, Cpu, ExternalLink, LayoutDashboard, LogOut, Moon, ScanEye, ScrollText, Settings2, Sun, Ticket, Users, Wallet, WandSparkles,
+    Clapperboard, Coins, Cpu, Network, ExternalLink, LayoutDashboard, LogOut, Moon, ScanEye, ScrollText, Settings2, Sun, Ticket, Users, Wallet, WandSparkles,
 } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -16,6 +16,7 @@ const nav = [
     { to: "codes", label: "兑换码管理", icon: Ticket },
     { to: "jobs", label: "视频任务", icon: Clapperboard },
     { to: "reviews", label: "成片审核", icon: ScanEye },
+    { to: "relays", label: "模型中转站", icon: Network },
     { to: "models", label: "模型管理", icon: Cpu },
     { to: "directors", label: "导演管理", icon: WandSparkles },
     { to: "prices", label: "价格管理", icon: Coins },

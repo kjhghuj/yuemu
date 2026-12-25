@@ -1,0 +1,33 @@
+import { apiBase } from "./index";
+import { toApiError } from "./http";
+import { getToken } from "../stores/auth";
+
+export type RelayModel = {
+    model: string;
+    name: string;
+    capability: "text" | "image" | "video" | "audio" | "other";
+    unit: "call" | "image" | "second";
+    cost: number;
+    price: number;
+    published: boolean;
+};
+export type Relay = {
+    id: string;
+    name: string;
+    endpoint: string;
+    enabled: boolean;
+    configured: boolean;
+    key?: string;
+    models: RelayModel[];
+};
+
+export async function relayRequest<T>(path: string, body?: unknown, method = body ? "POST" : "GET", signal?: AbortSignal): Promise<T> {
+    const token = getToken();
+    const response = await fetch(apiBase + path, {
+        method, signal, cache: "no-store",
+        headers: { ...(token ? { Authorization: "Bearer " + token } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!response.ok) throw await toApiError(response);
+    return response.json();
+}
