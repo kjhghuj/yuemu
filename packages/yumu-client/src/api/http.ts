@@ -108,9 +108,10 @@ function putFile(url: string, file: Blob, headers: Record<string, string> | unde
         upload.onload = () => (upload.status >= 200 && upload.status < 300 ? resolve() : failed());
         upload.onerror = failed;
         upload.onabort = () => reject(new DOMException("Aborted", "AbortError"));
-        signal?.addEventListener("abort", () => upload.abort(), { once: true });
-        if (signal?.aborted) upload.abort();
-        else upload.send(file);
+        const abort = () => upload.abort();
+        signal?.addEventListener("abort", abort, { once: true });
+        upload.onloadend = () => signal?.removeEventListener("abort", abort);
+        upload.send(file);
     });
 }
 
@@ -161,10 +162,19 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         updateProject: (id, input) => request("PUT", `/projects/${param(id)}`, input),
         deleteProject: (id) => request("DELETE", `/projects/${param(id)}`),
         async uploadAsset(meta, file, signal, onProgress) {
+            const token = getToken();
+            const checkSession = () => {
+                signal?.throwIfAborted();
+                if (token !== getToken()) throw new Error("登录状态已变化，请重新上传素材。");
+            };
             const { asset_id, upload_url, headers } = await request<{ asset_id: string; upload_url: string; headers?: Record<string, string> }>("POST", "/assets/upload-url", meta, signal);
             // 云存储签名直传；存储服务需允许来自本站的跨域 PUT。
+            checkSession();
             await putFile(upload_url, file, headers, signal, onProgress);
-            return request("POST", "/assets/complete", { asset_id }, signal);
+            checkSession();
+            const asset = await request<Asset>("POST", "/assets/complete", { asset_id }, signal);
+            checkSession();
+            return asset;
         },
         listAssets: () => request("GET", "/assets"),
         getVideoOptions: () => request("GET", "/videos/options"),

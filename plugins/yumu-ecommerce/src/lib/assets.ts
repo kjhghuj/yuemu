@@ -1,6 +1,6 @@
 // 云端素材读取与上传：素材地址是带有效期的签名链接，一分钟内复用同一次读取。
 import { useEffect, useSyncExternalStore } from "react";
-import { api, REFERENCE_VIDEO, type Asset } from "@infinite-canvas/yumu-client";
+import { api, getToken, REFERENCE_VIDEO, useAuthStore, type Asset } from "@infinite-canvas/yumu-client";
 import { createCachedList } from "./cached-list";
 import { checkImage, checkVideo, probeImage, probeVideo } from "./media";
 
@@ -16,11 +16,16 @@ export async function uploadAsset(file: Blob, meta: { filename: string; content_
 
 /** 校验格式与大小、读取媒体信息后直传云存储；不符合要求时抛出可直接展示的说明，最终以后端校验为准。 */
 export async function uploadChecked(file: File, signal?: AbortSignal, onProgress?: (fraction: number) => void) {
+    const token = getToken();
+    const checkSession = () => {
+        signal?.throwIfAborted();
+        if (token !== getToken()) throw new Error("登录状态已变化，请重新上传素材。");
+    };
     if (file.type.startsWith("video/")) {
         const problem = checkVideo(file);
         if (problem) throw new Error(problem);
         const media = await probeVideo(file);
-        signal?.throwIfAborted();
+        checkSession();
         if (media.durationMs < REFERENCE_VIDEO.minDurationMs || media.durationMs > REFERENCE_VIDEO.maxDurationMs) throw new Error("视频时长需在 2 秒到 45 秒之间");
         return uploadAsset(
             file,
@@ -38,7 +43,7 @@ export async function uploadChecked(file: File, signal?: AbortSignal, onProgress
     const problem = checkImage(file);
     if (problem) throw new Error(problem);
     const size = await probeImage(file);
-    signal?.throwIfAborted();
+    checkSession();
     return uploadAsset(
         file,
         {
@@ -66,6 +71,11 @@ export function useAsset(assetId?: string | null) {
 
 // 上传后的本地预览地址只在创建它的会话内有效；刷新后一律改用签名链接。
 const sessionUrls = new Set<string>();
+useAuthStore.subscribe((state, previous) => {
+    if (state.user?.id === previous.user?.id) return;
+    for (const url of sessionUrls) URL.revokeObjectURL(url);
+    sessionUrls.clear();
+});
 export const createPreviewUrl = (blob: Blob) => {
     const url = URL.createObjectURL(blob);
     sessionUrls.add(url);

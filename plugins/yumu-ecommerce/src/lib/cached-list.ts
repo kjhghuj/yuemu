@@ -1,5 +1,5 @@
 // 列表结果带有效期，短时间内复用同一次读取；组件通过 useSyncExternalStore 订阅，读取完成即更新。
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuthStore } from "@infinite-canvas/yumu-client";
 
 type Entry<T> = { owner?: string; time: number; promise: Promise<T>; value?: T; failed?: boolean };
@@ -41,6 +41,11 @@ export function createCachedList<T>(load: () => Promise<T>, ttl: number) {
     const invalidate = () => {
         entry = null;
     };
+    useAuthStore.subscribe((state, previous) => {
+        if (state.user?.id === previous.user?.id) return;
+        invalidate();
+        notify();
+    });
     const subscribe = (listener: () => void) => {
         listeners.add(listener);
         return () => {
@@ -51,14 +56,22 @@ export function createCachedList<T>(load: () => Promise<T>, ttl: number) {
     const snapshot = (key?: string | null) => (key && entry?.owner === useAuthStore.getState().user?.id ? entry : null);
     /** 整个列表的读取状态：list 未定义表示读取中，null 表示暂时无法读取；refresh 放弃缓存重新读取，期间保留上一次的结果。 */
     const useList = () => {
-        const [state, setState] = useState<{ list?: T; failed?: boolean }>({});
-        const refresh = useCallback(() => {
-            void read(true).then((list) => setState({ list }), () => setState({ failed: true }));
-        }, []);
+        const owner = useAuthStore(state => state.user?.id);
+        const [state, setState] = useState<{ owner?: string; list?: T | null }>({});
+        const revision = useRef(0);
+        const loadList = useCallback((fresh: boolean) => {
+            if (owner !== useAuthStore.getState().user?.id) return;
+            const request = ++revision.current;
+            void read(fresh).catch(() => null).then(list => {
+                if (request === revision.current) setState({ owner, list });
+            });
+        }, [owner]);
+        const refresh = useCallback(() => loadList(true), [loadList]);
         useEffect(() => {
-            void read().then((list) => setState({ list }), () => setState({ failed: true }));
-        }, []);
-        return { list: state.failed ? null : state.list, refresh };
+            loadList(false);
+            return () => { revision.current++; };
+        }, [loadList]);
+        return { list: state.owner === owner ? state.list : undefined, refresh };
     };
     return { read, invalidate, subscribe, snapshot, useList };
 }

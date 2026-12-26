@@ -1,6 +1,6 @@
 // 成片列表与播放地址：列表短暂缓存，播放与下载按需向后端换取签名地址。
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { api, formatTime, type VideoOutput } from "@infinite-canvas/yumu-client";
+import { api, formatTime, getToken, useAuthStore, type VideoOutput } from "@infinite-canvas/yumu-client";
 import { createCachedList } from "./cached-list";
 
 const listing = createCachedList(() => api.listOutputs(), 30_000);
@@ -14,20 +14,23 @@ export const expiryOf = (output: VideoOutput) => {
 
 /** 先读成文件再触发保存；存储未开放跨域读取时，改为在新标签页打开签名地址。 */
 export async function downloadOutput(output: VideoOutput, variant = false) {
+    const token = getToken();
     let blob: Blob;
     if (variant) {
         blob = await api.outputVariant(output.output_id);
     } else {
         const url = await api.outputDownloadUrl(output.output_id);
+        if (token !== getToken()) return;
         try {
             const response = await fetch(url);
             if (!response.ok) throw new Error("DOWNLOAD_FAILED");
             blob = await response.blob();
         } catch {
-            window.open(url, "_blank", "noopener");
+            if (token === getToken()) window.open(url, "_blank", "noopener");
             return;
         }
     }
+    if (token !== getToken()) return;
     const href = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = href;
@@ -50,16 +53,17 @@ export function useOutput(outputId?: string | null) {
 
 /** undefined 读取中，null 暂时无法播放。 */
 export function useOutputUrl(outputId?: string | null) {
-    const [state, setState] = useState<{ id?: string | null; url?: string | null }>({});
+    const owner = useAuthStore(state => state.user?.id);
+    const [state, setState] = useState<{ owner?: string; id?: string | null; url?: string | null }>({});
     useEffect(() => {
         let active = true;
         setState({});
-        if (outputId) {
+        if (owner && outputId) {
             void api.outputDownloadUrl(outputId)
-                .then((url) => { if (active) setState({ id: outputId, url }); })
-                .catch(() => { if (active) setState({ id: outputId, url: null }); });
+                .then((url) => { if (active) setState({ owner, id: outputId, url }); })
+                .catch(() => { if (active) setState({ owner, id: outputId, url: null }); });
         }
         return () => { active = false; };
-    }, [outputId]);
-    return state.id === outputId ? state.url : undefined;
+    }, [owner, outputId]);
+    return state.owner === owner && state.id === outputId ? state.url : undefined;
 }
