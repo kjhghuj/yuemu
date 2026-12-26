@@ -1,50 +1,52 @@
-// 网站设置：Logo、公告与客服方式由管理后台维护。
 import { create } from "zustand";
-import localforage from "localforage";
-import { api, environment, type SiteSettings } from "../api";
+import { api, mockMode, type SiteSettings } from "../api";
 
-const notices = localforage.createInstance({ name: "yumu-notices" });
-type Inbox = { lastRead?: string; videos: number };
+type Item = { key: string; title: string; category: string; body: string; target: string; created: string;
+    seen?: boolean; hidden?: boolean; banner: boolean };
 type SiteState = {
-    messages: { key: string; title: string; body: string; banner: boolean; hidden?: boolean; target: string }[];
     settings: SiteSettings | null;
-    inbox: Inbox;
+    messages: Item[];
+    failed: boolean;
     load(): Promise<void>;
     openInbox(owner?: string): void;
-    videoReady(): void;
-    markRead(): Promise<void>;
+    refresh(): Promise<void>;
+    mark(keys: string[], action: "seen" | "hidden"): Promise<void>;
 };
 
-let inboxKey = "";
+let owner: string | undefined;
+let version = 0;
 export const useSiteStore = create<SiteState>((set, get) => ({
-    messages: [],
-    settings: null,
-    inbox: { videos: 0 },
-    openInbox(owner) {
-        const key = owner ? `${environment}:${owner}` : "";
-        inboxKey = key;
-        set({ inbox: { videos: 0 } });
-        if (!key) return;
-        void notices.getItem<string>(key).then((lastRead) => {
-            if (key === inboxKey && lastRead && !get().inbox.lastRead) {
-                set({ inbox: { ...get().inbox, lastRead } });
-            }
-        }).catch(() => console.warn("[yumu] 无法读取公告已读状态"));
+    settings: null, messages: [], failed: false,
+    openInbox(id) {
+        owner = id;
+        set({ messages: [], failed: false });
+        void get().refresh();
     },
-    videoReady() {
-        if (inboxKey) set(({ inbox }) => ({ inbox: { ...inbox, videos: inbox.videos + 1 } }));
+    async refresh() {
+        const current = ++version;
+        if (mockMode) return;
+        try {
+            const messages = await api.service<Item[]>(owner ? "/inbox" : "/announcements");
+            if (current === version) set({ messages, failed: false });
+        } catch {
+            if (current === version) set({ failed: true, messages: [] });
+        }
     },
-    async markRead() {
-        const lastRead = get().settings?.announcement || undefined;
-        set({ inbox: { lastRead, videos: 0 } });
-        if (inboxKey && lastRead) await notices.setItem(inboxKey, lastRead);
+    async mark(keys, action) {
+        const id = owner;
+        try {
+            if (id) await api.service("/inbox", { keys, action });
+            else set({ messages: get().messages.filter(row => !keys.includes(row.key)) });
+        } finally {
+            if (id && id === owner) await get().refresh();
+        }
     },
     async load() {
         try {
             set({ settings: await api.getSiteSettings() });
-            set({ messages: await api.service("/announcements") });
         } catch (error) {
             console.error("[yumu] 读取网站设置失败", error);
         }
+        await get().refresh();
     },
 }));

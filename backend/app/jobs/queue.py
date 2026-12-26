@@ -131,7 +131,15 @@ def hold_for_review(database: Session, lease: JobLease, *, message: str) -> None
         mark_review(job, message)
 
 
+from sqlalchemy.orm import object_session
+from app.database.messages import notify
+
+
 def mark_review(job: VideoJob, message: str) -> None:
+    db = object_session(job)
+    if db:
+        notify(db, db.get(Order, job.order_id).owner_id, f"review:{job.id}", "作品", "视频待核账",
+               f"任务 {job.id} 正在人工核对，费用仍处于冻结状态。", "/history")
     job.status = "review"
     job.message = message
     clear_lease(job)
@@ -211,6 +219,8 @@ def release_order(
         record_movement(
             database, wallet, kind="unfreeze", amount=quote.total_fen, now=now, note="视频任务全额解冻", order_id=order.id,
         )
+    notify(database, order.owner_id, f"release:{job.id}", "作品", "视频未交付",
+           f"任务 {job.id} 已结束，冻结款项已释放。", "/history")
     order.status = "released"
     order.finished_at = now
     job.status = status

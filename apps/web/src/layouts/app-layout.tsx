@@ -1,3 +1,5 @@
+import { X } from "lucide-react";
+import { toast } from "sonner";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { environmentName, mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
 import { AccountMenu } from "../components/account-menu";
@@ -34,7 +36,8 @@ export default function AppLayout() {
                 <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">演示模式：后端尚未接入，当前使用模拟接口，数据只保存在本浏览器。</p>
             ) : null}
             {announcement ? (
-                <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">{announcement.title}　{announcement.body} {announcement.target && <Link className="underline" to={announcement.target}>查看</Link>}</p>
+                <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">{announcement.title}　{announcement.body} {announcement.target && <Link className="underline" to={announcement.target}>查看</Link>}
+                    <button className="ml-2 align-middle" aria-label="关闭横幅" onClick={() => void useSiteStore.getState().mark([announcement.key], "hidden").catch(() => toast.error("关闭失败，请重试"))}><X className="size-4" /></button></p>
             ) : null}
             <main className={home ? undefined : "min-h-0 flex-1 overflow-y-auto"}><Outlet /></main>
         </div>

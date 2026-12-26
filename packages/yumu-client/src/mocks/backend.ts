@@ -66,7 +66,7 @@ function seed(): MockState {
     return {
         users: [], codes: {}, tokens: {}, projects: {}, assets: {}, quotes: {}, jobs: {}, outputs: {}, wallets: {}, transactions: [], logs: [],
         site: {
-            logo_url: null, announcement: "上传参考视频和商品图片，选择市场、语言、清晰度与画幅，审核提示词后生成电商短视频。", support_contact: "kefu@example.com",
+            logo_url: null, support_contact: "kefu@example.com",
             products: [1000, 5000, 10000].map((price) => ({ id: `product-${price}`, name: `${price / 100} 元兑换码`, price_fen: price, purchase_url: `https://example.com/yumu/buy/${price / 100}` })),
         },
         redeemCodes: [1000, 5000, 10000].flatMap((price) => [0, 1, 2].map(() => newCode(price, batch))),

@@ -80,5 +80,8 @@ def redeem_code(database: Session, user_id: UUID, code: str) -> Wallet:
         note="兑换码充值",
     )
     database.flush()
+    from app.database.messages import notify
+    notify(database, user_id, f"credit:{transaction.id}", "账户", "充值成功",
+           f"钱包已到账 {amount / 100:.2f} 元。", "/billing")
     item.transaction_id = transaction.id
     return wallet

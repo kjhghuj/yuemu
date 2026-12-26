@@ -54,6 +54,9 @@ def publish_delivery(database: Session, lease: JobLease, storage: OssStorage, pa
         output_id = output.id
         order.status = "settled"
         order.finished_at = now
+        from app.database.messages import notify
+        notify(database, order.owner_id, f"ready:{job.id}", "作品", "视频生成完成",
+               f"任务 {job.id} 已交付，请在历史作品中查看。", "/history")
         job.status = "completed"
         job.progress = 100
         job.stage = None

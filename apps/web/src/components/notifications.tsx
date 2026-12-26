@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Bell, Gift, X } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Dialog } from "radix-ui";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuthStore, useSiteStore } from "@infinite-canvas/yumu-client";
@@ -7,40 +8,49 @@ import { useAuthStore, useSiteStore } from "@infinite-canvas/yumu-client";
 const iconButton = "relative grid size-8 shrink-0 cursor-pointer place-items-center rounded-full outline-none hover:bg-current/10 focus-visible:ring-2 focus-visible:ring-ring";
 
 export function Notifications() {
-    const signedIn = useAuthStore((state) => !!state.user);
-    const { inbox, settings, markRead } = useSiteStore();
-    if (!signedIn) return null;
-    const announcement = settings?.announcement;
-    const unread = inbox.videos + Number(!!announcement && announcement !== inbox.lastRead);
-    return (
-        <>
-            <Link className={iconButton} to="/recharge#redeem-code" title="兑换余额" aria-label="兑换余额">
-                <Gift className="size-4" />
-            </Link>
-            <Popover.Root>
-                <Popover.Trigger className={iconButton} title="消息通知" aria-label={unread ? `消息通知，${unread} 条未读` : "消息通知"}>
-                    <Bell className="size-4" />
-                    {unread > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-destructive px-1 text-[10px] font-semibold leading-4 text-background">{unread}</span>}
-                </Popover.Trigger>
-                <Popover.Portal>
-                    <Popover.Content aria-label="消息通知" align="end" sideOffset={8} collisionPadding={12}
-                        className="z-50 max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-border bg-popover p-4 text-sm text-popover-foreground shadow-lg">
-                        <div className="flex items-center gap-2">
-                            <h2 className="mr-auto font-semibold">消息通知</h2>
-                            {unread > 0 && <button className="cursor-pointer text-xs text-muted-foreground hover:text-foreground"
-                                onClick={() => void markRead().catch(() => toast.error("已读状态仅本次有效"))}>全部已读</button>}
-                            <Popover.Close className={iconButton} aria-label="关闭"><X className="size-4" /></Popover.Close>
-                        </div>
-                        {inbox.videos > 0 && <Popover.Close asChild>
-                            <Link to="/history" className="mt-2 block rounded-lg bg-accent p-3">{inbox.videos} 条视频已生成，查看历史作品</Link>
-                        </Popover.Close>}
-                        {announcement ? <section className="mt-2 border-t pt-3">
-                            <h3 className="font-medium">系统公告</h3>
-                            <p className="mt-1 whitespace-pre-wrap break-words leading-6 text-muted-foreground">{announcement}</p>
-                        </section> : !inbox.videos && <p className="py-6 text-center text-muted-foreground">暂无消息</p>}
-                    </Popover.Content>
-                </Popover.Portal>
-            </Popover.Root>
-        </>
-    );
+    const user = useAuthStore(state => state.user);
+    const { messages, failed, refresh, mark } = useSiteStore();
+    const [tab, setTab] = useState("全部");
+    const [detail, setDetail] = useState("");
+    if (!user) return null;
+    const unread = messages.filter(row => !row.seen).length;
+    const list = messages.filter(row => tab === "全部" || row.category === tab);
+    const read = (keys: string[]) => void mark(keys, "seen").catch(() => toast.error("消息已失效或保存失败，请重试"));
+    return <>
+        <Link className={iconButton} to="/recharge#redeem-code" title="兑换余额" aria-label="兑换余额"><Gift className="size-4" /></Link>
+        <Dialog.Root key={user.id} onOpenChange={open => {
+            setDetail("");
+            if (open) void refresh();
+        }}>
+            <Dialog.Trigger className={iconButton} aria-label={`消息通知，${unread} 条未读`}>
+                <Bell className="size-4" />
+                {unread > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-destructive px-1 text-[10px] text-background">{unread}</span>}
+            </Dialog.Trigger>
+            <Dialog.Portal>
+                <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/10" />
+                <Dialog.Content aria-describedby={undefined} className="fixed inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-auto rounded-t-xl border bg-popover p-4 text-sm text-popover-foreground shadow-lg sm:inset-auto sm:right-4 sm:top-16 sm:w-96 sm:rounded-xl">
+                    <div className="flex items-center gap-3">
+                        <Dialog.Title className="mr-auto font-semibold">消息中心</Dialog.Title>
+                        <button onClick={() => read(list.filter(r => !r.seen).map(r => r.key))}>全部已读</button>
+                        <Dialog.Close className={iconButton} aria-label="关闭"><X className="size-4" /></Dialog.Close>
+                    </div>
+                    <div className="my-3 flex gap-2">{["全部","公告","作品","账户","会员"].map(name =>
+                        <button key={name} className="rounded px-2 py-1 hover:bg-accent aria-pressed:bg-accent" aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>
+                    {failed ? <button onClick={() => void refresh()}>读取失败，点击重试</button> : !list.length && <p className="py-8 text-center text-muted-foreground">暂无消息</p>}
+                    {list.map(row => <section key={row.key} className="border-t py-3">
+                        <button className="w-full text-left" aria-expanded={detail === row.key} onClick={() => {
+                            setDetail(detail === row.key ? "" : row.key);
+                            read([row.key]);
+                        }}>
+                            <strong>{!row.seen && "未读 · "}{row.title}</strong>
+                            <small className="block text-muted-foreground">{row.category} · {new Date(row.created).toLocaleString()}</small>
+                        </button>
+                        {detail === row.key && <div className="mt-2 whitespace-pre-wrap break-words leading-6">{row.body}
+                            {row.target && <Dialog.Close asChild><Link className="ml-2 underline" to={row.target}>查看</Link></Dialog.Close>}
+                        </div>}
+                    </section>)}
+                </Dialog.Content>
+            </Dialog.Portal>
+        </Dialog.Root>
+    </>;
 }

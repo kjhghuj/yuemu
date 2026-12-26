@@ -5,6 +5,8 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import AwareDatetime, BaseModel
 from sqlalchemy import select, func
+from sqlalchemy.dialects.postgresql import insert
+from app.database.models import Message
 
 from app.admin.access import Admin, audit
 from app.api.errors import ApiError
@@ -117,3 +119,34 @@ def notices(db, owner=None):
 @router.get("/announcements")
 def public(database: DatabaseSession):
     return notices(database)
+
+
+@router.get("/inbox")
+def inbox(database: DatabaseSession, user: CurrentUser):
+    states = {s.key: s for s in database.scalars(select(MessageState).where(MessageState.owner == user.id))}
+    rows = notices(database, user.id)
+    for m in database.scalars(select(Message).where(Message.owner == user.id)):
+        rows.append(dict(key=m.key, title=m.title, body=m.body, target=m.target,
+                         created=m.created, category=m.category, banner=False))
+    for row in rows:
+        state = states.get(row["key"])
+        row.update(seen=bool(state and state.seen), hidden=bool(state and state.hidden))
+    return sorted(rows, key=lambda r: (r.get("pinned", False), r["created"]), reverse=True)
+
+
+class Mark(BaseModel):
+    keys: set[str]
+    action: Literal["seen", "hidden"]
+
+
+@router.post("/inbox")
+def mark(body: Mark, database: DatabaseSession, user: CurrentUser):
+    visible = {r["key"] for r in inbox(database, user)}
+    if not body.keys <= visible:
+        raise ApiError(409, "INBOX_CHANGED", "消息已失效，请刷新。")
+    for key in sorted(body.keys):
+        change = {body.action: True}
+        database.execute(insert(MessageState).values(owner=user.id, key=key, **change)
+                         .on_conflict_do_update(index_elements=["owner", "key"], set_=change))
+    database.commit()
+
