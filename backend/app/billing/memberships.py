@@ -46,8 +46,6 @@ def preview(db, wallet, plan, code, now):
     active = periods(db, owner, now)
     last = active[-1] if active else None
     switching = last and db.get(Plan, last.plan).tier != plan.tier
-    if switching and any(p.refund and p.refund["status"] == "待审核" for p in active):
-        raise ApiError(409, "REFUND_PENDING", "请先处理待审核的退款申请。")
     previous = last.ends.astimezone(BEIJING) if last else None
     start = previous if last and not switching else now
     terms = plan.terms

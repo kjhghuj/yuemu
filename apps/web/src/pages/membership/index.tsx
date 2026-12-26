@@ -28,6 +28,7 @@ function Benefits({ terms }: { terms: MemberTerms }) {
 export default function MembershipPage() {
     const user = useAuthStore(s => s.user);
     const [account, setAccount] = useState<Account>();
+    const [owner, setOwner] = useState(user?.id);
     const location = useLocation();
     useEffect(() => {
         if (account && location.hash === "#redeem-member") document.getElementById("redeem-member")?.focus();
@@ -39,12 +40,18 @@ export default function MembershipPage() {
     const [revision, reload] = useState(0);
     useEffect(() => {
         let active = true;
+        if (owner !== user?.id) {
+            setAccount(undefined);
+            setCode("");
+            setPreview(undefined);
+            setOwner(user?.id);
+        }
         setError("");
         void api.service<Account>("/membership/me").then(value => {
             if (active) setAccount(value);
         }, () => { if (active) setError("会员信息读取失败"); });
         return () => { active = false; };
-    }, [user?.id, revision]);
+    }, [user?.id, revision, owner]);
     async function run(fn: () => Promise<void>) {
         setBusy(true);
         try { await fn(); }
@@ -54,6 +61,7 @@ export default function MembershipPage() {
     function estimate(intent: Intent) {
         void run(async () => {
             const result = await api.service<Preview>("/membership/preview", intent);
+            if (user?.id !== useAuthStore.getState().user?.id) return;
             setPreview({ ...result, intent, request: crypto.randomUUID() });
             document.getElementById("membership-top")?.scrollIntoView();
         });
@@ -77,7 +85,7 @@ export default function MembershipPage() {
         toast.success("会员权益已更新");
     }
     if (error) return <Button variant="ghost" onClick={() => reload(n => n + 1)}>{error}，点击重试</Button>;
-    if (!account) return <p className="p-6">正在读取会员信息…</p>;
+    if (!account || owner !== user?.id) return <p className="p-6">正在读取会员信息…</p>;
     const r = preview?.receipt;
     return <div id="membership-top" className="mx-auto max-w-5xl space-y-6 px-4 py-8 text-sm sm:px-8">
         <h1 className="text-2xl font-semibold">会员中心</h1>
@@ -91,6 +99,7 @@ export default function MembershipPage() {
                 {part.id} · {date(part.start)} 至 {date(part.end)} · 剩余 {(part.remaining / 3600).toFixed(2)} 小时
                 · 基数 {formatFen(part.basis)} · 抵扣 {formatFen(part.amount)} {!part.basis && "赠送期将失效，抵扣为零"}
             </p>)}
+            {preview.parts.length > 0 && <p>折算合计后按分取整，明细逐项显示可能有尾差。换级后已结清期次不能重复退款。</p>}
             <p>换级结清 {formatFen(r.offset)} · 专用余额 {formatFen(r.before)} · 共抵扣 {formatFen(r.used)} · 专用余额结余 {formatFen(r.after)}</p>
             <p>退款及会员码撤销须提交申请，由管理员审核。已使用的优惠将作为审核参考，退款按原支付比例退回。</p>
             <p className="font-medium">钱包支付 {formatFen(r.cash)} · 支付后余额 {formatFen(r.wallet)}</p>

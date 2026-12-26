@@ -177,7 +177,22 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
     }
     const analyses = new Map<string, DirectorTask>();
     const api: YumuApi = {
-        async service() { throw new ApiError(503, "请连接后端使用此功能"); },
+        async service<T>(path: string, body?: unknown): Promise<T> {
+            await ready;
+            if (path === "/announcements") return [] as T;
+            await currentUser(path.startsWith("/admin/"));
+            const terms = { name:"体验会员", color:"#b47a27", badge:"皇冠", price:2900, duration:1, unit:"月", rank:1,
+                rules:[{model:"示例视频",spec:"720p",unit:"second",discount:9500,price:null,exclusive:false}] };
+            const plans = [{id:"example",tier:"demo",package:"demo",state:"在售",terms}];
+            const sample: Record<string, unknown> = {
+                "/membership/me": { current:null, credit:0, plans, orders:[], entries:[] },
+                "/admin/membership/plans": {plans, models:[], days:[7,3,1,0]},
+                "/admin/membership/orders": {orders:[], entries:[], stock:[], batches:[]},
+                "/admin/announcements": {tiers:{demo:terms.name}, items:[]},
+            };
+            if (body === undefined && path in sample) return sample[path] as T;
+            throw new ApiError(503, "演示模式仅预览布局，请连接服务后操作。");
+        },
         async sendCode(email) {
             await ready;
             state.codes[email] = "123456";
