@@ -68,6 +68,11 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const patch = (value: Partial<GeneratorData>) => void save<GeneratorData>(ctx, value).catch(() => undefined);
 
     useEffect(() => {
+        const refresh = () => setVersion((n) => n + 1);
+        window.addEventListener("yumu-routing", refresh);
+        return () => window.removeEventListener("yumu-routing", refresh);
+    }, []);
+    useEffect(() => {
         setBrief(data.brief);
     }, [data.brief]);
     useEffect(() => {
@@ -193,7 +198,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                             <Stat label="成片时长" value={`${price.duration_ms / 1000} 秒`} />
                             <Stat label="计费时长" value={`${price.billable_seconds} 秒`} />
                             <Stat label="视频模型" value={price.model_id} />
-                            <Stat label="单价" value={`${formatFen(price.unit_price_fen)}/秒`} />
+                            <Stat label="单价" value={`${formatFen(price.unit_price_fen)}/${price.billing_unit === "call" ? "次" : "秒"}`} />
                             <Stat label="预计费用" value={formatFen(price.total_fen)} strong />
                             <Stat label="可用余额" value={development ? "无限余额" : formatFen(price.available_balance_fen)} />
                         </dl>

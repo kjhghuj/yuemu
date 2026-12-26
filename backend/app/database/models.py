@@ -174,7 +174,7 @@ class Quote(Base):
     __tablename__ = "quotes"
     __table_args__ = (
         CheckConstraint("duration_ms BETWEEN 2000 AND 45000", name="ck_quotes_duration"),
-        CheckConstraint("unit_price_fen > 0 AND total_fen > 0", name="ck_quotes_price"),
+        CheckConstraint("unit_price_fen >= 0 AND total_fen >= 0", name="ck_quotes_price"),
         CheckConstraint("expires_at > created_at", name="ck_quotes_expiry"),
     )
 
@@ -188,6 +188,7 @@ class Quote(Base):
     resolution: Mapped[str] = mapped_column(Text)
     ratio: Mapped[str] = mapped_column(Text)
     brief: Mapped[str] = mapped_column(Text)
+    routing: Mapped[dict] = mapped_column(JSONB)
     duration_ms: Mapped[int]
     unit_price_fen: Mapped[int] = mapped_column(BigInteger)
     total_fen: Mapped[int] = mapped_column(BigInteger)

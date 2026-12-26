@@ -14,7 +14,7 @@ from app.auth.session import CurrentUser
 from app.config import DEVELOPMENT
 from app.database.models import SystemSetting
 from app.database.session import DatabaseSession
-from app.jobs.policy import model_cipher
+from app.jobs.policy import model_cipher, read_setting
 from app.jobs.settings import ModelRequestSettings
 from app.providers.director_channel import DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint
@@ -125,7 +125,7 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
     seen = set()
     for item in body.models:
         item.name = item.name.strip()
-        if item.model in seen or "::" in item.name or not item.name.isprintable():
+        if item.model in seen or "::" in item.model or "::" in item.name or not item.name.isprintable():
             raise ApiError(422, "RELAY_MODEL", "模型 ID 重复或名称无效。")
         seen.add(item.model)
         if (item.unit == "image" and item.capability != "image"
@@ -155,3 +155,30 @@ def published(database: DatabaseSession, user: CurrentUser):
     return [{"group": code if DEVELOPMENT else "platform", "channel": channel["name"] if DEVELOPMENT else "平台",
              "model": item["model"] if DEVELOPMENT else item["name"], "capability": item["capability"],
              "price": item["price"], "unit": item["unit"], "revision": channel["revision"]} for code, channel, item in offerings(database)]
+
+
+class Routing(BaseModel):
+    glm: str = ""
+    wan: str = ""
+    video_mode: Literal["happywan", "wan3"] = "happywan"
+
+
+@router.get("/admin/relay-routing")
+def routing(database: DatabaseSession, admin: Admin):
+    choices = [{"id": group + "::" + item["model"], "label": channel["name"] + " · " + item["model"],
+                "role": "glm" if item["capability"] == "text" else "wan"}
+               for group, channel, item in offerings(database) if item["capability"] in ("text", "video")]
+    return {"choices": choices, **Routing(**read_setting(database, "relay-routing")).model_dump()}
+
+
+@router.put("/admin/relay-routing")
+def save_routing(body: Routing, database: DatabaseSession, admin: Admin):
+    choices = routing(database, admin)["choices"]
+    for role in ("glm", "wan"):
+        selected = getattr(body, role)
+        if selected and not any(c["id"] == selected and c["role"] == role for c in choices):
+            raise ApiError(409, "MODEL_UNAVAILABLE", "该渠道模型已不可用，请重新选择。")
+    database.merge(SystemSetting(key="relay-routing", value=body.model_dump()))
+    audit(database, admin, "选择电商导演和视频模型", body.model_dump_json())
+    database.commit()
+    return routing(database, admin)

@@ -3,7 +3,7 @@ import { Check, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
-import { relayRequest, type Relay, type RelayModel } from "@infinite-canvas/yumu-client";
+import { loadRouting, saveRouting, type RelayRouting, relayRequest, type Relay, type RelayModel } from "@infinite-canvas/yumu-client";
 
 const types = { text: "文本", image: "图片", video: "视频", audio: "音频", other: "其他 / 待分类" };
 const newModel = (model: string): RelayModel => ({
@@ -12,6 +12,7 @@ const newModel = (model: string): RelayModel => ({
 
 export default function RelaysPage() {
     const [rows, setRows] = useState<Relay[]>([]);
+    const [routing, setRouting] = useState<RelayRouting>();
     const [index, setIndex] = useState(0);
     const [busy, setBusy] = useState(false);
     const [notice, setNotice] = useState("");
@@ -25,7 +26,10 @@ export default function RelaysPage() {
         catch (error) { setNotice(error instanceof Error ? error.message : "操作失败"); }
         finally { setBusy(false); }
     }
-    useEffect(() => { void run(async () => setRows(await relayRequest<Relay[]>("/admin/relays"))); }, []);
+    useEffect(() => { void run(async () => {
+        setRows(await relayRequest<Relay[]>("/admin/relays"));
+        setRouting(await loadRouting());
+    }); }, []);
     const patch = (values: Partial<Relay>) => setRows((all) => all.map((item, i) => i === index ? { ...item, ...values } : item));
     const change = (model: RelayModel, values: Partial<RelayModel>) =>
         patch({ models: row.models.map((item) => item === model ? { ...item, ...values } : item) });
@@ -43,6 +47,30 @@ export default function RelaysPage() {
                 <h1 className="text-xl font-semibold">模型中转站</h1>
                 <p className="mt-1 text-sm text-muted-foreground">分别配置渠道密钥与模型。开发环境可以试用已分类的模型，测试和生产只提供已发布模型。</p>
             </div>
+            {routing && <fieldset disabled={busy} className="space-y-2">
+                <legend className="text-sm font-medium">电商导演与视频生成</legend>
+                <p className="text-xs text-muted-foreground">先保存渠道，再选择支持视频理解的文本模型和支持参考视频的生成模型。选择中转站后使用对应渠道的模型售价，每张电商订单按次或按原片秒数结算。</p>
+                <div className="flex flex-wrap items-end gap-4">
+                    {(["glm", "wan"] as const).map((role) => <label key={role} className="grid gap-1 text-sm">
+                        {role === "glm" ? "导演" : "视频"}
+                        <select className="h-9 max-w-xs rounded-md border border-input bg-background px-2" value={routing[role]}
+                            onChange={(e) => setRouting({ ...routing, [role]: e.target.value })}>
+                            <option value="">使用原平台配置</option>
+                            {routing[role] && !routing.choices.some((c) => c.role === role && c.id === routing[role]) &&
+                                <option disabled value={routing[role]}>已停用，请重新选择</option>}
+                            {routing.choices.filter((c) => c.role === role).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                        </select>
+                    </label>)}
+                    {routing.wan && <select aria-label="视频处理方式" className="h-9 rounded-md border border-input bg-background px-2" value={routing.video_mode}
+                        onChange={(e) => setRouting({ ...routing, video_mode: e.target.value as RelayRouting["video_mode"] })}>
+                        <option value="happywan">整片生成</option><option value="wan3">分段生成</option>
+                    </select>}
+                    <Button variant="outline" onClick={() => void run(async () => {
+                        setRouting(await saveRouting(routing));
+                        setNotice("已保存电商模型。旧预览需要重新确认。");
+                    })}>保存电商模型</Button>
+                </div>
+            </fieldset>}
             <nav className="flex flex-wrap gap-4 border-b border-border">
                 {rows.map((item, i) => (
                     <button key={item.id} disabled={busy} aria-pressed={index === i} className="border-b-2 border-transparent py-2 text-sm text-muted-foreground aria-pressed:border-primary aria-pressed:text-foreground"
@@ -81,6 +109,7 @@ export default function RelaysPage() {
                     <Button onClick={() => void run(async () => {
                         const saved = await relayRequest<Relay[]>("/admin/relays/" + row.id, row, "PUT");
                         setRows((all) => all.map((item) => item.id === row.id ? saved.find((v) => v.id === row.id)! : item));
+                        setRouting(await loadRouting());
                         setNotice("已保存。画布重新获得焦点后更新模型列表。");
                     })}><Check />保存当前渠道</Button>
                 </div>

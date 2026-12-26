@@ -19,6 +19,7 @@ from app.jobs.settings import WorkerSettings
 from app.media.delivery import GeneratedClip, assemble_delivery, review_generated_clip
 from app.media.intake import MAX_VIDEO_BYTES, MIB, MediaValidationError
 from app.providers.director_channel import DirectorChannel
+from app.providers.relay import Relay
 from app.providers.wan3 import VideoRejected, Wan3Client, Wan3SubmissionUnknown, encode_product_references, product_jpegs
 from app.storage.oss import OssStorage
 from app.config import DEVELOPMENT
@@ -44,6 +45,9 @@ class GenerationServices(DirectorServices):
 
     @property
     def wan(self) -> Wan3Client:
+        if self.wan_channel.get("provider") or DEVELOPMENT:
+            channel = {"provider": "savorheart", **self.wan_channel}
+            return Relay(self.client, model_key(self.keys, "wan"), channel)
         return Wan3Client(self.client, model_key(self.keys, "wan"), **self.wan_channel)
 
 
@@ -143,8 +147,13 @@ def _process_segment(
         return
 
     paths = _download_assets(services.storage, images, folder)
+    wan = services.wan
     try:
-        if quote.video_mode == "happywan":
+        if isinstance(wan, Relay):
+            media = [(jpeg, "image/jpeg") for jpeg in product_jpegs(paths)]
+            media.append(services.storage.read(segment.reference_key))
+            references = wan.prepare(media)
+        elif quote.video_mode == "happywan":
             image_refs = []
             for index, jpeg in enumerate(product_jpegs(paths), 1):
                 path = folder / f"product-{index}.jpg"
@@ -154,10 +163,9 @@ def _process_segment(
                 image_refs.append(services.storage.sign_download(key, deadline))
         else:
             image_refs = encode_product_references(paths)
-    except ValueError as error:
+    except (VideoRejected, ValueError) as error:
         fail_job(database, lease, message=f"{error} 已全额解冻。")
         return
-    url = services.storage.sign_download(segment.reference_key, deadline)
     seconds = Segment(segment.start_ms, segment.end_ms, quote.video_mode).generation_seconds
     attempt_id = reserve_attempt(
         database, lease, segment.id, max_attempts=services.settings.wan_attempts,
@@ -166,10 +174,15 @@ def _process_segment(
     if attempt_id is None:
         return
     try:
-        task_id = services.wan.submit(
-            prompt=segment.prompt, seconds=seconds, resolution=quote.resolution, ratio=quote.ratio,
-            images=image_refs, silent_video_url=url,
-        )
+        if isinstance(wan, Relay):
+            task_id = wan.video(attempt_id, segment.prompt, references, {
+                "seconds": seconds, "resolution": quote.resolution, "ratio": quote.ratio,
+            })
+        else:
+            task_id = wan.submit(
+                prompt=segment.prompt, seconds=seconds, resolution=quote.resolution, ratio=quote.ratio,
+                images=image_refs, silent_video_url=services.storage.sign_download(segment.reference_key, deadline),
+            )
     except (VideoRejected, ValueError) as error:
         reject_attempt(database, lease, attempt_id, str(error))
         return

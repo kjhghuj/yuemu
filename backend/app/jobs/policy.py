@@ -8,8 +8,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
+from app.config import DEVELOPMENT
 from app.editing.timeline import VideoMode
-from app.database.models import CostRecord, DirectorChannelSetting, Order, ProviderAttempt, SystemSetting, VideoJob, VideoSegment
+from app.database.models import CostRecord, Order, ProviderAttempt, SystemSetting, VideoJob, VideoSegment
 from app.providers.director_channel import DEFAULT_ENDPOINT
 from app.providers.glm import MODEL as GLM_MODEL
 from app.providers.wan3 import BASE_URL, MODEL as WAN_MODEL, RESOLUTIONS
@@ -107,6 +108,22 @@ def generation_options(database: Session) -> tuple[Director, list[str], dict]:
     limits = GenerationLimits(**settings.get("limits", {}))
     director = Director(**settings.get("director", {}))
     models = {key: settings.get(key, {}) for key in MODELS}
+    route = read_setting(database, "relay-routing")
+    for role, capability in (("glm", "text"), ("wan", "video")):
+        if not route.get(role):
+            continue
+        group, _, model = route[role].partition("::")
+        channel = read_setting(database, "relay:" + group)
+        item = next((m for m in channel.get("models", []) if m["model"] == model and m["capability"] == capability
+                     and (DEVELOPMENT or m["published"] and m["price"])), None)
+        if not item or not channel.get("enabled") or not channel.get("encrypted_key"):
+            models[role] = {"enabled": False}
+            continue
+        models[role] = {
+            **item, "enabled": True, "group": group, "provider": channel["provider"],
+            "endpoint": channel["endpoint"], "encrypted_key": channel["encrypted_key"],
+            "revision": channel["revision"], "video_mode": route["video_mode"],
+        }
     enabled = director.enabled and all(model.get("enabled", True) for model in models.values())
     if limits.daily_budget_fen is not None and today_model_cost(database) >= limits.daily_budget_fen:
         enabled = False
@@ -119,10 +136,16 @@ def apply_model_channel(snapshot: dict, name: str, row: dict) -> None:
         snapshot["keys"][name] = token
     endpoint = row.get("endpoint", ENDPOINTS[name])
     model = row.get("model", MODELS[name][1])
+    if row.get("group"):
+        snapshot["routes"][name] = [row["group"], row["revision"], model]
     if name == "wan":
         snapshot["video_mode"] = row.get("video_mode", "happywan")
         snapshot["wan_channel"] = {"endpoint": endpoint, "model": model}
-    elif endpoint != ENDPOINTS[name] or model != MODELS[name][1]:
+        snapshot["display"] = row["name"] if row.get("group") and not DEVELOPMENT else model
+        if row.get("group"):
+            snapshot["wan_channel"]["provider"] = row["provider"]
+            snapshot["sale"] = {"unit": row["unit"], "price": row["price"], "cost": row["cost"]}
+    elif row.get("group") or endpoint != ENDPOINTS[name] or model != MODELS[name][1]:
         snapshot["director_channel"] = {"endpoint": endpoint, "model": model}
 
 
@@ -136,14 +159,10 @@ def generation_snapshot(database: Session, owner_id: UUID, resolution: str, mark
         raise ApiError(422, "DIRECTOR_UNAVAILABLE", "当前导演不支持该市场或语言。")
     snapshot = {
         "instruction": "\n".join(filter(None, (director.prompt, director.edit_rules))),
-        "keys": {},
+        "keys": {}, "routes": {},
     }
     for name, row in models.items():
         apply_model_channel(snapshot, name, row)
-    channel = database.get(DirectorChannelSetting, owner_id)
-    if channel:
-        snapshot["director_channel"] = {"endpoint": channel.endpoint, "model": channel.model}
-        snapshot["keys"]["glm"] = channel.encrypted_key
     retry = read_setting(database, "channels").get("wan_retry")
     if retry:
         snapshot["wan_retry"] = {

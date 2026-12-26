@@ -32,7 +32,18 @@ def preview_inputs(asset_ids: list[UUID], market: str, language: str, resolution
                    config: dict) -> dict:
     return dict(assets=list(map(str, asset_ids)), market=market, language=language, resolution=resolution,
                 ratio=ratio, brief=brief, instruction=config["instruction"], channel=config.get("director_channel"),
-                video_mode=config["video_mode"], wan_model=config["wan_channel"]["model"])
+                video_mode=config["video_mode"], routing=quote_routing(config))
+
+
+def quote_routing(config):
+    return {key: config.get(key) for key in ("routes", "wan_channel", "director_channel", "sale", "instruction")}
+
+
+def video_price(database, config, resolution):
+    if "sale" in config:
+        return config["sale"]["price"]
+    rule = database.get(PriceRule, (config["display"], resolution))
+    return rule.unit_price_fen if rule else None
 
 
 def create_quote(
@@ -41,19 +52,19 @@ def create_quote(
 ) -> tuple[Quote, int]:
     config, assets = generation_inputs(database, owner_id, project_id, asset_ids, resolution, market, language)
     duration_ms = assets[0].duration_ms
-    model = config["wan_channel"]["model"]
-    price = database.get(PriceRule, (model, resolution))
+    model = config["display"]
+    price = video_price(database, config, resolution)
     if price is None:
         raise ApiError(422, "VIDEO_PRICE_UNAVAILABLE", f"{model} 的 {resolution} 尚未定价，可预览提示词，暂不能下单。")
     wallet = database.get(Wallet, owner_id)
     now = datetime.now(UTC)
     quote = Quote(
-        model_id=model, video_mode=config["video_mode"],
+        model_id=model, video_mode=config["video_mode"], routing=quote_routing(config),
         owner_id=owner_id, project_id=project_id, market=market, language=language, resolution=resolution,
-        ratio=ratio, brief=brief, duration_ms=duration_ms, unit_price_fen=price.unit_price_fen,
+        ratio=ratio, brief=brief, duration_ms=duration_ms, unit_price_fen=price,
         created_at=now, expires_at=now + QUOTE_LIFETIME,
     )
-    quote.total_fen = quote.billable_seconds * quote.unit_price_fen
+    quote.total_fen = price if config.get("sale", {}).get("unit") == "call" else quote.billable_seconds * price
     database.add(quote)
     database.flush()
     database.add_all(QuoteAsset(quote_id=quote.id, position=index, asset_id=asset_id)
@@ -102,10 +113,11 @@ def queue_generation(
         raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
 
     config = generation_snapshot(database, owner_id, quote.resolution, quote.market, quote.language)
-    if (quote.model_id, quote.video_mode) != (config["wan_channel"]["model"], config["video_mode"]):
+    if (quote.routing != quote_routing(config)
+            or (quote.model_id, quote.video_mode) != (config["display"], config["video_mode"])):
         raise ApiError(409, "VIDEO_MODEL_CHANGED", "视频模型已切换，请重新预览并获取报价。")
-    if database.get(PriceRule, (quote.model_id, quote.resolution)) is None:
-        raise ApiError(422, "VIDEO_PRICE_UNAVAILABLE", "该模型当前清晰度尚未定价，无法下单。")
+    if video_price(database, config, quote.resolution) != quote.unit_price_fen:
+        raise ApiError(409, "VIDEO_PRICE_CHANGED", "售价已调整，请重新确认报价。")
     if missing_model_keys(config["keys"]):
         raise ApiError(503, "MODEL_KEY_MISSING", "生成服务尚未配置模型密钥，请联系管理员。未冻结余额。")
     preview = database.get(DirectorPreview, preview_id) if preview_id else None

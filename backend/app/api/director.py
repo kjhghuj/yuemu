@@ -15,8 +15,8 @@ from sqlalchemy import select
 from app.api.errors import ApiError
 from app.api.videos import VideoQuoteInput
 from app.auth.session import CurrentUser
-from app.billing.generation import generation_inputs, preview_inputs
-from app.database.models import DirectorPreview, PriceRule, Project
+from app.billing.generation import generation_inputs, preview_inputs, video_price
+from app.database.models import DirectorPreview, Project
 from app.database.session import DatabaseSession
 from app.director.drafts import PRODUCT_DIRECTION, DirectorSettings
 from app.director.instructions import preserve_voice_request
@@ -196,7 +196,7 @@ def preview(body: VideoQuoteInput, database: DatabaseSession, user: CurrentUser,
                                     instruction=config["instruction"], video_mode=config["video_mode"])
         plan, references = prepare_plan_media(services, settings, assets, folder, prefix, deadline)
     data = plan_data(plan, references)
-    model = config["wan_channel"]["model"]
+    model = config["display"]
     segments = [
         PreviewSegment(
             **segment, issue=prepared.review_message,
@@ -204,8 +204,9 @@ def preview(body: VideoQuoteInput, database: DatabaseSession, user: CurrentUser,
         )
         for segment, prepared, span in zip(data["segments"], plan.segments, plan.outline.timeline.segments, strict=True)
     ]
-    price = database.get(PriceRule, (model, body.resolution))
-    estimate = price.unit_price_fen * ((plan.source.duration_ms + 999) // 1000) if price else None
+    estimate = video_price(database, config, body.resolution)
+    if estimate and config.get("sale", {}).get("unit") != "call":
+        estimate *= (plan.source.duration_ms + 999) // 1000
     result = Preview(preview_id=None, segments=segments, warnings=data["outline"]["warnings"],
                      video_mode=config["video_mode"], estimated_fen=estimate)
     if all(segment.prompt for segment in segments):

@@ -5,7 +5,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
-import { api, formatFen, type DirectorTurn, type VideoQuoteRequest, type VideoOptions } from "@infinite-canvas/yumu-client";
+import { api, development, loadRouting, formatFen, type DirectorTurn, type VideoQuoteRequest, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput, startJob, withImageNotes } from "../lib/generation";
 import { enableJobSound } from "../lib/jobs";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
@@ -126,9 +126,8 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     useEffect(() => {
         let active = true;
         const version = settingsVersion.current;
-        void api.directorChannel.load().then((channels) => {
-            const group = channels?.[0]?.groups[0];
-            if (active && version === settingsVersion.current) setModel(group?.hasApiKey ? group.models[0]?.name ?? "" : "");
+        if (development) void loadRouting().then((route) => {
+            if (active && version === settingsVersion.current) setModel(route.choices.find((c) => c.id === route.glm)?.label || "");
         }).catch(() => undefined);
         return () => { active = false; };
     }, []);
@@ -259,6 +258,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
         if (scope.aborted) return;
         settingsVersion.current++;
         setModel(next);
+        void api.getVideoOptions().then(setVideo).catch(() => setVideo(undefined));
         setError("");
         setNotice("导演设置已保存。");
         if (!changed) return;
@@ -302,7 +302,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                     <TabsList variant="line" aria-label="导演工作区" className="w-full shrink-0 justify-start border-b [&>button]:flex-none" style={{ borderColor: theme.node.stroke }}>
                         <TabsTrigger value="chat" disabled={savingSettings}><MessageSquare />对话</TabsTrigger>
                         <TabsTrigger value="plan" disabled={savingSettings}><ListVideo />{whole ? "全片提示词" : "分镜"}</TabsTrigger>
-                        <TabsTrigger value="settings" disabled={!!busy}><Settings2 />设置</TabsTrigger>
+                        {development && <TabsTrigger value="settings" disabled={!!busy}><Settings2 />设置</TabsTrigger>}
                     </TabsList>
                     <TabsContent value="chat" className="min-h-48 data-[state=active]:flex flex-col">
                         <div ref={history} role="log" aria-label="导演对话" className="thin-scrollbar min-h-20 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 py-4 text-sm leading-relaxed">

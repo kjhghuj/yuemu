@@ -33,3 +33,13 @@ export async function relayRequest<T>(path: string, body?: unknown, method = bod
     if (!response.ok) throw await toApiError(response);
     return response.json();
 }
+
+export type RelayRouting = {
+    choices: { id: string; label: string; role: "glm" | "wan" }[];
+    glm: string;
+    wan: string;
+    video_mode: "happywan" | "wan3";
+};
+export const loadRouting = () => relayRequest<RelayRouting>("/admin/relay-routing");
+export const saveRouting = ({ glm, wan, video_mode }: RelayRouting) =>
+    relayRequest<RelayRouting>("/admin/relay-routing", { glm, wan, video_mode }, "PUT");

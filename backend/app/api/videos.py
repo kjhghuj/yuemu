@@ -57,6 +57,7 @@ class VideoQuoteResponse(BaseModel):
     quote_id: UUID
     duration_ms: int
     billable_seconds: int
+    billing_unit: str
     unit_price_fen: int
     total_fen: int
     available_balance_fen: int
@@ -120,9 +121,12 @@ def get_video_options(database: DatabaseSession) -> VideoOptions:
     director, resolutions, models = generation_options(database)
     mode = models["wan"].get("video_mode", "happywan")
     model = models["wan"].get("model", VIDEO_DEFAULTS[mode])
+    managed = "group" in models["wan"]
+    if managed and not DEVELOPMENT:
+        model = models["wan"]["name"]
     return VideoOptions(
         video_mode=mode, model_id=model, min_duration_ms=2000, max_duration_ms=45000 if mode == "happywan" else 44997,
-        priced_resolutions=list(database.scalars(select(PriceRule.resolution).where(PriceRule.model_id == model))),
+        priced_resolutions=resolutions if managed else list(database.scalars(select(PriceRule.resolution).where(PriceRule.model_id == model))),
         markets=[VideoOption(value=value, label=label) for value, label in MARKETS.items()
                  if not director.markets or value in director.markets],
         languages=[VideoOption(value=value, label=label) for value, label in LANGUAGES.items()
@@ -143,6 +147,7 @@ def quote_video(body: VideoQuoteInput, database: DatabaseSession, user: CurrentU
     result = VideoQuoteResponse(
         model_id=quote.model_id, video_mode=quote.video_mode,
         quote_id=quote.id, duration_ms=quote.duration_ms, billable_seconds=quote.billable_seconds,
+        billing_unit=(quote.routing.get("sale") or {}).get("unit", "second"),
         unit_price_fen=quote.unit_price_fen, total_fen=quote.total_fen, available_balance_fen=balance,
         can_generate=DEVELOPMENT or balance >= quote.total_fen, expires_in=int(QUOTE_LIFETIME.total_seconds()),
     )
@@ -195,7 +200,7 @@ def list_video_outputs(
         output_id=output.id, job_id=job.id, project_id=quote.project_id, duration_ms=output.duration_ms,
         cover_url=storage.sign_download(output.cover_key, output.expires_at)
         if output.expires_at > now else None,
-        resolution=quote.resolution, ratio=quote.ratio, charged_fen=quote.total_fen, created_at=output.created_at,
+        resolution=quote.resolution, ratio=quote.ratio, charged_fen=0 if DEVELOPMENT else quote.total_fen, created_at=output.created_at,
         expires_at=output.expires_at, retention_days=OUTPUT_RETENTION.days,
     ) for output, job, quote in rows]
 

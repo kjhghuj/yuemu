@@ -111,7 +111,8 @@ def reserve_attempt(
                 return None
             request["estimated_retry_fen"] = estimate
         attempt = ProviderAttempt(
-            segment_id=segment_id, number=1 if previous is None else previous.number + 1, provider="savorheart",
+            segment_id=segment_id, number=1 if previous is None else previous.number + 1,
+            provider=job.generation_config["wan_channel"].get("provider", "savorheart"),
             status="submitting", created_at=now, request=request,
         )
         database.add(attempt)

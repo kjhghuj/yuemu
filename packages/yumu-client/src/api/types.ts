@@ -74,6 +74,7 @@ export type VideoQuote = {
     quote_id: string;
     duration_ms: number;
     billable_seconds: number;
+    billing_unit?: "second" | "call";
     unit_price_fen: number;
     total_fen: number;
     available_balance_fen: number;
