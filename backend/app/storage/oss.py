@@ -11,7 +11,7 @@ from fastapi import Depends
 from pydantic import Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.config import DEVELOPMENT, ENVIRONMENT
+from app.config import ENVIRONMENT
 from app.api.errors import ApiError
 from app.media.intake import MIB, MediaValidationError
 
@@ -133,18 +133,11 @@ def _storage_unavailable() -> ApiError:
 
 
 @lru_cache
-def cloud_storage() -> OssStorage:
+def get_oss_storage() -> OssStorage:
     try:
         return OssStorage(OssSettings())
     except ValidationError as error:
         raise _storage_unavailable() from error
-
-
-def get_oss_storage():
-    if DEVELOPMENT:
-        from app.storage.disk import DiskStorage
-        return DiskStorage()
-    return cloud_storage()
 
 
 AssetStorage = Annotated[OssStorage, Depends(get_oss_storage)]

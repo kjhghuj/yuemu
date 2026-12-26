@@ -17,7 +17,7 @@ from app.database.session import DatabaseSession
 from app.jobs.settings import WorkerSettings
 from app.providers.wan3 import TASK_ID
 from app.providers.relay import check_duration
-from app.storage.oss import cloud_storage
+from app.storage.oss import get_oss_storage
 
 router = APIRouter()
 
@@ -121,8 +121,8 @@ def price_for(body, database, user):
     total = item["price"] * units
     has_image = any(isinstance(part, ImagePart) for m in body.messages if isinstance(m.content, list)
                     for part in m.content)
-    if not DEVELOPMENT and (body.action != "text" or has_image):
-        cloud_storage()
+    if body.action != "text" or has_image:
+        get_oss_storage()
     if body.revision != channel["revision"]:
         raise ApiError(409, "PRICE_CHANGED", "模型或价格发生变化，请刷新后重新确认。")
     config = {**item, "provider": channel["provider"], "group": provider, "channel": channel["name"],

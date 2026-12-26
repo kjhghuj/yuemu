@@ -31,7 +31,6 @@ from app.media.intake import MediaValidationError, validate_source_video
 from app.media.reference import prepare_director_proxy
 from app.providers.glm import DirectorContentFiltered, DirectorRejected, DirectorResponseError, director_events
 from app.providers.wan3 import WanParameters
-from app.storage.disk import temporary_media
 from app.jobs.generate import director_url
 from app.storage.oss import OssStorage, get_oss_storage
 
@@ -117,7 +116,7 @@ def director_session(body: VideoQuoteInput, storage: OssStorage, inputs):
     prefix = f"job-work/{body.project_id}/{uuid4()}"
     deadline = min(datetime.now(UTC) + JOB_LIFETIME, *(asset.expires_at for asset in assets))
     try:
-        with temporary_media(), TemporaryDirectory(prefix="yumu-director-") as temp, httpx.Client(
+        with TemporaryDirectory(prefix="yumu-director-") as temp, httpx.Client(
             timeout=settings.request_timeout_seconds, trust_env=False,
         ) as client:
             services = DirectorServices(

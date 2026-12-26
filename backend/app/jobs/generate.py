@@ -261,10 +261,8 @@ def _download_assets(storage: OssStorage, assets: tuple[Asset, ...], folder: Pat
 
 def director_url(services: DirectorServices, key, deadline):
     storage = services.storage
-    if not DEVELOPMENT:
+    if not DEVELOPMENT or not services.upload_provider:
         return storage.sign_download(key, deadline)
-    if not services.upload_provider:
-        return storage.external(key, deadline)
     relay = Relay(services.client, model_key(services.keys, "glm"),
                   {**services.channel, "provider": services.upload_provider})
     try:

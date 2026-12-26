@@ -52,7 +52,7 @@ def prepare_profile(mode):
     source = dotenv_values(BACKEND / ".env", interpolate=False)
     path = BACKEND / f".env.{mode}"
     if not path.exists():
-        # 延用已有运行参数，不共用登录、加密、模型和存储密钥。
+        # 环境文件不复制密钥，开发环境的 OSS 在启动时单独加载。
         cfg = {key: value or "" for key, value in source.items() if key.startswith(
             ("YUMU_WORKER_", "YUMU_AUTH_", "YUMU_OSS_"))}
         for key in cfg:
@@ -68,6 +68,8 @@ def prepare_profile(mode):
             for key, value in cfg.items():
                 file.write(f"{key}={json.dumps(value, ensure_ascii=False)}\n")
     profile = dotenv_values(path, interpolate=False)
+    if mode == "development" and not profile.get("YUMU_OSS_BUCKET"):
+        profile.update({k: v for k, v in source.items() if k.startswith("YUMU_OSS_")})
     if (profile.get("YUMU_ENVIRONMENT"), profile.get("YUMU_DB_NAME"), profile.get("YUMU_DB_USER")) != (mode, name, name):
         raise RuntimeError(f"{path.name} 与所选环境不匹配。")
     env = {k: v for k, v in os.environ.items() if not k.startswith("YUMU_")}

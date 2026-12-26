@@ -52,9 +52,6 @@ app = FastAPI(
     redoc_url=None,
 )
 if DEVELOPMENT:
-    from app.storage.disk import router as local_router
-    app.include_router(local_router, prefix=API_PREFIX)
-
     @app.middleware("http")
     async def local_only(request: Request, call_next):
         # 免登录接口只允许本机和本环境的页面访问，拒绝跨站请求。
