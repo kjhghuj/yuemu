@@ -1,0 +1,210 @@
+"""导演任务与视频订单分开领取。流式快照可覆盖，已返回的调用结果按步骤复用。"""
+import logging
+from contextlib import contextmanager
+from dataclasses import asdict, replace
+from datetime import timedelta
+from threading import Event, Thread
+from uuid import UUID, uuid4
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.api.director import director_session, save_preview
+from app.api.errors import ApiError
+from app.api.videos import VideoQuoteInput
+from app.database.models import Asset, DirectorCall, DirectorTask, Project
+from app.director.drafts import DirectorSettings
+from app.jobs.generate import prepare_plan_media
+from app.jobs.policy import channel_token, lock_catalog, model_key, route_active
+from app.jobs.queue import LeaseLost
+from app.jobs.segments import plan_data
+from app.providers.director_channel import DirectorChannel
+from app.providers.glm import (
+    DirectorRejected, DirectorResponse, DirectorResponseError, DirectorTransportError, visible_fields,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class ReceiptUnknown(RuntimeError):
+    pass
+
+
+def changed(db, task):
+    task.version += 1
+    db.execute(select(func.pg_notify("director_" + task.id.hex, str(task.version))))
+
+
+def finish(task, status, message=None):
+    task.status, task.message = status, message
+    task.finished_at = func.clock_timestamp()
+    task.lease_token = task.lease_expires_at = None
+
+
+def claim(engine, settings):
+    with Session(engine) as db, db.begin():
+        now = db.scalar(select(func.clock_timestamp()))
+        task = db.scalar(select(DirectorTask).where(
+            (DirectorTask.status == "queued") |
+            ((DirectorTask.status == "running") & (DirectorTask.lease_expires_at <= now))
+        ).order_by(DirectorTask.created_at).limit(1).with_for_update(skip_locked=True))
+        if not task:
+            return None
+        changed(db, task)
+        if task.sending:
+            finish(task, "review", "上次请求的回执不明，请核对后再决定是否重做该步骤。")
+            return None
+        task.status = "running"
+        task.lease_token = uuid4()
+        task.lease_expires_at = now + timedelta(seconds=settings.lease_seconds)
+        return AnalysisProgress(engine, task.id, task.lease_token)
+
+
+class AnalysisProgress:
+    def __init__(self, engine, task_id, token):
+        self.engine, self.task_id, self.token = engine, task_id, token
+
+    def heartbeat(self, settings, done):
+        while not done.wait(settings.heartbeat_seconds):
+            try:
+                with self.locked() as (_, task):
+                    task.lease_expires_at = func.clock_timestamp() + timedelta(seconds=settings.lease_seconds)
+            except LeaseLost:
+                return
+            except SQLAlchemyError:
+                logger.warning("导演任务 %s 心跳写入失败", self.task_id)
+
+    @contextmanager
+    def locked(self, *, catalog=False):
+        with Session(self.engine, expire_on_commit=False) as db, db.begin():
+            if catalog:
+                lock_catalog(db)
+            task = db.scalar(select(DirectorTask).where(
+                DirectorTask.id == self.task_id, DirectorTask.lease_token == self.token,
+                DirectorTask.status == "running", DirectorTask.lease_expires_at > func.clock_timestamp(),
+            ).with_for_update())
+            if task is None:
+                raise LeaseLost()
+            yield db, task
+
+    def validating(self):
+        with self.locked() as (db, task):
+            task.stage = "validate"
+            changed(db, task)
+
+    def token_for(self, db, config):
+        route = config["routes"]["glm"]
+        if not route_active(db, route):
+            raise ApiError(409, "DIRECTOR_CHANGED", "导演渠道已停用或变更，请重新选择模型。")
+        return channel_token(db, route[0], config["director_channel"]["endpoint"])
+
+    def run(self, stage, ordinal, attempt, send):
+        slot = f"{stage}:{ordinal}"
+        step = f"{slot}:{attempt}"
+        part = {"stage": stage, "ordinal": ordinal, "attempt": attempt, "complete": False}
+        with self.locked(catalog=True) as (db, task):
+            if cached := task.checkpoints.get(step):
+                if "error" in cached:
+                    raise DirectorResponseError(cached["error"])
+                return DirectorResponse(**cached)
+            config = task.config
+            token = self.token_for(db, config)
+            channel = DirectorChannel(**config["director_channel"], api_key=model_key({"glm": token}, "glm"))
+            task.sending = step
+            task.stage = stage
+            task.parts = {**task.parts, slot: part}
+            changed(db, task)
+
+        def publish(fields):
+            with self.locked() as (db, current):
+                current.parts = {**current.parts, slot: {**part, **fields}}
+                changed(db, current)
+
+        try:
+            result = send(channel, publish if stage in ("window", "draft") else None)
+            visible = visible_fields(result.document, channel.api_key, partial=False)
+        except DirectorTransportError as error:
+            raise ReceiptUnknown from error
+        except DirectorRejected:
+            raise
+        except DirectorResponseError as error:
+            # 已收到明确的格式错误，保留该步结论，由原分镜流程决定是否再试。
+            with self.locked() as (db, current):
+                current.sending = None
+                current.checkpoints = {**current.checkpoints, step: {"error": str(error)}}
+                current.parts = {**current.parts, slot: part}
+                changed(db, current)
+            raise
+        with self.locked() as (db, current):
+            current.sending = None
+            current.checkpoints = {**current.checkpoints, step: asdict(result)}
+            current.parts = {**current.parts, slot: {**part, **visible, "complete": True}}
+            db.add(DirectorCall(
+                project_id=current.project_id, model=channel.model, stage=stage,
+                request_id=result.request_id, tokens=result.usage, estimated_fen=config.get("director_cost"),
+            ))
+            changed(db, current)
+        return result
+
+    def process(self, storage, settings):
+        with self.locked(catalog=True) as (db, task):
+            config = dict(task.config)
+            config["keys"] = {"glm": self.token_for(db, config)}
+            body = VideoQuoteInput.model_validate(task.inputs["request"])
+            owner_id = db.get(Project, task.project_id).owner_id
+            assets = tuple(db.get(Asset, UUID(asset_id)) for asset_id in task.inputs["assets"])
+            now = db.scalar(select(func.clock_timestamp()))
+            if any(not a or a.owner_id != owner_id or a.status != "ready" or a.expires_at <= now for a in assets):
+                raise ApiError(422, "ASSET_EXPIRED", "分析素材已失效，请补齐素材后重新预览。")
+        with director_session(body, storage, (config, assets, settings)) as context:
+            services, assets, folder, prefix, deadline, _ = context
+            services = replace(services, channel={**services.channel, "progress": self})
+            options = DirectorSettings(body.market, body.language, body.resolution, body.ratio, body.brief,
+                                       instruction=config["instruction"], video_mode=config["video_mode"])
+            plan, references = prepare_plan_media(services, options, assets, folder, prefix, deadline)
+        with self.locked() as (db, task):
+            preview = save_preview(db, owner_id, body, config, plan_data(plan, references),
+                                   plan.source.duration_ms, commit=False)
+            task.result = preview.model_dump(mode="json")
+            task.checkpoints = {}
+            finish(task, "completed" if preview.preview_id else "failed",
+                   None if preview.preview_id else next((s.issue for s in preview.segments if s.issue), "分镜校验失败。"))
+            changed(db, task)
+
+    def execute(self, storage, settings):
+        try:
+            self.process(storage, settings)
+        except (LeaseLost, SQLAlchemyError):
+            raise
+        except Exception as error:
+            logger.warning("导演任务 %s 中断，异常类型 %s", self.task_id, type(error).__name__)
+            with self.locked() as (db, task):
+                if task.sending and not isinstance(error, ApiError):
+                    finish(task, "review", "模型请求回执不明，请核对后再决定是否重做该步骤。")
+                else:
+                    task.sending = None
+                    message = error.detail.message if isinstance(error, ApiError) else "分析失败，请检查素材或渠道后重新分析。"
+                    finish(task, "failed", message)
+                changed(db, task)
+
+
+def run_director_tasks(engine, storage, settings, stopped):
+    while not stopped.is_set():
+        try:
+            progress = claim(engine, settings)
+            if progress:
+                done = Event()
+                heartbeat = Thread(target=progress.heartbeat, args=(settings, done), daemon=True)
+                heartbeat.start()
+                try:
+                    progress.execute(storage, settings)
+                finally:
+                    done.set()
+                    heartbeat.join()
+                continue
+        except LeaseLost:
+            continue
+        except Exception as error:
+            logger.error("导演调度异常 %s", type(error).__name__)
+        stopped.wait(settings.poll_seconds)

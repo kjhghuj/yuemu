@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.config import Settings
-from app.database.models import Asset, Order, QuoteAsset, VideoOutput
+from app.database.models import Asset, DirectorTask, Order, QuoteAsset, VideoOutput
 from app.database.session import create_database_engine
 from app.storage.oss import OssStorage, get_oss_storage
 
@@ -30,7 +30,11 @@ def cleanup(database: Session, storage: OssStorage | None) -> tuple[int, int]:
                         active = select(QuoteAsset).join(Order, Order.quote_id == QuoteAsset.quote_id).where(
                             QuoteAsset.asset_id == item.id, Order.status == "frozen",
                         )
-                        if database.scalar(select(active.exists())):
+                        analyzing = select(DirectorTask.id).where(
+                            DirectorTask.status.in_(("queued", "running")),
+                            DirectorTask.inputs["assets"].contains([str(item.id)]),
+                        )
+                        if database.scalar(select(active.exists() | analyzing.exists())):
                             continue
                         keys = item.staging_key, item.object_key
                     else:

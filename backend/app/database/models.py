@@ -363,6 +363,28 @@ class VideoOutput(Base):
         return f"outputs/{self.id}/cover.jpg"
 
 
+class DirectorTask(Base):
+    __tablename__ = "director_tasks"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    node_id: Mapped[str] = mapped_column(Text)
+    inputs: Mapped[dict] = mapped_column(JSONB)
+    config: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(Text, default="queued")
+    stage: Mapped[str] = mapped_column(Text, default="prepare")
+    version: Mapped[int] = mapped_column(BigInteger, default=1)
+    parts: Mapped[dict] = mapped_column(JSONB, default=dict)
+    checkpoints: Mapped[dict] = mapped_column(JSONB, default=dict)
+    sending: Mapped[str | None] = mapped_column(Text)
+    result: Mapped[dict | None] = mapped_column(JSONB)
+    message: Mapped[str | None] = mapped_column(Text)
+    lease_token: Mapped[UUID | None]
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class DirectorPreview(Base):
     __tablename__ = "director_previews"
 

@@ -217,7 +217,7 @@ def preview(body: VideoQuoteInput, database: DatabaseSession, user: CurrentUser,
     return save_preview(database, owner_id, body, config, data, plan.source.duration_ms)
 
 
-def save_preview(database, owner_id, body, config, data, duration_ms) -> Preview:
+def save_preview(database, owner_id, body, config, data, duration_ms, *, commit=True) -> Preview:
     segments = [
         PreviewSegment(
             **segment, issue=issue,
@@ -244,7 +244,8 @@ def save_preview(database, owner_id, body, config, data, duration_ms) -> Preview
             inputs=preview_inputs([body.video_asset_id, *body.image_asset_ids], body.market, body.language, body.resolution, body.ratio,
                                   body.brief, config),
         ))
-        database.commit()
+        if commit:
+            database.commit()
     return result
 
 

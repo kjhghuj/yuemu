@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.database.session import create_database_engine
 from app.jobs.canvas import recover, run_canvas
+from app.jobs.director import run_director_tasks
 from app.jobs.generate import GenerationServices, process_generation
 from app.jobs.queue import JobLease, LeaseLost, claim_job, close_overdue_job, fail_job, renew_lease, retry_job
 from app.jobs.settings import WorkerSettings
@@ -85,6 +86,9 @@ def main() -> None:
     stopped = Event()
     signal.signal(signal.SIGTERM, lambda *_: stopped.set())
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
+    director = Thread(target=run_director_tasks, args=(engine, storage, settings, stopped), name="director")
+    if storage:
+        director.start()
     try:
         with httpx.Client(timeout=settings.request_timeout_seconds) as client:
             services = GenerationServices(settings, storage, client)
@@ -97,6 +101,9 @@ def main() -> None:
                     logger.error("任务数据库操作失败，异常类型 %s。", type(error).__name__)
                 stopped.wait(settings.poll_seconds)
     finally:
+        stopped.set()
+        if director.is_alive():
+            director.join()
         engine.dispose()
 
 

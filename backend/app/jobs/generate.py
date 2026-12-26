@@ -97,6 +97,8 @@ def prepare_plan_media(
         asr_model_dir=services.settings.asr_model_dir,
         draft_attempts=services.settings.step_attempts,
     )
+    if services.channel and (progress := services.channel.get("progress")):
+        progress.validating()
     references = {}
     for segment in plan.segments:
         key = f"{prefix}/ref-{segment.ordinal}.mp4"
