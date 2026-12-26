@@ -1,6 +1,6 @@
 // 后端接口统一入口：所有请求带 /api/v1 前缀，已登录时附带令牌。
 import type { YumuAdminApi } from "./admin";
-import type { DirectorPreview, DirectorReply, DirectorTurn } from "./types";
+import type { DirectorInput, DirectorTask, DirectorPreview, DirectorReply, DirectorTurn } from "./types";
 import type {
     Asset, Project, RechargeProduct, SiteSettings, Transaction, User, VideoJob, VideoOptions, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet,
 } from "./types";
@@ -16,8 +16,8 @@ export class ApiError extends Error {
 type ChatUpdate = { type: "status" | "delta"; text: string };
 type ChatEvent = ChatUpdate | ({ type: "done" } & DirectorReply) | { type: "error"; status: number; code: string; message: string };
 
-async function readChat(response: Response, update: (event: ChatUpdate) => void): Promise<DirectorReply> {
-    const interrupted = new ApiError(502, "导演回复中断，请重新发送。");
+async function readStream<T>(response: Response, receive: (event: T) => boolean, message: string) {
+    const interrupted = new ApiError(502, message);
     if (!response.body) throw interrupted;
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
@@ -29,10 +29,7 @@ async function readChat(response: Response, update: (event: ChatUpdate) => void)
             buffer = lines.pop()!;
             for (const line of lines) {
                 if (!line.trim()) continue;
-                const event: ChatEvent = JSON.parse(line);
-                if (event.type === "error") throw new ApiError(event.status, event.message, event.code);
-                if (event.type === "done") return event;
-                update(event);
+                if (receive(JSON.parse(line))) return;
             }
         }
     } catch (error) {
@@ -41,6 +38,17 @@ async function readChat(response: Response, update: (event: ChatUpdate) => void)
     } finally {
         void reader.cancel().catch(() => undefined);
     }
+}
+
+async function readChat(response: Response, update: (event: ChatUpdate) => void): Promise<DirectorReply> {
+    let result: DirectorReply | undefined;
+    await readStream<ChatEvent>(response, event => {
+        if (event.type === "error") throw new ApiError(event.status, event.message, event.code);
+        if (event.type === "done") { result = event; return true; }
+        update(event);
+        return false;
+    }, "导演回复中断，请重新发送。");
+    return result!;
 }
 
 export type YumuApi = {
@@ -60,6 +68,10 @@ export type YumuApi = {
     quoteVideo(request: VideoQuoteRequest): Promise<VideoQuote>;
     directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[] }, update: (event: ChatUpdate) => void, signal?: AbortSignal): Promise<DirectorReply>;
     revisePreview(id: string, body: VideoQuoteRequest & { prompts: string[] }, signal?: AbortSignal): Promise<DirectorPreview>;
+    startAnalysis(body: DirectorInput): Promise<DirectorTask>;
+    listAnalyses(projectId: string, nodeId: string): Promise<DirectorTask[]>;
+    watchAnalysis(id: string, update: (task: DirectorTask) => void, signal: AbortSignal): Promise<void>;
+    resumeAnalysis(id: string, version: number): Promise<DirectorTask>;
     directorPreview(body: VideoQuoteRequest, signal?: AbortSignal): Promise<DirectorPreview>;
     createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
@@ -158,6 +170,16 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         quoteVideo: (body) => request("POST", "/videos/quote", body),
         directorChat: async (body, update, signal) => readChat(await requestResponse("POST", "/videos/director/chat", body, signal), update),
         revisePreview: (id, body, signal) => request("POST", "/videos/director/preview/" + encodeURIComponent(id) + "/revision", body, signal),
+        startAnalysis: body => request("POST", "/videos/director/tasks", body),
+        listAnalyses: (projectId, nodeId) => request("GET", "/videos/director/tasks?" + new URLSearchParams({ project_id: projectId, node_id: nodeId })),
+        resumeAnalysis: (id, version) => request("POST", "/videos/director/tasks/" + param(id) + "/resume?version=" + version),
+        async watchAnalysis(id, update, signal) {
+            const response = await requestResponse("GET", "/videos/director/tasks/" + param(id) + "/events", undefined, signal);
+            await readStream<DirectorTask>(response, task => {
+                update(task);
+                return task.status !== "queued" && task.status !== "running";
+            }, "连接中断，正在恢复导演进度…");
+        },
         directorPreview: (body, signal) => request("POST", "/videos/director/preview", body, signal),
         createJob: (quoteId, idempotencyKey, previewId) => request("POST", "/videos/jobs", {
             quote_id: quoteId, idempotency_key: idempotencyKey, preview_id: previewId,

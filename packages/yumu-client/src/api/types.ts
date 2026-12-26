@@ -76,6 +76,32 @@ export type DirectorPreview = {
     }[];
 };
 
+export type DirectorInput = {
+    id: string;
+    node_id: string;
+    request: VideoQuoteRequest;
+    source: {
+        context: string; baseline: string; brief: string; generator_brief: string;
+        purposes: string[]; voice: boolean; voice_style: string; custom_voice: string;
+    };
+};
+export type DirectorPart = {
+    stage: "window" | "outline" | "draft" | "voice";
+    ordinal: number; attempt: number; complete: boolean;
+    summary?: string;
+    shots?: { start_ms?: number; end_ms?: number; direction?: string; replacement?: string; summary?: string }[];
+};
+export type DirectorTask = DirectorInput & {
+    status: "queued" | "running" | "review" | "failed" | "completed";
+    stage: "prepare" | DirectorPart["stage"] | "validate";
+    version: number;
+    parts: Record<string, DirectorPart>;
+    result: DirectorPreview | null;
+    message: string | null;
+    created_at: string;
+    finished_at: string | null;
+};
+
 export type VideoQuote = {
     model_id: string;
     video_mode: "wan3" | "happywan";

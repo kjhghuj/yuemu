@@ -3,7 +3,7 @@
 import localforage from "localforage";
 import { nanoid } from "nanoid";
 import type { AdminLog, AdminOverview, AdminSiteSettings, AdminTransaction, AdminUser, AdminVideoJob, DirectorInfo, Price, YumuAdminApi } from "../api/admin";
-import type { Asset, Project, RedeemCode, Transaction, User, VideoJob, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet } from "../api/types";
+import type { Asset, DirectorTask, Project, RedeemCode, Transaction, User, VideoJob, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet } from "../api/types";
 import { ApiError, type YumuApi } from "../api/http";
 import { isToday, JOB_STAGES, VIDEO_LANGUAGES, VIDEO_MARKETS, VIDEO_RATIOS, VIDEO_RESOLUTIONS } from "../constants";
 
@@ -150,6 +150,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         for (const entry of Object.values(state.jobs)) await advance(entry);
     }
 
+    const analyses = new Map<string, DirectorTask>();
     const api: YumuApi = {
         async sendCode(email) {
             await ready;
@@ -257,6 +258,20 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         async directorChat(body) {
             return { reply: "演示模式已记录要求，请重新预览。", brief: [body.brief, body.messages.at(-1)?.text].join("\n"), questions: [] };
         },
+        async startAnalysis(input) {
+            const existing = analyses.get(input.id);
+            if (existing) return existing;
+            const result = await api.directorPreview(input.request);
+            const task: DirectorTask = { ...input, result, status: "completed", stage: "validate", version: 1,
+                parts: {}, message: null, created_at: now(), finished_at: now() };
+            analyses.set(input.id, task);
+            return task;
+        },
+        async listAnalyses(projectId, nodeId) {
+            return [...analyses.values()].filter(t => t.request.project_id === projectId && t.node_id === nodeId).reverse();
+        },
+        async watchAnalysis(id, update) { update(analyses.get(id)!); },
+        async resumeAnalysis(id) { return analyses.get(id)!; },
         async revisePreview(_id, { prompts, ...body }) {
             const plan = await api.directorPreview(body);
             return { ...plan, segments: plan.segments.map((segment, i) => ({ ...segment, prompt: prompts[i] })) };
