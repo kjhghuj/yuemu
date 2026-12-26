@@ -9,6 +9,7 @@ from app.api.wallet import ProductResponse
 from app.database.models import PriceRule, RechargeProduct, SystemSetting
 from app.database.session import DatabaseSession
 from app.billing.prices import specs
+from app.jobs.policy import lock_catalog
 from app.api.relays import catalog
 
 router = APIRouter()
@@ -96,6 +97,7 @@ def list_prices(database: DatabaseSession) -> list[Price]:
 
 @router.put("/prices")
 def save_prices(body: PriceInput, database: DatabaseSession, admin: Admin) -> list[Price]:
+    lock_catalog(database, exclusive=True)
     prices = {price.resolution: price.unit_price_fen for price in body.prices}
     models = {price.model_id for price in body.prices}
     if len(models) != 1:
@@ -104,6 +106,7 @@ def save_prices(body: PriceInput, database: DatabaseSession, admin: Admin) -> li
     units = {m["unit"] for row in catalog(database).values() for m in row["models"] if m.get("public_id") == model}
     if len(units) != 1 or len(prices) != len(body.prices) or set(prices) != set(specs(units.pop())):
         raise ApiError(422, "INVALID_PRICES", "请关联公共模型，并按当前计费单位提交所有规格。")
+    database.execute(delete(PriceRule).where(PriceRule.model_id == model, PriceRule.resolution.not_in(list(prices))))
     for resolution, price in sorted(prices.items()):
         if price is None:
             database.execute(delete(PriceRule).where(PriceRule.model_id == model, PriceRule.resolution == resolution))

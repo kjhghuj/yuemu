@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
-import { admin, development, relayRequest, type Relay } from "@infinite-canvas/yumu-client";
+import { admin, development, relayRequest, VIDEO_RESOLUTIONS, type Relay } from "@infinite-canvas/yumu-client";
 import { AdminPage, ListState, Panel, useAdminList } from "../../components/admin-ui";
 import { GenerationDialog } from "./components/generation-dialog";
 
@@ -34,7 +34,10 @@ export default function ModelsPage() {
                         {channel.models.map((m) => (
                             <div key={m.model} className="flex flex-wrap gap-3 border-t border-border pt-3 text-sm">
                                 <span className="break-all">{m.name}{m.public_id && m.name !== m.public_id && " · 公共 ID " + m.public_id}{m.model !== m.name && " · 上游 " + m.model}</span>
-                                <span className="text-muted-foreground">{m.capability === "other" ? "待分类" : !m.public_id ? "待关联" : !data.prices.some(p => p.model_id === m.public_id) ? "未定价" : m.published ? "已发布" : "未发布"}</span>
+                                <span className="text-muted-foreground">{m.capability === "other" ? "待分类" : !m.public_id ? "待关联" :
+                                    !data.prices.some(p => p.model_id === m.public_id && p.unit_price_fen != null &&
+                                        (m.unit === "second" ? VIDEO_RESOLUTIONS.some(r => r.value === p.resolution) : p.resolution === m.unit))
+                                        ? "未定价" : m.published ? "已发布" : "未发布"}</span>
                                 {m.public_id && <Link className="ml-auto underline" to={"/prices?model=" + encodeURIComponent(m.public_id)}>设置售价</Link>}
                             </div>
                         ))}

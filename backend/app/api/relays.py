@@ -17,7 +17,7 @@ from app.config import DEVELOPMENT
 from app.billing.prices import price_book, specs
 from app.database.models import DirectorCall, SystemSetting
 from app.database.session import DatabaseSession
-from app.jobs.policy import model_cipher, read_setting
+from app.jobs.policy import lock_catalog, model_cipher, read_setting
 from app.jobs.queue import stop_pending
 from app.jobs.settings import ModelRequestSettings
 from app.providers.director_channel import DEFAULT_ENDPOINT, DirectorChannel
@@ -197,7 +197,7 @@ def discover(code: str, body: ChannelInput, database: DatabaseSession, admin: Ad
 @router.put("/admin/relays/{code}")
 def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
     database.execute(insert(SystemSetting).values(key="relay:lock", value={}).on_conflict_do_nothing())
-    database.get(SystemSetting, "relay:lock", with_for_update=True)
+    lock_catalog(database, exclusive=True)
     saved = channel_by_id(database, code)
     rows = catalog(database)
     endpoint, token = credentials(code, body, saved)
@@ -245,6 +245,14 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
             if item.public_id in published:
                 raise ApiError(422, "MODEL_MAPPING", "同一公共模型只能启用一个发布渠道，请先取消原渠道发布。")
             published.add(item.public_id)
+    prices = price_book(database)
+    for model in saved["models"]:
+        public_id = model.get("public_id")
+        if public_id in prices and (public_id not in definitions or definitions[public_id][2] != model["unit"]):
+            raise ApiError(409, "MODEL_PRICED", f"请先在价格管理清空 {public_id} 的全部售价并保存，再更改计费单位或移除最后一个关联。")
+    for item in body.models:
+        if item.public_id in prices and not set(prices[item.public_id]).issubset(specs(item.unit)):
+            raise ApiError(409, "MODEL_PRICED", f"{item.public_id} 已有其他计费单位的售价，请核对公共 ID 和计费单位。")
     value = dict(body.model_dump(exclude={"key"}), provider=saved["provider"], endpoint=endpoint, encrypted_key=token, revision=uuid4().hex)
     previous = {m["model"]: m for m in saved["models"]}
     for item in value["models"]:
@@ -294,6 +302,7 @@ def routing(database: DatabaseSession, admin: Admin):
 
 @router.put("/admin/relay-routing")
 def save_routing(body: Routing, database: DatabaseSession, admin: Admin):
+    lock_catalog(database, exclusive=True)
     choices = routing(database, admin)["choices"]
     for role in ("glm", "wan"):
         selected = getattr(body, role)
