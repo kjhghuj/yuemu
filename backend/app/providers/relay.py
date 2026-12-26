@@ -9,13 +9,16 @@ import httpx
 
 from app.api.errors import ApiError
 from app.providers.endpoint import public_stream
+from app.providers.savor_video import VIDEOS
 from app.providers.wan3 import TASK_ID, VideoRejected, Wan3Client, Wan3Status, Wan3SubmissionUnknown
 
 
-def duration_range(channel):
-    # 已确认的上游协议限制。其他模型以实际渠道返回为准。
+def duration_range(channel, resolution=None):
+    if channel.get("provider") == "savorheart" and (preset := VIDEOS.get(channel.get("model"))):
+        if channel["model"] == "seedance-2.6-face-t" and resolution == "1080p":
+            return (5, 30)
+        return preset.seconds
     spans = {
-        ("savorheart", "happywan"): (10, 45),
         ("savorheart", "wan-3.0"): (3, 15),
         ("beeftv", "happywan"): (2, 45),
         ("g7zy", "jw-happywan"): (4, 45),
@@ -23,8 +26,8 @@ def duration_range(channel):
     return spans.get((channel.get("provider"), channel.get("model")))
 
 
-def check_duration(channel, seconds):
-    span = duration_range(channel)
+def check_duration(channel, seconds, resolution=None):
+    span = duration_range(channel, resolution)
     if span and not span[0] <= seconds <= span[1]:
         raise ApiError(422, "MODEL_DURATION", f"所选模型支持 {span[0]} 至 {span[1]} 秒，请调整时长或更换模型。")
 
