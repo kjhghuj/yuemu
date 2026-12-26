@@ -1,4 +1,4 @@
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { environmentName, mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
 import { AccountMenu } from "../components/account-menu";
 import { Brand } from "../components/brand";
@@ -8,19 +8,24 @@ import { WalletBadge } from "../components/wallet-badge";
 
 /** 首页、登录页与各业务页面共用的顶栏布局；创作画布是全屏页面，不经过这里。 */
 export default function AppLayout() {
+    const home = useLocation().pathname === "/";
     const announcement = useSiteStore((state) => state.settings?.announcement);
     return (
         <div className="flex h-dvh flex-col bg-background text-foreground">
-            <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/90 px-3 backdrop-blur-xl sm:gap-5 sm:px-6">
-                <div className="flex min-w-0 items-center gap-4 sm:gap-6">
+            <header className={home && !mockMode && !announcement
+                ? "relative z-10 -mb-16 grid h-16 shrink-0 grid-cols-[auto_auto_1fr] items-center gap-2 bg-gradient-to-b from-black/60 to-transparent px-3 text-white sm:px-6 md:grid-cols-[1fr_auto_1fr] [&_button]:text-white"
+                : "grid h-14 shrink-0 grid-cols-[auto_auto_1fr] items-center gap-2 px-3 sm:px-6 md:grid-cols-[1fr_auto_1fr]"}>
+                <div className="flex items-center gap-3">
                     <Brand />
-                    <span className="text-xs text-muted-foreground">{environmentName}</span>
-                    <MainNav />
+                    <span className="hidden text-xs opacity-60 lg:inline">{environmentName}</span>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                    <WalletBadge />
+                <MainNav />
+                <div className="flex items-center justify-self-end gap-1 sm:gap-3">
                     <ThemeToggle />
-                    <AccountMenu />
+                    <div className="flex items-center divide-x divide-current/15 rounded-full border border-current/15 bg-current/5 backdrop-blur-lg">
+                        <WalletBadge />
+                        <AccountMenu />
+                    </div>
                 </div>
             </header>
             {mockMode ? (
