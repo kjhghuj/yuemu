@@ -44,6 +44,18 @@ def phase(row, now):
     return "预约中" if content.start and content.start > now else "生效中"
 
 
+@admin.get("/messages")
+def deliveries(database: DatabaseSession, account: str = "", event: str = ""):
+    query = select(Message.key, Message.category, Message.title, Message.created, User.email,
+                   MessageState.seen).join(User, User.id == Message.owner).outerjoin(MessageState,
+                   (Message.owner == MessageState.owner) & (Message.key == MessageState.key))
+    if account:
+        query = query.where(User.email == account.strip().lower())
+    if event:
+        query = query.where(Message.key.contains(event.strip(), autoescape=True))
+    return [dict(r._mapping) for r in database.execute(query.order_by(Message.created.desc()))]
+
+
 @admin.get("/announcements")
 def listing(database: DatabaseSession):
     now = datetime.now(UTC)
@@ -84,8 +96,13 @@ def save(body: Notice, database: DatabaseSession, user: Admin):
         raise ApiError(422, "INVALID_USERS", "请核对用户编号。")
     if body.replaces:
         prior = database.get(Announcement, body.replaces, with_for_update=True)
-        if prior and (body.publish or not prior.published):
-            withdraw(database, prior.id)
+        if not prior or prior.withdrawn:
+            raise ApiError(409, "NOTICE_CHANGED", "原公告已变更，请刷新。")
+        if not prior.published:
+            prior.withdrawn = True
+            body.replaces = Notice.model_validate(prior.content).replaces
+        if body.replaces and body.publish:
+            withdraw(database, body.replaces)
     row = Announcement(content=body.model_dump(mode="json"), published=body.publish)
     database.add(row)
     database.flush()

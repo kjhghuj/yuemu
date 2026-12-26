@@ -21,6 +21,7 @@ export default function NoticesPage() {
     const { busy, run } = useAdminAction();
     const [form, set] = useState<typeof blank & { id?: string }>(blank);
     const [accounts, setAccounts] = useState("");
+    const [records, setRecords] = useState<{key:string;email:string;title:string;created:string;seen:boolean}[]>();
     const edit = (item: typeof form) => {
         set(item);
         setAccounts(item.accounts.join(", "));
@@ -65,5 +66,20 @@ export default function NoticesPage() {
             {row.status !== "已撤回" && <><Button variant="outline" onClick={() => edit(row)}>编辑</Button>
                 <Button disabled={busy} variant="ghost" onClick={() => window.confirm("确认撤回这条公告？") && void run(() => api.service(path + "/" + row.id + "/withdraw", {}), "已撤回", reload)}>撤回</Button></>}
         </div>)}</ListState>
+        <details className="my-5 space-y-3 text-sm">
+            <summary className="cursor-pointer font-semibold">查询个人消息记录</summary>
+            <form className="flex flex-wrap gap-2" onSubmit={e => {
+                e.preventDefault();
+                const input = new FormData(e.currentTarget);
+                const query = new URLSearchParams({ account:String(input.get("account")), event:String(input.get("event")) });
+                void run(async () => setRecords(await api.service<NonNullable<typeof records>>("/admin/messages?" + query)), "查询完成");
+            }}>
+                <Input className="max-w-xs" name="account" placeholder="完整账号邮箱" />
+                <Input className="max-w-xs" name="event" placeholder="业务编号或事件类型" />
+                <Button disabled={busy}>查询</Button>
+            </form>
+            {records?.length === 0 && <p>没有匹配的消息</p>}
+            {records?.map(r => <p key={r.email + r.key} className="break-words">{new Date(r.created).toLocaleString()} · {r.email} · {r.title} · {r.seen ? "已读" : "未读"} · {r.key}</p>)}
+        </details>
     </AdminPage>;
 }
