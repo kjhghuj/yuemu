@@ -52,20 +52,6 @@ class GenerationServices(DirectorServices):
 def process_generation(database: Session, lease: JobLease, services: GenerationServices) -> None:
     job, quote, assets, segments = load_generation(database, lease)
     config = job.generation_config
-    try:
-        with database.begin():
-            keys = {role: channel_token(database, route[0], config[field]["endpoint"])
-                    for role, field in (("glm", "director_channel"), ("wan", "wan_channel"))
-                    if (route := config["routes"].get(role))}
-    except ApiError as error:
-        hold_for_review(database, lease, message=error.detail.message)
-        return
-    services = replace(
-        services, keys=keys,
-        channel=job.generation_config.get("director_channel"),
-        upload_provider=job.generation_config.get("director_upload"),
-        wan_channel={**job.generation_config.get("wan_channel", {}), "video_mode": quote.video_mode},
-    )
     if len(assets) < 2:
         raise MediaValidationError("任务素材不完整。")
     deadline = job.created_at + JOB_LIFETIME
@@ -78,6 +64,10 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
 
         current = next((segment for segment in segments if segment.result_key is None), None)
         if current is not None:
+            services = replace(
+                services, channel=config["director_channel"], upload_provider=config.get("director_upload"),
+                wan_channel={**config["wan_channel"], "video_mode": quote.video_mode},
+            )
             progress = 35 + (current.ordinal - 1) * 50 // len(segments)
             save_checkpoint(database, lease, stage="video_generation", progress=progress,
                             message="正在核对视频渠道任务。", current_segment=current.ordinal)
@@ -124,35 +114,44 @@ def _process_segment(
         # 已经为外部请求留过记录。Worker 崩溃时无法判断请求是否到达供应商。
         record_submission(database, lease, previous.id, None)
         return
-    if previous is not None and previous.status == "submitted":
-        _poll_segment(database, lease, services, quote, images, segment, previous, folder, prefix, deadline)
-        return
-    if segment.prompt is None or (previous is not None and previous.status != "failed"):
+    polling = previous is not None and previous.status == "submitted"
+    if not polling and (segment.prompt is None or (previous is not None and previous.status != "failed")):
         hold_for_review(database, lease, message=f"第 {segment.ordinal} 段需要人工核对。")
         return
-    if previous is not None and previous.number >= services.settings.wan_attempts:
+    if not polling and previous is not None and previous.number >= services.settings.wan_attempts:
         fail_job(database, lease, message=f"第 {segment.ordinal} 段未能生成可交付视频，已全额解冻。")
         return
 
-    with database.begin():
-        job, now = lock_leased_job(database, lease)
-        if not allow_submission(database, job, now):
-            return
+    try:
+        with database.begin():
+            job, now = lock_leased_job(database, lease)
+            if not polling and not allow_submission(database, job, now):
+                return
+            group = job.generation_config["routes"]["wan"][0]
+            token = channel_token(database, group, services.wan_channel["endpoint"])
+    except ApiError as error:
+        hold_for_review(database, lease, message=error.detail.message)
+        return
+    services = replace(services, keys={"wan": token})
+    if polling:
+        _poll_segment(database, lease, services, quote, images, segment, previous, folder, prefix, deadline)
+        return
     paths = _download_assets(services.storage, images, folder)
     wan = services.wan
+    prepare_error = None
     try:
         media = [(jpeg, "image/jpeg") for jpeg in product_jpegs(paths)]
         media.append(services.storage.read(segment.reference_key))
         references = wan.prepare(media)
     except (VideoRejected, ValueError) as error:
-        fail_job(database, lease, message=f"{error} 已全额解冻。")
-        return
+        prepare_error = str(error)
     seconds = Segment(segment.start_ms, segment.end_ms, quote.video_mode).generation_seconds
     attempt_id = reserve_attempt(
-        database, lease, segment.id, max_attempts=services.settings.wan_attempts,
+        database, lease, segment.id, prepared_token=token, prepare_error=prepare_error,
+        max_attempts=services.settings.wan_attempts,
         seconds=seconds, resolution=quote.resolution, ratio=quote.ratio,
     )
-    if attempt_id is None:
+    if attempt_id is None or prepare_error is not None:
         return
     try:
         task_id = wan.video(attempt_id, segment.prompt, references, {
@@ -203,17 +202,22 @@ def _poll_segment(
     duration = technical.info.duration_ms
     with database.begin():
         route = database.get(VideoJob, lease.job_id).generation_config["routes"]["glm"]
-        active = route_active(database, route)
-    if not active:
-        hold_for_review(database, lease, message="导演渠道已停用或变更，视频已提交，请核查成片。")
-        return
-    review = audit_delivery_clip(
-        services.client, services.director_key, clip=clip, review=technical,
-        edit_spec=segment.edit_spec, voiceover=segment.voiceover, language=quote.language,
-        image_urls=_image_urls(services, images, deadline), workdir=folder,
-        publish_proxy=lambda proxy: publish_proxy(services, prefix, proxy, deadline),
-        asr_model_dir=services.settings.asr_model_dir,
-    )
+        token = channel_token(database, route[0], services.channel["endpoint"]) if route_active(database, route) else None
+    if not token:
+        if technical.blockers:
+            hold_for_review(database, lease, message="导演渠道已变更，成片未通过媒体校验，请核查原任务。")
+            return
+        review = {"decision": "review", "tail_safe": False,
+                  "technical": ["导演渠道已停用或变更，请人工核对成片和剪点。", *technical.warnings]}
+    else:
+        services = replace(services, keys={"glm": token})
+        review = audit_delivery_clip(
+            services.client, services.director_key, clip=clip, review=technical,
+            edit_spec=segment.edit_spec, voiceover=segment.voiceover, language=quote.language,
+            image_urls=_image_urls(services, images, deadline), workdir=folder,
+            publish_proxy=lambda proxy: publish_proxy(services, prefix, proxy, deadline),
+            asr_model_dir=services.settings.asr_model_dir,
+        )
     if review["decision"] == "retry":
         record_result(database, lease, attempt.id, duration_ms=duration, review=review)
         _schedule_segment(database, lease, services, segment, "分段未通过成片审核，等待处理。")

@@ -47,7 +47,11 @@ def text_content(run, storage, content):
     return parts
 
 
-def execute(run, services, token):
+class KeyChanged(Exception):
+    pass
+
+
+def execute(run, services, token, confirm_submission):
     cfg, inputs = run.config, run.payload
     key = model_cipher().decrypt(token).decode()
     relay = Relay(services.client, key, cfg)
@@ -59,6 +63,7 @@ def execute(run, services, token):
             if entry["role"] not in ("user", "assistant", "system"):
                 raise Rejected("文本输入格式不正确。")
             messages.append({"role": entry["role"], "content": text_content(run, storage, entry["content"])})
+        confirm_submission()
         body = relay.request("/chat/completions", {"model": cfg["model"], "messages": messages}).json()
         relay.check_failure(body)
         result = body["choices"][0]["message"]["content"]
@@ -77,8 +82,15 @@ def execute(run, services, token):
             return None
     else:
         media = [reference(run, storage, k, t) for t in ("image", "video", "audio") for k in inputs[t + "s"]]
+        if kind == "video" or relay.provider == "beeftv":
+            try:
+                references = relay.prepare(media)
+            except Rejected:
+                confirm_submission()
+                raise
+        confirm_submission()
         if kind == "video":
-            run.upstream_id = relay.video(run.id, prompt, relay.prepare(media), params)
+            run.upstream_id = relay.video(run.id, prompt, references, params)
             return None
         if relay.provider == "beeftv":
             if kind == "image":
@@ -93,7 +105,7 @@ def execute(run, services, token):
                 options = {k: params[k] for k in ("voice", "speed") if params.get(k)} if operation == "synthesize" else {}
                 if "speed" in options:
                     options["speed"] = float(options["speed"])
-            run.upstream_id = relay.media_task(run.id, kind, operation, prompt, relay.prepare(media), options)
+            run.upstream_id = relay.media_task(run.id, kind, operation, prompt, references, options)
             return None
         outputs = relay.images(prompt, media, params) if kind == "image" else relay.audio(prompt, params)
 
@@ -128,9 +140,20 @@ def run_canvas(engine, services):
         else:
             run.available_at = datetime.now(UTC) + timedelta(seconds=services.settings.lease_seconds)
         db.commit()
+
+        def confirm_submission():
+            with db.begin():
+                lock_catalog(db)
+                if not route_active(db, (cfg["group"], cfg["revision"], cfg["model"])):
+                    raise Rejected("渠道已停用或模型已变更，未提交，已全额解冻。")
+                if token != channel_token(db, cfg["group"], cfg["endpoint"]):
+                    raise KeyChanged
+
         try:
-            result = execute(run, services, token)
+            result = execute(run, services, token, confirm_submission)
             status, message = ("waiting", None) if result is None else ("completed", None)
+        except KeyChanged:
+            status, message, result = "queued", "渠道密钥已更新，正在重新准备素材。", None
         except Rejected as error:
             status, message, result = "failed", str(error), None
         except Exception as error:
