@@ -4,7 +4,8 @@ from uuid import UUID
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field, StrictBool
-from sqlalchemy import case, delete, select
+from sqlalchemy import case, delete, select, func
+from app.database.models import MembershipOrder, MembershipPlan
 
 from app.admin.access import Admin, audit
 from app.api.auth import AccountResponse
@@ -19,6 +20,7 @@ CodeStatus = Literal["active", "used", "disabled"]
 
 
 class AdminUser(AccountResponse, WalletResponse):
+    membership: str | None
     disabled: bool
     created_at: datetime
 
@@ -62,7 +64,11 @@ class LogEntry(BaseModel):
 @router.get("/users")
 def list_users(database: DatabaseSession) -> list[AdminUser]:
     rows = database.execute(select(User, Wallet).outerjoin(Wallet).order_by(User.created_at.desc(), User.id))
+    memberships = dict(database.execute(select(MembershipOrder.owner, MembershipPlan.terms["name"].astext)
+        .join(MembershipPlan, MembershipPlan.id == MembershipOrder.plan)
+        .where(~MembershipOrder.closed, MembershipOrder.starts <= func.now(), MembershipOrder.ends > func.now())).all())
     return [AdminUser(
+        membership=memberships.get(user.id),
         **AccountResponse.model_validate(user).model_dump(), disabled=user.is_disabled, created_at=user.created_at,
         available_fen=wallet.available_fen if wallet else 0, frozen_fen=wallet.frozen_fen if wallet else 0,
     ) for user, wallet in rows]

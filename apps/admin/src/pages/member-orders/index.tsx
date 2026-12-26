@@ -5,7 +5,7 @@ import { api, formatFen, type MemberOrder, type MemberEntry } from "@infinite-ca
 import { AdminPage, ListState, useAdminAction, useAdminList } from "../../components/admin-ui";
 
 type Batch = { batch:string; plan:string; value:number; issuer:string; issued:number; used:number };
-const load = () => api.service<{orders:MemberOrder[]; entries:MemberEntry[]; batches:Batch[]}>("/admin/membership/orders");
+const load = () => api.service<{orders:MemberOrder[]; stock:{batch:string;inventory:string;used_by?:string;disabled:boolean}[]; entries:MemberEntry[]; batches:Batch[]}>("/admin/membership/orders");
 const date = (value:string) => new Date(value).toLocaleString();
 
 export default function MemberOrdersPage() {
@@ -47,7 +47,13 @@ export default function MemberOrdersPage() {
                     </div>}
                 </details>)}
             <h2 className="mt-6 font-semibold">发码记录</h2>
-            {data?.batches.map(b => <p className="break-words border-b py-3 text-sm" key={b.batch}>批次 {b.batch} · 套餐版本 {b.plan} · 发放人 {b.issuer} · 每张折算 {formatFen(b.value)} · 已核销 {b.used} / {b.issued}</p>)}
+            {data?.batches.map(b => <details className="break-words border-b py-3 text-sm" key={b.batch}><summary className="cursor-pointer">批次 {b.batch} · 套餐版本 {b.plan} · 发放人 {b.issuer} · 每张折算 {formatFen(b.value)} · 已核销 {b.used} / {b.issued}</summary>
+                {data.stock.filter(code => code.batch === b.batch).map(code => <p key={code.inventory} className="my-2">
+                    库存 {code.inventory} · {code.used_by ? "核销账号 " + code.used_by : code.disabled ? "已停用" :
+                        <Button variant="outline" disabled={busy} onClick={() => window.confirm("确认停用该未核销的会员码？") &&
+                            void run(() => api.service("/admin/membership/codes/" + code.inventory + "/disable", {}), "已停用", reload)}>停用</Button>}
+                </p>)}
+            </details>)}
         </ListState>
     </AdminPage>;
 }

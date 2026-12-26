@@ -42,8 +42,8 @@ export default function MembershipPage() {
         if (value != null && (!Number.isSafeInteger(value) || value < 0)) return;
         if (!window.confirm(describe(plan.terms) + "，共 " + count + " 张，每张折算 " + formatFen(value ?? plan.terms.price) + "，确认发放？")) return;
         void run(async () => {
-            const result = await api.service<{codes:string[]}>(url.replace("/plans","/codes"), {plan:plan.id, count, value});
-            setCodes(result.codes);
+            const result = await api.service<{codes:string[];inventory:string[]}>(url.replace("/plans","/codes"), {plan:plan.id, count, value});
+            setCodes(result.codes.map((code,i) => result.inventory[i] + "," + code));
         }, "会员码已生成，请立即保存");
     }
     return <AdminPage title="会员套餐" description="同一等级可设置多种期限。所有金额以分填写，折扣以万分比填写，9500 表示 95 折。">
@@ -90,6 +90,14 @@ export default function MembershipPage() {
             </form>}
             {codes.length > 0 && <section className="my-4"><p>会员码仅显示一次，请立即复制保存。</p>
                 <textarea readOnly className="w-full rounded-md border bg-background p-3" value={codes.join("\n")} onFocus={e => e.target.select()} />
+                <Button variant="outline" onClick={() => {
+                    const url = URL.createObjectURL(new Blob(["\uFEFF库存编号,会员码\n", codes.join("\n")], {type:"text/csv;charset=utf-8"}));
+                    const file = document.createElement("a");
+                    file.href = url;
+                    file.download = "会员码.csv";
+                    file.click();
+                    URL.revokeObjectURL(url);
+                }}>导出本批次</Button>
                 <Button variant="ghost" onClick={() => setCodes([])}>隐藏</Button></section>}
             {data?.plans.map(item => <div key={item.id} className="flex flex-wrap items-center gap-2 border-b py-3 text-sm">
                 <span className="mr-auto">{describe(item.terms)} · {item.state}</span>

@@ -2,6 +2,7 @@ import secrets
 from datetime import UTC, datetime
 from pydantic import SecretStr, NonNegativeInt
 from sqlalchemy import func
+from sqlalchemy.dialects.postgresql import insert
 from app.billing.memberships import credit, periods, preview, purchase, residual, fen, movement
 from app.billing.wallets import lock_wallet
 from app.database.models import CanvasRun, Order, Quote, WalletTransaction, User
@@ -94,6 +95,7 @@ def manage(database: DatabaseSession):
 
 @admin.post("/plans")
 def save(body: Edit, database: DatabaseSession, user: Admin):
+    database.execute(insert(SystemSetting).values(key="relay:lock", value={}).on_conflict_do_nothing())
     lock_catalog(database, exclusive=True)
     terms = body.terms.model_dump()
     old = database.get(Plan, body.previous, with_for_update=True) if body.previous else None
@@ -108,6 +110,7 @@ def save(body: Edit, database: DatabaseSession, user: Admin):
     tier = old.tier if old else body.tier or uuid4()
     package = old.package if old else uuid4()
     if body.publish:
+        database.execute(update(Plan).where(Plan.package == package, Plan.state == "停售").values(state="历史"))
         for prior in database.scalars(select(Plan).where(Plan.tier == tier, Plan.state == "在售")):
             prior.state = "历史"
             if prior.package != package:
@@ -150,11 +153,23 @@ def issue(body: Batch, database: DatabaseSession, user: Admin):
     value = plan.terms["price"] if body.value is None else body.value
     secret = _secret()
     codes = ["YM-" + secrets.token_urlsafe(24) for _ in range(body.count)]
-    database.add_all(Code(batch=batch, plan=plan.id, value=value, issuer=user.id,
-                          digest=_digest(secret, code)) for code in codes)
+    stock = [Code(batch=batch, plan=plan.id, value=value, issuer=user.id,
+                  digest=_digest(secret, code), inventory=uuid4()) for code in codes]
+    database.add_all(stock)
+    inventory = [row.inventory for row in stock]
     audit(database, user, f"发放会员码 {body.count} 张，每张折算 {value} 分", str(batch))
     database.commit()
-    return dict(batch=batch, codes=codes)
+    return dict(batch=batch, codes=codes, inventory=inventory)
+
+
+@admin.post("/codes/{inventory}/disable")
+def disable(inventory: UUID, database: DatabaseSession, user: Admin):
+    row = database.scalar(select(Code).where(Code.inventory == inventory).with_for_update())
+    if not row or row.used_by or row.disabled:
+        raise ApiError(409, "CODE_CHANGED", "会员码已核销或已停用。")
+    row.disabled = True
+    audit(database, user, "停用会员码", str(inventory))
+    database.commit()
 
 
 class Intent(BaseModel):
@@ -181,8 +196,8 @@ def checkout(body, db, owner):
                 raise ApiError(409, "REQUEST_CONFLICT", "此请求编号已用于其他订单。")
             return dict(id=prior.id)
     code = db.get(Code, digest, with_for_update=True) if digest else None
-    if digest and (not code or code.used_by):
-        raise ApiError(409, "INVALID_CODE", "会员码无效或已使用。")
+    if digest and (not code or code.disabled or code.used_by):
+        raise ApiError(409, "INVALID_CODE", "会员码无效、已停用或已使用。")
     plan = db.get(Plan, code.plan if code else body.plan)
     if not plan or (not code and plan.state != "在售"):
         raise ApiError(409, "PLAN_CHANGED", "套餐已变更，请重新选择。")
@@ -244,7 +259,7 @@ def usage(db, row):
             CanvasRun.owner_id == row.owner, CanvasRun.config["pricing"]["period"].astext == str(row.id))):
         if status == "completed":
             saved += config["pricing"]["saving"]
-        elif status != "failed":
+        elif status not in ("failed", "cancelled", "canceled"):
             pending += 1
     return dict(saved=saved, pending=pending)
 
@@ -269,7 +284,8 @@ def history(database: DatabaseSession):
     batches = database.execute(select(Code.batch, Code.plan, Code.value, Code.issuer, func.count().label("issued"),
                                       func.count(Code.used_by).label("used"))
                                .group_by(Code.batch, Code.plan, Code.value, Code.issuer))
-    return dict(orders=orders(database), batches=[dict(r._mapping) for r in batches],
+    stock = database.execute(select(Code.batch, Code.inventory, Code.used_by, Code.disabled))
+    return dict(orders=orders(database), stock=[dict(r._mapping) for r in stock], batches=[dict(r._mapping) for r in batches],
                 entries=list(database.scalars(select(Entry).order_by(Entry.created.desc()))))
 
 
@@ -314,6 +330,9 @@ def review(key: UUID, body: Review, database: DatabaseSession, user: Admin):
         if row.closed or body.amount > paid or (not row.code and not body.amount):
             raise ApiError(422, "REFUND_INVALID", "已结清权益不可重复补偿，请核对原支付金额。")
         if not row.code:
+            if row.starts > now and not database.scalar(select(Period.id).where(
+                    Period.owner == owner, ~Period.closed, Period.starts > row.starts)) and body.amount != paid:
+                raise ApiError(422, "FULL_REFUND_REQUIRED", "未生效的最后一期续费请全额退回。")
             from decimal import Decimal
             cash = fen(Decimal(body.amount) * receipt["cash"] / paid)
             special = body.amount - cash

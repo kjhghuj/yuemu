@@ -20,7 +20,7 @@ export type AdminOverview = {
     delayed_count?: number;
     expired_leases?: number;
 };
-export type AdminUser = User & { available_fen: number; frozen_fen: number; created_at: string; disabled: boolean };
+export type AdminUser = User & { membership?: string | null; available_fen: number; frozen_fen: number; created_at: string; disabled: boolean };
 export type AdminTransaction = Transaction & { user_email: string };
 export type AdminVideoJob = Omit<VideoJob, "status"> & {
     expired?: boolean;

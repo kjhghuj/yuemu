@@ -38,7 +38,9 @@ export default function UsersPage() {
                                         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                                             <span className="max-w-64 truncate" title={user.email}>{user.email}</span>
                                             {user.is_admin ? <Badge variant="secondary">管理员</Badge> : null}
+                                            {user.membership && <Badge variant="secondary">{user.membership}</Badge>}
                                         </p>
+                                        <p className="select-all text-xs text-muted-foreground">{user.id}</p>
                                     </TableCell>
                                     <TableCell className={`${cell} tabular-nums`}>{formatFen(user.available_fen)}</TableCell>
                                     <TableCell className={`${cell} tabular-nums`}>{formatFen(user.frozen_fen)}</TableCell>

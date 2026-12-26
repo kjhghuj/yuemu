@@ -535,6 +535,8 @@ class MembershipPlan(Base):
 class MembershipCode(Base):
     __tablename__ = "membership_codes"
     digest: Mapped[str] = mapped_column(primary_key=True)
+    inventory: Mapped[UUID] = mapped_column(unique=True, default=uuid4)
+    disabled: Mapped[bool] = mapped_column(default=False)
     batch: Mapped[UUID] = mapped_column(index=True)
     plan: Mapped[UUID] = mapped_column(ForeignKey("membership_plans.id"))
     value: Mapped[int] = mapped_column(BigInteger)
