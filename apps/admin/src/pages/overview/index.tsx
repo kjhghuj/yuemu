@@ -30,7 +30,7 @@ function SummaryView({ overview }: { overview: AdminOverview }) {
                 <StatCard label="今日充值收入" value={formatFen(overview.today_recharge_fen)} />
                 <StatCard label="今日消费" value={formatFen(overview.today_consume_fen)} hint={`今日退款 ${formatFen(overview.today_refund_fen ?? 0)}`} />
                 <StatCard label="模型成本" value={formatFen(overview.today_cost_fen)} />
-                <StatCard label="今日毛利" value={profit == null ? "待核算" : formatFen(profit)} hint={pending ? `${pending} 笔订单待对账` : "已扣除退款和全部成本"} />
+                <StatCard label="视频订单毛利" value={profit == null ? "待核算" : formatFen(profit)} hint={pending ? `${pending} 笔订单待对账` : "按已核对视频订单计算"} />
                 <StatCard label="任务成功率" value={rate} hint="按今日结束的任务统计" />
             </div>
             <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">

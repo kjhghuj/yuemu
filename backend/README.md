@@ -50,7 +50,7 @@ OpenAPI 由实际注册的路由生成，包含健康检查、账号会话、项
 
 在已安装 FFmpeg、FFprobe 的环境中，`app.media.intake` 可校验本地素材文件并读取原片实际时长。输入大小、商品图张数和图像尺寸按后端计划校验。视频按原版规则读取容器和音视频流的完整时间轴。
 
-默认 `happywan` 对 2～45 秒（含两端）的原片使用全片时间轴，生成一条无声参考视频，编码后最多 30 MB。导演可分窗口复核，最终输出一份全片提示词。渠道能否接受 45 秒输入仍需实测，明确拒绝时停止并保留方案。
+全片模式允许上传 2～45 秒的素材，预览、报价与提交另按渠道核对计费秒数。赏心 HappyWan 支持 10～45 秒，生成一条无声参考视频，编码后最多 30 MB。导演可分窗口复核，最终输出一份全片提示词。渠道能否接受 45 秒输入仍需实测，明确拒绝时停止并保留方案。
 
 Wan3 模式接收 2 秒至不足 45 秒的原片，每段参考视频最多 10 MB。`app.media.analysis.analyze_source` 使用原版逐帧镜头检测和 FFmpeg 声音停顿检测，在同一原片时间轴上提取候选剪点。`app.editing.timeline.plan_timeline` 接收这些候选点以及字幕或转写时间点。按原版优先级精确切成一到三段，优先留出编码余量，必要时放宽到每段仍不足 15 秒。不得不切过口播时，结果会列出需要复核的时间点。`app.editing.edit_spec` 校验商品、字幕和口播方案。
 
@@ -68,16 +68,14 @@ Wan3 模式接收 2 秒至不足 45 秒的原片，每段参考视频最多 10 M
 
 ## 视频选项与模型协议
 
-`GET /api/v1/videos/options` 返回视频生成支持的市场、语言、分辨率、画幅、生成模式、模型 ID、时长范围和已定价清晰度。导演默认使用 `glm-5.3-flash`，通过兼容 OpenAI 的接口发送参考视频和商品图，并读取 JSON 方案和模型用量。个人导演配置优先于后台配置。
+`GET /api/v1/videos/options` 返回视频生成支持的市场、语言、分辨率、画幅、生成模式、模型 ID、时长范围和已定价清晰度。导演可选择智谱官方的 `glm-5.3-flash`，通过兼容 OpenAI 的接口发送参考视频和商品图，并读取 JSON 方案和模型用量。导演和视频均从后台渠道目录选择。
 
 两个视频模式沿用 SV3.0 的 SavorHeart 请求字段，凭同一供应商任务号查询和读取结果。提交后未能确认任务号时交由任务调度核查。
 
 ### 导演对话和提示词预览
 
-执行迁移至 `0018_full_video`。API 进程需要与 Worker 一致的模型、存储、转写配置和 `YUMU_MODEL_ENCRYPTION_KEY`。对话与预览调用所选导演模型，可能产生供应商费用，不会冻结钱包或提交视频生成任务。
+执行迁移至最新版本。API 进程需要与 Worker 一致的模型、存储、转写配置和 `YUMU_MODEL_ENCRYPTION_KEY`。对话与预览调用所选导演模型，可能产生供应商费用，不会冻结钱包或提交视频生成任务。
 
-- 登录后通过 `GET/PUT/DELETE /api/v1/videos/director/settings` 查询、保存或清除当前账号的个人设置。提交 `endpoint`、`model` 和 `api_key`，仅在个人端点未变时可留空沿用密钥。只返回端点、模型和个人密钥配置状态。清除后恢复平台默认导演，已提交任务沿用各自的配置快照。
-- `POST /api/v1/videos/director/models` 接收 `endpoint` 和 `api_key`，按 OpenAI 兼容协议读取 `GET /models` 中的 `data[].id`，不保存设置。API 进程沿用 `YUMU_WORKER_REQUEST_TIMEOUT_SECONDS`，拉取列表不要求配置 Worker 模型密钥。使用公网 HTTPS 基础地址，包含服务所需的版本路径。模型须支持 `/chat/completions`、`video_url`、`image_url` 和 JSON 对象回复。自定义渠道会收到导演指令、创作资料、商品图及无声视频的限时链接，也用于分段审核。仅在信任该渠道的环境中使用。
 
 - 登录后向 `POST /api/v1/videos/director/chat` 提交与报价相同的字段及 `messages`，每条含 `role`（user 或 assistant）和 `text`，导演历史消息可带 `questions`。对话请求启用上游流式输出，若渠道直接返回普通 JSON 则一次显示完整回复。
 - 对话响应为 `application/x-ndjson`，按行读取 JSON。`type` 为 `status` 时展示 `text` 进度，为 `delta` 时追加 `text` 正文。仅 `done` 可保存完整的 `reply`、`questions`（每项含 `question` 和 `options`）和 `brief`。收到 `error` 时显示 `message`，中途断流不得采用未完成的方案。
@@ -140,7 +138,7 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 填写数据库、OSS、模型加密密钥和下列 Worker 运行参数，在 `backend/` 下运行 `docker compose --profile worker up --build`。仅启动 API 时，已提交的任务会留在队列中。独立运行时先执行 `alembic upgrade head`，将配置导入进程环境，再运行 `python -m app.jobs.worker`。收到 SIGINT 或 SIGTERM 后，Worker 在当前步骤结束后退出。
 
-在管理后台的「模型管理 → 模型端点与密钥」分别配置导演大模型与视频生成渠道，视频默认使用 SavorHeart 的 `happywan`。两种视频模式分别记住选中的模型 ID，共用视频端点和密钥。填写含版本路径的公网 HTTPS 基础地址、模型 ID 和对应的 API Key。导演端点会追加 `/chat/completions`，需支持多模态输入和 JSON 回复。视频端点会追加 `/videos`，需支持原协议的提交、查询和下载。服务会收到创作素材，请只使用可信端点。点击「恢复默认」会还原该组地址和模型 ID，点击「保存配置」后生效。切换地址时必须重新填写对应密钥。
+在「渠道管理」配置智谱直连及各中转站，按上游 ID 添加模型并填写公共 ID。视频模型选择整片或分段后可作为电商模型，留空只用于普通画布。发布同一公共模型前，先取消原渠道发布，核对排队任务。
 
 渠道管理统一保存加密的模型密钥。导演、视频与画布按渠道 ID 使用相同配置，任务只保留渠道引用。先配置渠道模型和默认选择，再接单。保存配置不验证供应商额度。
 
@@ -152,7 +150,7 @@ Worker 先保存导演方案和无声参考片，按任务快照向 HappyWan 整
 
 ### 任务租约
 
-任务执行基础位于 `app.jobs.queue`。领取时以 PostgreSQL 锁串行判断全站三项、单账号一项的配额。Worker 用当前租约更新状态或续期，租约过期后可被重领，旧租约随即失效。`close_overdue_job` 关闭超过 24 小时的开放任务并原子解冻余额。实际处理和定时调用由 Worker 进程驱动。
+任务执行基础位于 `app.jobs.queue`。领取时以 PostgreSQL 锁串行判断全站三项、单账号一项的配额。Worker 用当前租约更新状态或续期，租约过期后可被重领，旧租约随即失效。`close_overdue_job` 在 24 小时后关闭并解冻普通超时订单。回执不明、仍有待查询任务号或部分分段已完成的异常订单保留冻结，转人工核账。实际处理和定时调用由 Worker 进程驱动。
 
 ## 成片发布
 
@@ -166,7 +164,7 @@ Worker 先保存导演方案和无声参考片，按任务快照向 HappyWan 整
 
 - `/users` 查询余额和账号状态，停用时注销该用户全部会话。`/recharges` 和 `/logs` 查询充值与操作记录。
 - `POST /codes` 提交面额 `price_fen` 和数量 `count`，每批 1 至 500 张。前端须直接使用本次响应导出明文，刷新后无法恢复。`GET /codes` 可按 `batch_id` 和 `status` 筛选，code 字段仅展示库存编号。`POST /codes/disable` 提交 `ids`，仅停用未使用的码。
-- `GET/PUT /prices` 按模型 ID 和清晰度管理售价。保存时用 `prices` 提交同一 `model_id` 的三档 `resolution` 和 `unit_price_fen`，以分/秒为单位，`null` 取消对应定价。`GET/PUT /site` 管理站点和购买链接，公开接口 `GET /api/v1/site` 仅显示 Logo、公告和客服。
+- `GET/PUT /prices` 按公共模型 ID 和计费规格管理售价。保存时用 `prices` 提交同一 `model_id` 的完整规格与单位售价（分）。按秒提交三档清晰度，按次或按张提交 call 或 image 单档，`null` 取消对应定价。`GET/PUT /site` 管理站点和购买链接，公开接口 `GET /api/v1/site` 仅显示 Logo、公告和客服。
 
 ## 任务监控与对账
 
@@ -180,9 +178,9 @@ Worker 先保存导演方案和无声参考片，按任务快照向 HappyWan 整
 
 ## 模型与接单设置
 
-- `POST /api/v1/admin/models/discover` 接收 `id`（`glm` 或 `wan`）、`endpoint` 和可选的 `api_key`，返回渠道 `GET /models` 的 ID 列表，不保存设置。
-- `GET/PUT /api/v1/admin/models` 管理导演与视频模型的端点、模型 ID 和密钥。视频配置使用 `video_mode` 选择 `wan3` 或 `happywan`，`model` 填当前模式的完整模型 ID，`endpoint` 须为公网 HTTPS 地址，不含账号、查询参数或片段。端点不变时密钥留空保留原配置，查询只返回脱敏密钥和当前、默认端点与模型 ID 等配置。后台未设置密钥时读取对应的环境变量。更新密钥前在 API 和 Worker 中配置相同的 `YUMU_MODEL_ENCRYPTION_KEY`，可用 `cryptography.fernet.Fernet.generate_key()` 生成。数据库仅保存密文和脱敏末位。保管好加密密钥，直接更换会使原配置和在途任务中的密文无法解密。
-- `GET/PUT /api/v1/admin/directors` 管理 SV3.0 导演、提示词、编辑规则、市场和语言。市场和语言列表为空时使用全部选项。停用导演或任一必需的模型将暂停接单。迁移 `0011_generation_config` 为新任务保存提交时的导演要求和后台设置的加密渠道密钥。
+- POST /api/v1/admin/relays/{code}/discover 在对应分组拉取候选模型，不保存密钥或自动发布。
+- GET /api/v1/admin/relays 查询渠道，PUT /api/v1/admin/relays/{code} 保存当前分组。切换地址须重填密钥，原地址留空沿用。API 和 Worker 使用相同的 YUMU_MODEL_ENCRYPTION_KEY 加解密。GET/PUT /api/v1/admin/relay-routing 管理默认导演与视频模型。
+- `GET/PUT /api/v1/admin/directors` 管理 SV3.0 导演、提示词、编辑规则、市场和语言。市场和语言列表为空时使用全部选项。停用导演或任一必需的模型将暂停接单。新任务保存导演要求和渠道标识，执行时读取同一渠道当前密钥。
 - `GET/PUT /api/v1/admin/limits` 读取或整体保存接单规则。site_concurrency 默认 3，user_concurrency 默认 1，超出配额排队，调低配额不会中断已在运行的任务。paused_resolutions 指定暂停接单的清晰度。
 - daily_budget_fen 默认空，不设金额。达到预算后禁止新报价和新接单，已提交的任务继续处理，幂等重放仍可取回原任务。预算依据北京时间当日结束订单的已核对模型费用，未对账费用和在途任务可能导致实际采购金额超过预算。
 
@@ -190,7 +188,7 @@ Worker 先保存导演方案和无声参考片，按任务快照向 HappyWan 整
 
 `GET/PUT /api/v1/admin/channels` 读取或整体保存配置。两项控制初始均关闭。
 
-- balances 按 glm、wan 分别填写手工核对的 balance_fen 和 alert_fen。余额小于或等于告警线时，管理概览 low_balance_channels 返回该渠道编号，接单不受影响。更新余额需要重新录入，删除对应项可关闭告警。
+- balances 按渠道分组 ID 分别填写手工核对的 balance_fen 和 alert_fen。余额小于或等于告警线时，管理概览 low_balance_channels 返回该渠道名称，接单不受影响。更新余额需要重新录入，删除对应项可关闭告警。
 - wan_retry 留空时不设重做费用上限。启用时填写单任务上限 max_job_fen 和 unit_price_fen 字典，字典需包含 480p、720p、1080p 三档实际采购单价，单位为分每秒。新任务接单时固定这些设置。
 - 每段首轮生成和原任务续查不占重做预算。Worker 在新一轮提交前按申请生成的整秒时长乘以单价，并累加该任务各段已发起的重做费用，预计超过上限则停止提交并全额解冻。分段中的 estimated_retry_fen 只用于预算判断，实际费用 cost_fen 以供应商账单核对结果为准。
 

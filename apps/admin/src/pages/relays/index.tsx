@@ -14,6 +14,7 @@ const newModel = (model: string): RelayModel => ({
 
 export default function RelaysPage() {
     const [rows, setRows] = useState<Relay[]>([]);
+    const [active, setActive] = useState<string[]>([]);
     const [usage, setUsage] = useState<{ model: string; calls: number; estimate: number | null; unknown: number }[]>([]);
     const [routing, setRouting] = useState<RelayRouting>();
     const [index, setIndex] = useState(0);
@@ -32,6 +33,7 @@ export default function RelaysPage() {
     useEffect(() => { void run(async () => {
         const rows = await relayRequest<Relay[]>("/admin/relays");
         setRows(rows);
+        setActive(rows.filter(r => r.enabled).map(r => r.id));
         const requested = new URLSearchParams(location.search).get("channel");
         setIndex(Math.max(0, rows.findIndex((item) => item.id === requested)));
         setRouting(await loadRouting());
@@ -117,7 +119,9 @@ export default function RelaysPage() {
                         <RefreshCw />拉取模型
                     </Button>
                     <Button onClick={() => void run(async () => {
+                        if (!row.enabled && active.includes(row.id) && !window.confirm("停用并保存后，未提交的排队订单将终止并全额解冻，已提交的任务继续核查。确认保存？")) return;
                         const saved = await relayRequest<Relay[]>("/admin/relays/" + row.id, row, "PUT");
+                        setActive(saved.filter(r => r.enabled).map(r => r.id));
                         setRows((all) => all.map((item) => item.id === row.id ? saved.find((v) => v.id === row.id)! : item));
                         setRouting(await loadRouting());
                         setNotice("已保存。画布重新获得焦点后更新模型列表。");
@@ -130,7 +134,7 @@ export default function RelaysPage() {
                 </div>
                 {row.provider === "savorheart" && <SavorPrices models={row.models} />}
                 <div className="overflow-x-auto">
-                    <table className="w-full min-w-[780px] text-left text-sm">
+                    <table className="w-full min-w-[960px] text-left text-sm">
                         <thead className="text-muted-foreground"><tr>{["上游 ID", "公共 ID", "发布名称", "能力", "单位", "单位采购价（分）", "发布"].map((s) => <th key={s} className="py-3 font-medium">{s}</th>)}</tr></thead>
                         <tbody>{row.models.filter((m) => (m.model + m.name + (m.public_id ?? "")).toLowerCase().includes(filter.toLowerCase())).map((m) =>
                             <tr key={m.model} className="border-t border-border [&>td]:py-2 [&>td]:pr-2">

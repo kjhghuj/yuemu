@@ -34,6 +34,10 @@ class AdminJob(VideoJobResponse):
     reconciled: bool
     refunded: bool
     expired: bool
+    channel: str
+    model_id: str
+    upstream_model: str
+    quote_fen: int
 
 
 class AdminOutput(VideoOutputResponse):
@@ -94,6 +98,8 @@ def list_jobs(database: DatabaseSession) -> list[AdminJob]:
         .order_by(VideoJob.created_at.desc(), VideoJob.id)
     )
     return [AdminJob(
+        channel=job.generation_config["routes"]["wan"][0], model_id=quote.model_id,
+        upstream_model=job.generation_config["wan_channel"]["model"], quote_fen=quote.total_fen,
         order_id=order.id, job_id=job.id, user_id=order.owner_id, user_email=email, status=job.status,
         progress=job.progress, stage=job.stage, current_segment=job.current_segment, total_segments=job.total_segments,
         message=job.message, frozen_fen=quote.total_fen if not DEVELOPMENT and order.status == "frozen" else 0, quote_id=quote.id,

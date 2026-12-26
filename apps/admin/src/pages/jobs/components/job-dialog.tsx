@@ -50,6 +50,9 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
                     {data && order && <fieldset disabled={busy || !!confirm} className="grid min-w-0 grid-cols-1 gap-4 text-sm">
                         <div className="space-y-1">
                             <p>{jobMessage(job)}</p>
+                            <p className="break-all">渠道 {job.channel} · 上游模型 {job.upstream_model} · 公共模型 {job.model_id}</p>
+                            <p>报价 {money(job.quote_fen ?? null)} · 冻结 {money(job.frozen_fen)}</p>
+                            {!attempts.length && <p>尚无视频渠道提交记录</p>}
                             {job.lease_expires_at && <p>租约到期 {formatTime(job.lease_expires_at)}</p>}
                             {!!job.step_failures && <p>当前步骤失败 {job.step_failures} 次</p>}
                             {data.review_messages.map((message, i) => message && <p key={i}>第 {i + 1} 段 · {message}</p>)}
@@ -74,7 +77,7 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
                                                 {attempt.review?.technical?.map((text, i) => <p key={i}>{text}</p>)}
                                                 {attempt.review?.manual_approval && <p>人工审核通过</p>}
                                                 <p>渠道采购估算 {attempt.estimated_fen == null ? "待核对" : formatFen(attempt.estimated_fen)}</p>
-                                    {attempt.estimated_retry_fen != null && <p>预计重做费用 {formatFen(attempt.estimated_retry_fen)}</p>}
+                                                {attempt.estimated_retry_fen != null && <p>预计重做费用 {formatFen(attempt.estimated_retry_fen)}</p>}
                                             </div>
                                             {order.finished_at && <Input className="w-32" type="number" required min="0" step="1"
                                                 name={attempt.id} defaultValue={order.costs?.attempts[attempt.id]} placeholder="成本（分）"

@@ -1,9 +1,9 @@
 import { Clapperboard, Film, FolderClosed, Images, Plus, ReceiptText, Shirt, SlidersHorizontal, Smartphone, Sofa, Sparkles, Upload } from "lucide-react";
-import { useAuthStore } from "@infinite-canvas/yumu-client";
+import { api, formatFen, useAuthStore, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useVideoProjects } from "../../hooks/use-video-projects";
 import dusk from "./dusk.svg?url";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 
@@ -19,8 +19,6 @@ const scenes = [
     { icon: Sofa, title: "家居日用", description: "复用高转化展示镜头，突出卖点与使用场景。" },
     { icon: Smartphone, title: "数码配件", description: "跟进热门开箱与对比视频，保持多市场同步上新。" },
 ];
-
-const quote = [["视频时长", "20 秒"], ["生成单价", "¥0.20 / 秒"]] as const;
 
 const shortcuts = [
     { to: "/canvas", title: "我的项目", icon: FolderClosed, color: "from-amber-100 to-orange-400" },
@@ -44,6 +42,15 @@ export default function HomePage() {
     const ready = useCanvasStore((state) => state.hydrated);
     const error = useCanvasStore((state) => state.loadError);
     const { create, creating } = useVideoProjects();
+    const [options, setOptions] = useState<VideoOptions>();
+    useEffect(() => {
+        let active = true;
+        void api.getVideoOptions().then(value => { if (active) setOptions(value); }).catch(() => {});
+        return () => { active = false; };
+    }, []);
+    const price = options?.prices?.call ?? options?.prices?.["720p"];
+    const perCall = options?.prices?.call != null;
+    const quote = [["视频时长", "20 秒"], ["生成单价", price == null ? "以生成前报价为准" : formatFen(price) + (perCall ? " / 次" : " / 秒")]];
     const tile = "group flex items-center rounded-2xl border border-white/20 bg-black/45 backdrop-blur-lg transition hover:border-white/45 hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2";
     const createLabel = <>
         <span aria-hidden className="flex items-center gap-4">
@@ -90,16 +97,16 @@ export default function HomePage() {
                     ))}
                 </ol>
 
-            <Section id="price" title="按秒计费，生成前先看报价" description="报价由视频时长和清晰度决定，确认费用后才开始生成。以下为 20 秒 720P 的示例，实际以生成时显示的报价为准。">
+            <Section id="price" title="生成前先看报价" description="确认费用后才开始生成。以下为默认模型 20 秒 720P 的示例，实际以生成时显示的报价为准。">
                 <div className="grid gap-4 md:grid-cols-2">
                     <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-3 rounded-2xl border border-border bg-card p-6 text-sm">
                         {quote.map(([label, value]) => <div key={label} className="contents"><dt className="text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>)}
                         <div className="col-span-2 border-t border-border" />
                         <dt className="font-medium">本次费用</dt>
-                        <dd className="text-2xl font-semibold tabular-nums">¥4.00</dd>
+                        <dd className="text-2xl font-semibold tabular-nums">{price == null ? "待报价" : formatFen(price * (perCall ? 1 : 20))}</dd>
                     </dl>
                     <ul className="grid content-start gap-3 rounded-2xl border border-border bg-card p-6 text-sm leading-6">
-                        {["余额不足时先去充值，已上传的素材和参数保持不变。", "任务失败或超时会关闭并退回费用，不产生额外消耗。", "成片在保留期内可随时预览和下载，到期前会提醒。"].map((text) => (
+                        {["余额不足时先去充值，已上传的素材和参数保持不变。", "确认未提交的任务终止后全额解冻。渠道结果不明时先核账，请勿重复提交。", "请在保留期内预览并下载成片。"].map((text) => (
                             <li key={text} className="flex gap-3"><Sparkles className="mt-1 size-4 shrink-0 text-brand-ink" />{text}</li>
                         ))}
                     </ul>
@@ -119,7 +126,7 @@ export default function HomePage() {
             </Section>
 
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-8 text-xs text-muted-foreground">
-                <p>生成失败或超时自动退费 · 成片到期前提醒</p>
+                <p>生成前确认费用 · 异常订单可核查</p>
                 <p>
                     基于开源项目 <a href="https://github.com/basketikun/infinite-canvas" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-foreground">Infinite Canvas</a>
                     {" "}构建，遵循 <a href="https://github.com/basketikun/infinite-canvas/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-foreground">MIT License</a>

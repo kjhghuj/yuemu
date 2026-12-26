@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from app.admin.access import Admin, audit
 from app.api.errors import ApiError
 from app.api.videos import JOB_DELAY
+from app.api.relays import catalog
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import (
     CostRecord, Order, Project, ProviderAttempt, User, VideoJob, VideoOutput, VideoSegment, WalletTransaction,
@@ -164,10 +165,16 @@ def overview(database: DatabaseSession) -> Overview:
     model_cost = today_model_cost(database)
     budget = GenerationLimits(**read_setting(database, "limits")).daily_budget_fen
     channels = ChannelSettings(**read_setting(database, "channels"))
-    net = amounts.get("consume", 0) - amounts.get("refund", 0)
+    names = {code: channel["name"] for code, channel in catalog(database).items()}
+    # 视频订单的已核对成本只与视频收入配对。画布单独按任务展示采购估算。
+    net = database.scalar(select(func.sum(WalletTransaction.amount_fen)).where(
+        WalletTransaction.created_at >= start, WalletTransaction.order_id.is_not(None),
+        WalletTransaction.type == "consume",
+    )) or 0
+    net -= amounts.get("refund", 0)
     return Overview(
         budget_reached=budget is not None and model_cost >= budget,
-        low_balance_channels=[name for name, item in channels.balances.items() if item.balance_fen <= item.alert_fen],
+        low_balance_channels=[names[name] for name, item in channels.balances.items() if name in names and item.balance_fen <= item.alert_fen],
         user_count=database.scalar(select(func.count()).select_from(User)),
         project_count=database.scalar(select(func.count()).select_from(Project)),
         job_count=sum(jobs.values()), output_count=database.scalar(select(func.count()).select_from(VideoOutput)),

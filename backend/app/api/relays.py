@@ -82,7 +82,7 @@ def add_channel(provider: Provider, database: DatabaseSession, admin: Admin):
     database.add(SystemSetting(key="relay:" + code, value={
         "name": name + " " + code[-4:], "provider": provider, "endpoint": endpoint, "enabled": False, "models": [],
     }))
-    audit(database, admin, "新增模型中转站分组", code)
+    audit(database, admin, "新增渠道分组", code)
     database.commit()
     return next(r for r in list_relays(database, admin) if r["id"] == code)
 
@@ -198,8 +198,8 @@ def discover(code: str, body: ChannelInput, database: DatabaseSession, admin: Ad
 def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
     database.execute(insert(SystemSetting).values(key="relay:lock", value={}).on_conflict_do_nothing())
     database.get(SystemSetting, "relay:lock", with_for_update=True)
-    rows = catalog(database)
     saved = channel_by_id(database, code)
+    rows = catalog(database)
     endpoint, token = credentials(code, body, saved)
     if saved["provider"] == "zhipu" and any(m.capability not in ("text", "other") for m in body.models):
         raise ApiError(422, "MODEL_PROTOCOL", "智谱直连仅支持文本和导演模型。")
@@ -228,6 +228,8 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
             raise ApiError(422, "RELAY_UNIT", "按张仅用于图片，按秒仅用于视频。")
         if item.capability not in CAPABILITIES:
             item.published = False
+        if item.capability != "video":
+            item.video_mode = None
         if item.capability != "text":
             item.director_verified = False
             item.director_upload = False

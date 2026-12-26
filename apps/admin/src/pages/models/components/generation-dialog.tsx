@@ -6,15 +6,14 @@ import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import { VIDEO_RESOLUTIONS, type ChannelSettings, type GenerationSettings } from "@infinite-canvas/yumu-client";
 import { Field, ListState, useAdminAction, useAdminList } from "../../../components/admin-ui";
 
-const channels = ["glm", "wan"] as const;
-const names = { glm: "智谱", wan: "SavorHeart" };
-type Props = { mode: "limits" | "channels"; api: GenerationSettings; onClose: () => void };
+type Props = { names: Record<string, string>; mode: "limits" | "channels"; api: GenerationSettings; onClose: () => void };
 
-export function GenerationDialog({ mode, api, onClose }: Props) {
+export function GenerationDialog({ mode, api, onClose, names }: Props) {
+    const channels = Object.keys(names);
     const { busy, run } = useAdminAction();
     const load = useCallback(async () => mode === "limits" ? api.limits() : api.channels(), [api, mode]);
     const { data, failed, reload } = useAdminList(load);
-    const [enabled, setEnabled] = useState<Partial<Record<"glm" | "wan" | "retry", boolean>>>({});
+    const [enabled, setEnabled] = useState<Partial<Record<string, boolean>>>({});
     const title = mode === "limits" ? "接单限制" : "余额与重做费用";
     const limits = data && "site_concurrency" in data ? data : undefined;
     const settings = data && "balances" in data ? data : undefined;

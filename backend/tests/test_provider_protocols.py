@@ -7,7 +7,8 @@ from uuid import uuid4
 import httpx
 from pydantic import SecretStr
 
-from app.api.director_settings import ChannelInput, list_models
+from app.api.relays import ChannelInput, discover
+from cryptography.fernet import Fernet
 from app.providers.director_channel import DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint, public_address
 from app.providers.glm import DirectorContentFiltered, DirectorRejected, DirectorResponseError, director_events, request_director_json
@@ -161,14 +162,14 @@ class Wan3ProtocolTest(unittest.TestCase):
 
 class GlmProtocolTest(unittest.TestCase):
     def test_custom_model_discovery_does_not_require_worker_credentials(self):
-        body = ChannelInput(endpoint="https://models.example/v1", api_key=SecretStr("personal-key"))
+        body = ChannelInput(name="测试", endpoint="https://models.example/v1", key=SecretStr("test-key"), enabled=True, models=[])
         database = Mock()
-        database.get.return_value = None
+        database.scalars.return_value = []
         user = SimpleNamespace(id=uuid4())
-        with patch.dict("os.environ", {"YUMU_WORKER_REQUEST_TIMEOUT_SECONDS": "30"}, clear=True), patch.object(
+        with patch.dict("os.environ", {"YUMU_WORKER_REQUEST_TIMEOUT_SECONDS": "30", "YUMU_MODEL_ENCRYPTION_KEY": Fernet.generate_key().decode()}, clear=True), patch.object(
             DirectorChannel, "list_models", return_value=["vision-pro"],
         ) as fetch_models:
-            self.assertEqual(list_models(body, database, user), ["vision-pro"])
+            self.assertEqual(discover("zhipu", body, database, user), ["vision-pro"])
         self.assertEqual(fetch_models.call_args.args[0].connect, 30)
 
     def test_custom_channel_lists_models_and_posts_to_the_same_secure_endpoint(self):

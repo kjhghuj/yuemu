@@ -49,7 +49,7 @@ class RetryBudget(BaseModel):
 
 class ChannelSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    balances: dict[Literal["glm", "wan"], ChannelBalance] = {}
+    balances: dict[str, ChannelBalance] = {}
     wan_retry: RetryBudget | None = None
 
 

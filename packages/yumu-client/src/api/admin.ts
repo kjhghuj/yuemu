@@ -24,6 +24,10 @@ export type AdminUser = User & { available_fen: number; frozen_fen: number; crea
 export type AdminTransaction = Transaction & { user_email: string };
 export type AdminVideoJob = Omit<VideoJob, "status"> & {
     expired?: boolean;
+    channel?: string;
+    upstream_model?: string;
+    model_id?: string;
+    quote_fen?: number;
     status: VideoJob["status"] | "review";
     user_id: string;
     user_email: string;
@@ -77,7 +81,7 @@ export type GenerationLimits = {
     paused_resolutions: string[];
 };
 export type ChannelSettings = {
-    balances: Partial<Record<"glm" | "wan", { balance_fen: number; alert_fen: number }>>;
+    balances: Partial<Record<string, { balance_fen: number; alert_fen: number }>>;
     wan_retry: { max_job_fen: number; unit_price_fen: Record<string, number> } | null;
 };
 export type GenerationSettings = {
