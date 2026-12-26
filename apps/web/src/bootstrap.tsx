@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 
 import { AppProviders } from "@infinite-canvas/workbench/components/layout/app-providers";
-import { useAuthStore } from "@infinite-canvas/yumu-client";
+import { useAuthStore, useSiteStore } from "@infinite-canvas/yumu-client";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { router } from "./router";
 
@@ -17,6 +17,7 @@ let projectOwner: string | undefined;
 function syncProjects(owner: string | undefined) {
     if (owner === projectOwner) return;
     projectOwner = owner;
+    useSiteStore.getState().openInbox(owner);
     const store = useCanvasStore.getState();
     store.reset();
     if (owner) void store.load();
@@ -24,6 +25,7 @@ function syncProjects(owner: string | undefined) {
 syncProjects(useAuthStore.getState().user?.id);
 useAuthStore.subscribe((state) => syncProjects(state.user?.id));
 window.addEventListener("yumu:video-ready", () => {
+    useSiteStore.getState().videoReady();
     toast.success("视频已生成，可在结果节点或历史作品中查看。", workbenchMessageOptions.success);
 });
 

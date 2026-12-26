@@ -3,6 +3,7 @@ import { environmentName, mockMode, useSiteStore } from "@infinite-canvas/yumu-c
 import { AccountMenu } from "../components/account-menu";
 import { Brand } from "../components/brand";
 import { MainNav } from "../components/main-nav";
+import { Notifications } from "../components/notifications";
 import { ThemeToggle } from "../components/theme-toggle";
 import { WalletBadge } from "../components/wallet-badge";
 
@@ -20,8 +21,9 @@ export default function AppLayout() {
                     <span className="hidden text-xs opacity-60 lg:inline">{environmentName}</span>
                 </div>
                 <MainNav />
-                <div className="flex items-center justify-self-end gap-1 sm:gap-3">
+                <div className="flex items-center justify-self-end gap-0.5 sm:gap-1">
                     <ThemeToggle />
+                    <Notifications />
                     <div className="flex items-center divide-x divide-current/15 rounded-full border border-current/15 bg-current/5 backdrop-blur-lg">
                         <WalletBadge />
                         <AccountMenu />

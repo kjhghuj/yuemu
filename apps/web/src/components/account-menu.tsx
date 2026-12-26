@@ -1,9 +1,10 @@
-import { ChevronDown, LogOut, ReceiptText, ShieldCheck, User } from "lucide-react";
+import { ChevronDown, Copy, Gem, Headset, LogOut, ReceiptText, ShieldCheck, User } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { Link } from "react-router-dom";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
-import { development, useAuthStore } from "@infinite-canvas/yumu-client";
+import { development, useAuthStore, useSiteStore } from "@infinite-canvas/yumu-client";
+import { useCopyText } from "@workbench/hooks/use-copy-text";
 import { canvasThemes } from "@infinite-canvas/workbench/lib/canvas-theme";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { useLogout } from "../hooks/use-logout";
@@ -13,6 +14,8 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
     const user = useAuthStore((state) => state.user);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const logout = useLogout();
+    const copy = useCopyText();
+    const support = useSiteStore((state) => state.settings?.support_contact);
     if (!user) return <Button asChild variant="ghost" className="rounded-full px-4 hover:bg-current/10 hover:text-inherit"><Link to="/login">注册 / 登录</Link></Button>;
     const canvas = variant === "canvas";
     const itemClassName = cn(
@@ -32,6 +35,9 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                         canvas ? !user.avatar_url && "bg-primary text-primary-foreground" : "flex w-auto items-center gap-1 rounded-l-none px-2.5 hover:bg-current/10",
                     )}
                 >
+                    {!canvas && <span className="mr-1 hidden items-center gap-1 text-xs font-medium xl:flex">
+                        <Gem className="size-3.5" />{user.is_admin ? "管理员" : "个人账号"}
+                    </span>}
                     {user.avatar_url
                         ? <img src={user.avatar_url} alt="" className={canvas ? "size-full object-cover" : "size-5 rounded-full object-cover"} />
                         : canvas ? (user.nickname || user.email).slice(0, 1).toUpperCase() : <User className="size-4" />}
@@ -50,6 +56,9 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                         <p className="truncate text-sm font-medium">{user.nickname || user.email}</p>
                         <p className="truncate text-xs opacity-60">{user.email}</p>
                     </div>
+                    {!canvas && <DropdownMenu.Item className={itemClassName} onSelect={() => void copy(user.id, "账号 ID 已复制")}>
+                        <Copy /><span className="truncate" title={user.id}>ID {user.id}</span>
+                    </DropdownMenu.Item>}
                     <DropdownMenu.Separator className="my-1 border-t border-current/15" />
                     <DropdownMenu.Item asChild className={itemClassName}>
                         <Link to="/account"><User />个人中心</Link>
@@ -62,6 +71,9 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                             <a href={`${import.meta.env.BASE_URL}admin/`}><ShieldCheck />管理后台</a>
                         </DropdownMenu.Item>
                     ) : null}
+                    {!canvas && support && <DropdownMenu.Item className={itemClassName} onSelect={() => void copy(support, "客服联系方式已复制")}>
+                        <Headset />复制客服联系方式
+                    </DropdownMenu.Item>}
                     {!development && <DropdownMenu.Separator className="my-1 border-t border-current/15" />}
                     {!development && <DropdownMenu.Item className={cn(itemClassName, "text-destructive")} onSelect={() => void logout()}>
                         <LogOut />退出登录

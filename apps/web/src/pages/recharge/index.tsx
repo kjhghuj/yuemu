@@ -1,6 +1,6 @@
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
@@ -18,6 +18,10 @@ const records = [{ value: "recharge", label: "充值记录" }, { value: "spend",
 type Record = (typeof records)[number]["value"];
 
 export default function RechargePage() {
+    const location = useLocation();
+    useEffect(() => {
+        if (location.hash === "#redeem-code") document.getElementById("redeem-code")?.focus();
+    }, [location]);
     const { transactions, reload } = useTransactions();
     const [products, setProducts] = useState<RechargeProduct[] | null>();
     const [record, setRecord] = useState<Record>("recharge");
