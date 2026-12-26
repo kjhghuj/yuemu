@@ -86,13 +86,13 @@ function entryFor(key: string) {
 
 function baseline(data: Partial<GeneratorData>) {
     const d = data.director;
-    return JSON.stringify([data.jobId, data.submittedPreviewId, d?.context, d?.brief, d?.preview?.preview_id, d?.edits]);
+    return JSON.stringify([data.jobId, data.submittedPreviewId, d?.context, d?.brief, d?.preview?.preview_id, d?.edits, d?.messages.length]);
 }
 
 export function matches(ctx: CanvasNodeContext, task: DirectorTask) {
     const node = ctx.getNode(task.node_id);
     const data = read<GeneratorData>(node);
-    return !!node && !data.pendingKey && task.source.context === directorContext(generationInput(ctx, task.node_id))
+    return !!node && data.analysisId === task.id && !data.pendingKey && task.source.context === directorContext(generationInput(ctx, task.node_id))
         && task.source.baseline === baseline(data);
 }
 

@@ -1,4 +1,4 @@
-import { ArrowUp, Bot, Check, ChevronLeft, ChevronRight, Copy, Film, Images, ListVideo, MessageSquare, Settings2, Sparkles, X } from "lucide-react";
+import { ArrowUp, Bot, Check, ChevronLeft, ChevronRight, Copy, Film, History, Images, ListVideo, MessageSquare, Settings2, Sparkles, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactElement, type Ref } from "react";
 import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -13,6 +13,7 @@ import { TYPES } from "../lib/types";
 import { PromptEditor } from "./prompt-editor";
 import { Spinner } from "./asset-picker";
 import { startAnalysis, useAnalysis } from "../lib/analysis";
+import { AnalysisHistory } from "./analysis-history";
 import { AnalysisDetail } from "./analysis-progress";
 import { DirectorSettings } from "./director-settings";
 import { primaryAction } from "./node-frame";
@@ -244,7 +245,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                     return;
                 }
                 const plan = await api.revisePreview(preview.preview_id, { ...body, prompts }, signal);
-                next = { ...draft, brief, edits: undefined, revised, preview: plan };
+                next = { ...draft, brief, edits: undefined, restored: false, revised, preview: plan };
             }
             signal.throwIfAborted();
             if (directorContext(generationInput(ctx)) !== context) throw new Error("素材或参数已变化，本次结果未写入画布。");
@@ -312,8 +313,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                     <Button type="button" size="icon-sm" variant="ghost" title="关闭对话（Esc）" aria-label="关闭导演对话" disabled={savingSettings || busy === "submit"} onClick={onClose}><X /></Button>
                 </header>
                 <Tabs data-canvas-no-zoom value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0 overflow-y-auto overscroll-contain select-text">
-                    <TabsList variant="line" aria-label="导演工作区" className="w-full shrink-0 justify-start border-b [&>button]:flex-none" style={{ borderColor: theme.node.stroke }}>
+                    <TabsList variant="line" aria-label="导演工作区" className="w-full shrink-0 justify-start overflow-x-auto border-b [&>button]:flex-none [&>button]:px-2" style={{ borderColor: theme.node.stroke }}>
                         <TabsTrigger value="chat" disabled={savingSettings}><MessageSquare />对话</TabsTrigger>
+                        <TabsTrigger value="history" disabled={savingSettings}><History />历史</TabsTrigger>
                         <TabsTrigger value="plan" disabled={savingSettings}><ListVideo />{whole ? "全片提示词" : "分镜"}</TabsTrigger>
                         {development && <TabsTrigger value="settings" disabled={!!busy}><Settings2 />设置</TabsTrigger>}
                     </TabsList>
@@ -419,9 +421,14 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                             <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setEditing(true)}>修改要求，保留本次分析</Button>
                         </> : <>
                         {data.analysisId && analysis.errors[data.analysisId] && <p role="alert">{analysis.errors[data.analysisId]}</p>}
-                        {analysis.task?.message && <p className="py-2 text-xs text-destructive" role="alert">{analysis.task.message}</p>}
+                        {analysis.task?.message && <p className="py-2 text-xs text-destructive" role="alert">{analysis.task.message}
+                            <Button size="xs" variant="ghost" onClick={() => setTab("history")}>查看历史</Button></p>}
                         {analysis.running && <Button variant="ghost" size="xs" onClick={() => setEditing(false)}>返回实时分镜</Button>}
                         <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1 py-3">
+                            {data.director?.restored && data.director.context !== context && <details className="text-xs">
+                                <summary className="cursor-pointer">素材失效或设置已变更，请补齐后重新分镜。查看恢复原稿</summary>
+                                <p className="whitespace-pre-wrap break-words">{data.director.edits?.join("\n")}</p>
+                            </details>}
                             <label className="block space-y-1.5 text-sm font-medium">
                                 <span>创作要求</span>
                                 <Textarea className="max-h-44 min-h-24 overflow-y-auto text-sm leading-relaxed" readOnly={locked || !!draft.edits}
@@ -450,7 +457,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                             </p>}
                             {preview && <p className="text-xs leading-relaxed" style={{ color: theme.node.muted }}>
                                 {whole ? "全片一次生成，@视频1 为完整无声参考视频，@图1 为商品主图。" : "每段单独使用。视频 1 为对应的无声片段，图片 1 为商品主图，段内时间从零开始。"}
-                                {preview.estimated_fen == null ? "预览时未定价，可在后台「价格管理」设置后获取报价。" : `预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
+                                {draft.restored ? "历史方案需重新预览并核对最新报价。" : preview.estimated_fen == null ? "预览时未定价，可在后台「价格管理」设置后获取报价。" : `预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
                             </p>}
                             {preview?.preview_id && <details className="break-all text-xs" style={{ color: theme.node.muted }}>
                                 <summary className="cursor-pointer">核对素材与参数 · 主图及辅图 {request.image_asset_ids.length} 张</summary>
@@ -512,6 +519,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                 </Button>}
                         </footer>
                         </>}
+                    </TabsContent>
+                    <TabsContent value="history" className="min-h-48 flex-col gap-2 py-3 text-xs data-[state=active]:flex">
+                        <AnalysisHistory ctx={ctx} analysis={analysis} onClose={onClose} />
                     </TabsContent>
                     <TabsContent value="settings" className="thin-scrollbar min-h-40 overflow-y-auto overscroll-contain px-1 py-3">
                         <DirectorSettings saving={savingSettings} setSaving={setSavingSettings} onSaved={updateModel} onBack={() => {

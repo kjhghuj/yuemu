@@ -77,11 +77,11 @@ export function AnalysisDetail({ task, theme, error }: Props) {
         <AnalysisProgress task={task} theme={theme} error={error} />
         <div ref={scroller} className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain break-words text-sm leading-relaxed"
             onScroll={e => { const el = e.currentTarget; follow(Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight); }}>
-            {!windows.length && <p className="py-3" style={{ color: theme.node.muted }}>{task.status === "queued" ?
+            {active(task) && !windows.length && <p className="py-3" style={{ color: theme.node.muted }}>{task.status === "queued" ?
                 "已在后台排队，关闭面板后仍会继续。" : "正在检查参考视频与商品图…"}</p>}
             {windows.map(p => <div key={p.ordinal} className="space-y-1.5 rounded-xl p-3" style={{ background: theme.node.fill }}>
                 <p className="text-xs font-medium" style={{ color: theme.node.muted }}>画面摘要{windows.length > 1 && " · " + p.ordinal}</p>
-                <p>{p.summary || (p.complete ? "已完成画面复核" : "等待导演返回画面描述…")}</p>
+                <p>{p.summary || (p.complete ? "已完成画面复核" : active(task) ? "等待导演返回画面描述…" : "未收到完整画面描述")}</p>
                 {!drafts.length && p.shots?.map((shot, i) => shot.summary && <p key={i} className="text-xs">
                     <span className="mr-2 tabular-nums" style={{ color: theme.node.muted }}>{timestamp(shot.start_ms)}</span>{shot.summary}
                 </p>)}

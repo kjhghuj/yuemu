@@ -21,13 +21,19 @@ export function readInputs(ctx: CanvasNodeContext, generatorId = ctx.node.id): I
             if (!video.uploading) inputs.videoAssetId ??= video.assetId;
         }
         else if (node.type === TYPES.productImages) {
-            const images = (read<ProductImagesData>(node).images ?? []).filter((image) => image.assetId);
+            const slots = read<ProductImagesData>(node).images ?? [];
+            // 缺失的历史主图不能让辅图自动补位。
+            if (slots.some(image => !image.assetId && image.error)) return { imageAssetIds: [] };
+            const images = slots.filter(image => image.assetId);
             inputs.imageAssetIds = images.map((image) => image.assetId!);
-            inputs.imageNotes = images.flatMap((image, index) =>
-                index && image.purpose ? [`<图片${index + 1}> 仅参考${image.purpose}`] : []).join("，");
+            inputs.imageNotes = imageNotes(images);
         }
     }
     return inputs;
+}
+
+export function imageNotes(images: ProductImagesData["images"]) {
+    return images.flatMap(({ purpose }, i) => i && purpose ? [`<图片${i + 1}> 仅参考${purpose}`] : []).join("，");
 }
 
 export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.id) {
@@ -38,9 +44,8 @@ export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.i
     const inputs: Inputs = generator ? readInputs(ctx, generator.id) : { imageAssetIds: [] };
     const { market, language, resolution, ratio } = optionsOf(generator);
     const settings = read<GeneratorData>(generator);
-    const style = settings.voiceStyle === "自定义" ? settings.customVoice : settings.voiceStyle;
-    const voice = settings.voice ? "需要口播，声音风格：" + (style || "智能匹配") : "不生成口播，保留环境音。";
     return {
+        ...generationSettings(settings, node?.type === TYPES.review),
         project_id: ctx.getSnapshot().projectId,
         video_asset_id: inputs.videoAssetId ?? "",
         image_asset_ids: inputs.imageAssetIds,
@@ -49,9 +54,16 @@ export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.i
         language,
         resolution,
         ratio,
+    };
+}
+
+export function generationSettings(settings: Partial<GeneratorData>, review: boolean) {
+    const style = settings.voiceStyle === "自定义" ? settings.customVoice : settings.voiceStyle;
+    const voice = settings.voice ? "需要口播，声音风格：" + (style || "智能匹配") : "不生成口播，保留环境音。";
+    return {
         director_choice: settings.directorChoice ?? "",
         video_choice: settings.videoChoice ?? "",
-        brief: [settings.brief?.trim(), node?.type === TYPES.review ? voice : ""].filter(Boolean).join("\n"),
+        brief: [settings.brief?.trim(), review ? voice : ""].filter(Boolean).join("\n"),
     };
 }
 

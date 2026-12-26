@@ -60,10 +60,10 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
                     <AnalysisProgress task={task} compact theme={theme} error={errors[task.id]} /> :
                 <span className="flex min-h-0 w-full flex-1 overflow-y-auto gap-2 rounded-xl px-3" style={{ background: theme.node.panel }}>
                     <MessageSquare className="size-4 shrink-0" />
-                    <span className="whitespace-pre-wrap break-all leading-5">{current?.edits?.join("\n") || current?.preview?.segments.map(s => s.prompt || s.issue).join("\n") || current?.messages.at(-1)?.text || "点击与导演对话或审核提示词"}</span>
+                    <span className="whitespace-pre-wrap break-all leading-5">{(session?.restored && !current ? session.edits?.join("\n") : current?.edits?.join("\n")) || current?.preview?.segments.map(s => s.prompt || s.issue).join("\n") || current?.messages.at(-1)?.text || "点击与导演对话或审核提示词"}</span>
                 </span>}
                 <span className="truncate" style={{ color: theme.node.muted }}>
-                    {writeError || (running ? "查看实时分镜" : current?.preview?.video_mode === "happywan" ? "已预览全片方案" : current?.preview ? `已预览 ${current.preview.segments.length} 段分镜` : ready ? `参考视频 · ${request.image_asset_ids.length} 张商品图` : "请连接参考视频和商品图")}
+                    {writeError || (session?.restored && !current ? "请补齐素材并核对设置，原稿已保留" : running ? "查看实时分镜" : current?.preview?.video_mode === "happywan" ? "已预览全片方案" : current?.preview ? `已预览 ${current.preview.segments.length} 段分镜` : ready ? `参考视频 · ${request.image_asset_ids.length} 张商品图` : "请连接参考视频和商品图")}
                 </span>
             </button>
         </DirectorPopover>
