@@ -73,7 +73,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     const [sent, setSent] = useState("");
     const [partial, setPartial] = useState("");
     const [status, setStatus] = useState("");
-    const [busy, setBusy] = useState<"chat" | "preview" | "submit" | "next" | null>(null);
+    const [busy, setBusy] = useState<"chat" | "preview" | "replan" | "submit" | "next" | null>(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const history = useRef<HTMLDivElement>(null);
@@ -106,6 +106,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     const whole = video?.video_mode === "happywan";
     const target = video?.model_id ?? "视频";
     const submitted = !!preview?.preview_id && data.submittedPreviewId === preview.preview_id;
+    const keepPrompts = !!preview?.preview_id && !!(draft.edits || draft.revised || submitted);
     const { theme } = ctx;
     const scope = ctx.scope.signal;
     const questions = draft.messages.at(-1)?.questions ?? [];
@@ -148,7 +149,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     async function run(action: NonNullable<typeof busy>, withoutVoice = false) {
         if (scope.aborted || running.current || (locked && !(action === "submit" && retry))) return;
         if (action === "chat" && (!message || (currentQuestion && (!lastQuestion || replies.includes(""))))) return;
-        if (action === "preview" && (!draft.brief.trim() || message)) return;
+        if ((action === "preview" || action === "replan") && (!draft.brief.trim() || message)) return;
         if (action === "submit") {
             if (!retry && (draft.edits || !preview?.preview_id || message || submitted)) return;
             enableJobSound();
@@ -221,13 +222,16 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                 const reply: DirectorTurn = { role: "assistant", text: result.reply, questions: result.questions };
                 next = { context, messages: [...messages, reply], brief: result.brief.trim() };
             } else {
-                const plan = preview?.preview_id && (draft.edits || submitted) && !withoutVoice
-                    ? { ...preview, ...await api.revisePreview(preview.preview_id, prompts, signal),
-                        segments: preview.segments.map((segment, i) => ({ ...segment, prompt: prompts[i] })) }
-                    : await api.directorPreview(withImageNotes({ ...current, brief }), signal);
+                const body = withImageNotes({ ...current, brief });
+                const revised = action === "preview" && keepPrompts && !withoutVoice;
+                const plan = revised && preview?.preview_id
+                    ? await api.revisePreview(preview.preview_id, { ...body, prompts }, signal)
+                    : await api.directorPreview(body, signal);
                 signal.throwIfAborted();
-                setVideo({ video_mode: plan.video_mode, model_id: plan.segments[0].parameters.model });
-                next = { ...draft, brief, edits: undefined, preview: plan };
+                if (action === "replan" && !plan.preview_id) {
+                    throw new Error(plan.segments.find(s => s.issue)?.issue || "重新分镜未通过，已保留原稿。");
+                }
+                next = { ...draft, brief, edits: undefined, revised, preview: plan };
             }
             signal.throwIfAborted();
             if (directorContext(generationInput(ctx)) !== context) throw new Error("素材或参数已变化，本次结果未写入画布。");
@@ -235,6 +239,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
             if (JSON.stringify(latest.director) !== JSON.stringify(data.director) || latest.pendingKey || latest.jobId !== data.jobId) throw new Error("节点已提交生成，本次导演结果未写入画布。");
             await save<GeneratorData>(ctx, { director: next }, signal);
             if (signal.aborted) return;
+            if (next.preview) setVideo({ video_mode: next.preview.video_mode, model_id: next.preview.segments[0].parameters.model });
             setDraft(next);
             if (action === "chat") {
                 setAnswers({});
@@ -412,6 +417,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                     preview.segments.map((s, i) => `${whole ? "全片" : `第 ${s.ordinal} 段`}\n\n${prompts[i]}\n\n建议参数\n${JSON.stringify(s.parameters, null, 2)}`).join("\n\n"),
                                     "全部提示词和参数",
                                 )}><Copy />复制全部</Button>}
+                                {keepPrompts && <Button type="button" size="xs" variant="ghost" disabled={locked || !!message} onClick={() => void run("replan")}>
+                                    {busy === "replan" ? "正在重新分镜…" : "重新分镜并替换原稿"}
+                                </Button>}
                                 <Button type="button" size="xs" variant="ghost" disabled={locked || !draft.brief.trim() || !!message} onClick={() => void run("preview")}>
                                     {busy === "preview" ? <><Spinner />正在分镜…</> : preview ? "重新预览" : `输出 ${target} 提示词`}
                                 </Button>

@@ -22,8 +22,9 @@ from app.database.session import DatabaseSession
 from app.director.drafts import PRODUCT_DIRECTION, DirectorSettings
 from app.director.instructions import preserve_voice_request
 from app.director.outline import SYSTEM_PROMPT
+from app.editing.timeline import Segment
 from app.jobs.generate import DirectorServices, prepare_plan_media, publish_proxy
-from app.jobs.policy import GLM_MODEL, missing_model_keys
+from app.jobs.policy import GLM_MODEL, lock_catalog, missing_model_keys
 from app.jobs.queue import JOB_LIFETIME
 from app.jobs.segments import plan_data
 from app.jobs.settings import WorkerSettings
@@ -213,17 +214,23 @@ def preview(body: VideoQuoteInput, database: DatabaseSession, user: CurrentUser,
         plan, references = prepare_plan_media(services, settings, assets, folder, prefix, deadline)
     data = plan_data(plan, references)
     record_usage(database, body.project_id, config, [*data["outline"]["usage"], *data["outline"]["draft_usage"]])
-    model = config["display"]
+    return save_preview(database, owner_id, body, config, data, plan.source.duration_ms)
+
+
+def save_preview(database, owner_id, body, config, data, duration_ms) -> Preview:
     segments = [
         PreviewSegment(
-            **segment, issue=prepared.review_message,
-            parameters=WanParameters(model, span.generation_seconds, body.resolution, body.ratio),
+            **segment, issue=issue,
+            parameters=WanParameters(
+                config["display"], Segment(segment["start_ms"], segment["end_ms"], config["video_mode"]).generation_seconds,
+                body.resolution, body.ratio,
+            ),
         )
-        for segment, prepared, span in zip(data["segments"], plan.segments, plan.outline.timeline.segments, strict=True)
+        for segment, issue in zip(data["segments"], data["outline"]["review_messages"], strict=True)
     ]
     estimate = video_price(database, config, body.resolution)
     if estimate and config.get("sale", {}).get("unit") != "call":
-        estimate *= (plan.source.duration_ms + 999) // 1000
+        estimate *= (duration_ms + 999) // 1000
     result = Preview(preview_id=None, segments=segments, warnings=data["outline"]["warnings"],
                      video_mode=config["video_mode"], estimated_fen=estimate)
     if all(segment.prompt for segment in segments):
@@ -234,24 +241,32 @@ def preview(body: VideoQuoteInput, database: DatabaseSession, user: CurrentUser,
         result.preview_id = uuid4()
         database.add(DirectorPreview(
             id=result.preview_id, project_id=body.project_id, plan=data,
-            inputs=preview_inputs([a.id for a in assets], body.market, body.language, body.resolution, body.ratio,
+            inputs=preview_inputs([body.video_asset_id, *body.image_asset_ids], body.market, body.language, body.resolution, body.ratio,
                                   body.brief, config),
         ))
         database.commit()
     return result
 
 
-class Revision(BaseModel):
+class Revision(VideoQuoteInput):
     prompts: list[str]
 
 
 @router.post("/preview/{preview_id}/revision")
-def revise_preview(preview_id: UUID, body: Revision, database: DatabaseSession, user: CurrentUser):
+def revise_preview(preview_id: UUID, body: Revision, database: DatabaseSession, user: CurrentUser) -> Preview:
+    lock_catalog(database)
     original = database.scalar(select(DirectorPreview).join(Project).where(
-        DirectorPreview.id == preview_id, Project.owner_id == user.id,
+        DirectorPreview.id == preview_id, Project.id == body.project_id, Project.owner_id == user.id,
     ))
     if not original:
         raise ApiError(404, "PREVIEW_MISSING", "预览已失效，请重新生成提示词。")
+    ids = [body.video_asset_id, *body.image_asset_ids]
+    config, assets = generation_inputs(
+        database, user.id, body.project_id, ids, body.resolution, body.market, body.language, body.selection(database),
+    )
+    current = preview_inputs(ids, body.market, body.language, body.resolution, body.ratio, body.brief, config)
+    if any(original.inputs.get(k) != v for k, v in current.items() if k not in ("channel", "routing")):
+        raise ApiError(409, "PREVIEW_INCOMPATIBLE", "素材、生成方式或创作设置已改变。原稿已保留，请恢复原设置或重新分镜。")
     segments = original.plan["segments"]
     if len(segments) != len(body.prompts):
         raise ApiError(422, "PREVIEW_STRUCTURE", "不能改变分段数量。")
@@ -265,8 +280,4 @@ def revise_preview(preview_id: UUID, body: Revision, database: DatabaseSession, 
         if bool(segment["voiceover"]) != bool(voice):
             raise ApiError(422, "PREVIEW_VOICE", "请保留口播标记，切换口播请回到创作设置。")
         revised.append({**segment, "prompt": prompt, "voiceover": voice[1] if voice else None})
-    revision = uuid4()
-    database.add(DirectorPreview(id=revision, project_id=original.project_id, inputs=original.inputs,
-                                 plan={**original.plan, "segments": revised}))
-    database.commit()
-    return {"preview_id": revision}
+    return save_preview(database, user.id, body, config, {**original.plan, "segments": revised}, assets[0].duration_ms)

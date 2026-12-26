@@ -26,6 +26,7 @@ export type DirectorSession = {
     brief: string;
     preview?: DirectorPreview;
     edits?: string[];
+    revised?: boolean;
 };
 export type GeneratorData = {
     directorChoice?: string;

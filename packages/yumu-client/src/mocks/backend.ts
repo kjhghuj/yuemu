@@ -257,7 +257,10 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         async directorChat(body) {
             return { reply: "演示模式已记录要求，请重新预览。", brief: [body.brief, body.messages.at(-1)?.text].join("\n"), questions: [] };
         },
-        async revisePreview() { return { preview_id: crypto.randomUUID() }; },
+        async revisePreview(_id, { prompts, ...body }) {
+            const plan = await api.directorPreview(body);
+            return { ...plan, segments: plan.segments.map((segment, i) => ({ ...segment, prompt: prompts[i] })) };
+        },
         async directorPreview(body) {
             const quote = await api.quoteVideo(body);
             return { video_mode: quote.video_mode, estimated_fen: quote.total_fen, preview_id: nanoid(),
