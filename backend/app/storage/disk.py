@@ -80,7 +80,7 @@ class DiskStorage:
         source = file_path(key)
         if not source.is_file():
             raise ApiError(409, "ASSET_UPLOAD_MISSING", "本机未找到素材。")
-        if source.stat().st_size != size:
+        if size is not None and source.stat().st_size != size:
             raise MediaValidationError("素材实际大小与上传申请不符。")
         shutil.copyfile(source, path)
 

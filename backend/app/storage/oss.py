@@ -80,13 +80,15 @@ class OssStorage:
     def download_upload(self, key: str, path: Path, size: int) -> None:
         self.download_object(key, path, size, pending_upload=True)
 
-    def download_object(self, key: str, path: Path, size: int, *, pending_upload: bool = False) -> None:
+    def download_object(self, key: str, path: Path, size: int | None, *, pending_upload: bool = False) -> None:
         try:
             result = self.client.get_object(oss.GetObjectRequest(bucket=self.bucket, key=self.prefix + key))
             with result.body as body, path.open("wb") as file:
-                if result.content_length != size:
+                if size is not None and result.content_length != size:
                     raise MediaValidationError("素材实际大小与上传申请不符。")
-                remaining = size
+                remaining = result.content_length
+                if remaining is None:
+                    raise _storage_unavailable()
                 for chunk in body.iter_bytes(block_size=MIB):
                     remaining -= len(chunk)
                     if remaining < 0:

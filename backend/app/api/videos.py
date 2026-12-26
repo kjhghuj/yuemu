@@ -6,8 +6,10 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import and_, func, select
+from starlette.background import BackgroundTask
 
 from app.config import DEVELOPMENT
 from app.api.relays import offerings
@@ -291,19 +293,25 @@ def downloadable_output(database, output_id, owner_id):
     return output
 
 
-@router.post("/outputs/{output_id}/variant", response_class=Response)
+@router.post("/outputs/{output_id}/variant", response_class=FileResponse)
 def download_variant(output_id: UUID, database: DatabaseSession, user: CurrentUser, storage: AssetStorage):
     key = downloadable_output(database, output_id, user.id).video_key
     database.rollback()
+    folder = TemporaryDirectory(prefix="yumu-export-")
     try:
-        with TemporaryDirectory(prefix="yumu-export-") as folder:
-            source = Path(folder) / "source.mp4"
-            destination = Path(folder) / "variant.mp4"
-            source.write_bytes(storage.read(key)[0])
-            export_variant(source, destination)
-            return Response(destination.read_bytes(), media_type="video/mp4", headers={"Cache-Control": "no-store"})
+        source = Path(folder.name) / "source.mp4"
+        destination = Path(folder.name) / "variant.mp4"
+        storage.download_object(key, source, None)
+        export_variant(source, destination)
+        source.unlink()
+        return FileResponse(destination, media_type="video/mp4", headers={"Cache-Control": "no-store"},
+                            background=BackgroundTask(folder.cleanup))
     except (CalledProcessError, MediaValidationError, OSError, ValueError):
+        folder.cleanup()
         raise ApiError(422, "EXPORT_FAILED", "处理失败，请重试或下载原视频。") from None
+    except Exception:
+        folder.cleanup()
+        raise
 
 
 def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote: Quote) -> VideoJobResponse:
