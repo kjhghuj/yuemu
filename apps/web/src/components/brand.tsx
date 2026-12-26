@@ -23,7 +23,7 @@ export function Brand({ variant = "bar" }: { variant?: "bar" | "canvas" }) {
                     <Play className="size-3 fill-current" />
                 </span>
             )}
-            <span className={variant === "canvas" ? "hidden lg:inline" : undefined}>悦目助手</span>
+            <span className={variant === "canvas" ? "hidden @5xl:inline" : undefined}>悦目助手</span>
         </Link>
     );
 }

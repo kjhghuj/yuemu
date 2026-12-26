@@ -1,4 +1,4 @@
-// 画布顶栏的站点导航、余额与账户菜单。创作画布沿用上游的全屏画布与悬浮顶栏，
+// 画布顶栏的站点导航、余额与账户菜单。创作画布沿用上游的画布与独立顶栏，
 // 这些内容通过官方扩展点挂进画布顶栏，画布页不再单独叠一条应用顶栏。
 import type { PluginApplicationActions } from "@infinite-canvas/plugin-sdk";
 import { contribute, definePlugin } from "@infinite-canvas/plugin-sdk";
@@ -10,10 +10,10 @@ import { WalletBadge } from "../components/wallet-badge";
 
 function CanvasNav() {
     return (
-        <div className="flex min-w-0 items-center gap-4 overflow-hidden">
+        <div className="flex shrink-0 items-center gap-1 @3xl:gap-3">
             <Brand variant="canvas" />
             <MainNav variant="canvas" />
-            <span aria-hidden className="hidden h-4 w-px bg-current/15 md:block" />
+            <span aria-hidden className="mx-1 hidden h-4 w-px shrink-0 bg-current/15 @xl:block" />
         </div>
     );
 }

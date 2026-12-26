@@ -72,7 +72,7 @@ function CanvasProjectMenu({ ctx, canvasScope }: CanvasActionProps) {
                 <Menu className="size-4" />
             </button>
         </PopoverTrigger>
-        <PopoverContent align="start" sideOffset={4} aria-label="画布菜单" data-canvas-shortcuts-ignore className="z-[1000] w-auto max-w-[calc(100vw_-_16px)] rounded-xl border p-1.5 shadow-lg" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border }}>
+        <PopoverContent align="start" sideOffset={4} aria-label="画布菜单" data-canvas-shortcuts-ignore className="z-[1000] w-auto max-w-[calc(100vw_-_16px)] rounded-xl border p-1.5 shadow-lg" style={{ background: theme.node.panel, borderColor: theme.toolbar.border }}>
             <CanvasMenuContent target={{ location: "canvas.projectMenu" }} items={[]} onClose={() => setMenuOpen(false)} />
         </PopoverContent>
     </Popover>;
@@ -124,21 +124,21 @@ function CanvasProjectTitle({ ctx, canvasScope }: CanvasActionProps) {
                 if (event.key === "Enter") void finishEditing();
                 if (event.key === "Escape") { edit.current = null; setEditing(false); }
             }}
-            className="min-w-0 max-w-[280px] bg-transparent p-0 text-left text-lg font-semibold tracking-normal outline-none"
+            className="min-w-0 max-w-[280px] bg-transparent p-0 text-left text-sm font-semibold tracking-normal outline-none"
             style={{ color: theme.node.text }}
         /> : <button
             type="button"
-            className="max-w-[280px] truncate border-b border-dashed border-transparent text-left text-lg font-semibold tracking-normal transition hover:border-current"
+            className="max-w-[280px] truncate border-b border-dashed border-transparent text-left text-sm font-semibold tracking-normal transition hover:border-current"
             onDoubleClick={() => {
                 if (ctx.signal.aborted) return;
                 edit.current = { title: project.title, pending: false };
                 setDraft(project.title);
                 setEditing(true);
             }}
-            title="双击修改画布名称"
+            title={(project.title || "未命名画布") + " · 双击修改画布名称"}
         >
             {project.title || "未命名画布"}
         </button>}
-        {saveStatus ? <span role="status" className="shrink-0 text-xs opacity-60">{{ saved: "已保存", pending: "待保存", saving: "保存中", error: "未保存" }[saveStatus]}</span> : null}
+        {saveStatus ? <span role="status" className={saveStatus === "saved" ? "sr-only @xl:not-sr-only @xl:shrink-0 @xl:text-xs @xl:opacity-60" : "shrink-0 whitespace-nowrap text-xs opacity-60"}>{{ saved: "已保存", pending: "待保存", saving: "保存中", error: "未保存" }[saveStatus]}</span> : null}
     </div>;
 }

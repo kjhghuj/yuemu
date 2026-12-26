@@ -32,7 +32,7 @@ export function UserStatusActions({ showConfig = true, variant = "default", regi
     const style = variant === "canvas" ? { color: canvasThemes[theme].node.text } : undefined;
     const actions = binding ? resolveApplicationActions({ variant, region, showConfig, canvasScope }, binding) : [];
 
-    return <div data-slot="user-status-actions" data-region={region} className={region === "canvas-leading" ? "flex min-w-0 items-center gap-2" : "inline-flex shrink-0 items-center gap-1"}>
+    return <div data-slot="user-status-actions" data-region={region} className={region === "canvas-leading" ? "flex min-w-0 items-center gap-0.5 @2xl:gap-2" : "inline-flex shrink-0 items-center gap-1"}>
         {actions.map(({ item, ctx, entry, assertActive }) => {
             const failed = (error: unknown) => {
                 console.error(`[plugins] ${entry.pluginId} ${entry.point}/${entry.id}/${item.id} action`, error);
@@ -43,7 +43,7 @@ export function UserStatusActions({ showConfig = true, variant = "default", regi
                 catch (error) { event.preventDefault(); event.stopPropagation(); failed(error); }
             };
             const icon = item.type === "content" ? null : item.icon ?? <Puzzle className="size-4" />;
-            return <div key={`${entry.instanceId}:${item.id}`} data-application-action={item.id} className={region === "canvas-leading" && item.type === "content" ? "inline-flex min-w-0 items-center" : "inline-flex shrink-0 items-center"} onClickCapture={guard} onAuxClickCapture={guard}>
+            return <div key={`${entry.instanceId}:${item.id}`} data-application-action={item.id} className={region === "canvas-leading" && item.type === "content" ? "contents" : "inline-flex shrink-0 items-center"} onClickCapture={guard} onAuxClickCapture={guard}>
                 {item.type === "content" ? <PluginBoundary resetKey={ctx} pluginId={ctx.id} contributionId={`${entry.point}/${entry.id}/${item.id}`} callbackName="content">{item.content}</PluginBoundary> : item.type === "route" ? (
                     <Link to={item.to} className={applicationActionClassName} style={style} aria-label={item.title} title={item.title}>{icon}</Link>
                 ) : item.type === "external" ? (

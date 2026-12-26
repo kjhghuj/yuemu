@@ -24,21 +24,22 @@ export function MainNav({ variant = "bar" }: { variant?: "bar" | "canvas" }) {
         <>
             <nav aria-label="主导航" className={cn("hidden items-center md:flex", variant === "canvas" ? "gap-0.5" : "gap-4 lg:gap-10 xl:gap-14")}>
                 {links.map((link) => {
-                    const active = pathname === link.to;
+                    const active = pathname === link.to || (link.to === "/canvas" && pathname.startsWith("/canvas/"));
                     return (
                         <Link
                             key={link.to}
+                            title={variant === "canvas" ? link.title : undefined}
                             to={link.to}
                             aria-current={active ? "page" : undefined}
                             className={cn(
                                 "inline-flex shrink-0 items-center whitespace-nowrap text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
                                 variant === "canvas"
-                                    ? cn("rounded-md px-2.5 py-1.5 hover:bg-black/5 dark:hover:bg-white/10", active ? "font-medium" : "opacity-70 hover:opacity-100")
+                                    ? cn("gap-1.5 rounded-md px-2 py-1.5 hover:bg-black/5 dark:hover:bg-white/10", active ? "font-medium" : "opacity-70 hover:opacity-100")
                                     : cn("gap-1.5 rounded-md py-2", active ? "font-semibold" : "opacity-65 hover:opacity-100"),
                             )}
                         >
-                            {variant === "bar" && <link.icon className={cn("size-[18px]", active && "fill-current/25")} />}
-                            {link.title}
+                            <link.icon className={variant === "canvas" ? "size-4" : cn("size-[18px]", active && "fill-current/25")} />
+                            <span className={variant === "canvas" ? "sr-only @4xl:not-sr-only" : undefined}>{link.title}</span>
                         </Link>
                     );
                 })}

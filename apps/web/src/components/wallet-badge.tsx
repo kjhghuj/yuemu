@@ -18,9 +18,9 @@ export function WalletBadge({ variant = "bar" }: { variant?: "bar" | "canvas" })
                 variant === "canvas" ? "hover:bg-black/5 dark:hover:bg-white/10" : "rounded-l-full rounded-r-none hover:bg-current/10",
             )}
         >
-            {variant === "canvas" ? <Wallet className="size-4 sm:hidden" /> : <Zap className="size-4 fill-current" />}
-            <span className="hidden font-medium tabular-nums sm:inline">{development ? "无限余额" : formatFen(availableFen)}</span>
-            <span className={variant === "canvas" ? "font-medium text-brand-ink" : "text-xs font-medium opacity-80"}>充值</span>
+            {variant === "canvas" ? <Wallet className="size-4 @xl:hidden" /> : <Zap className="size-4 fill-current" />}
+            <span className={cn("hidden font-medium tabular-nums", variant === "canvas" ? "@2xl:inline" : "sm:inline")}>{development ? "无限余额" : formatFen(availableFen)}</span>
+            <span className={variant === "canvas" ? "sr-only @xl:not-sr-only @xl:font-medium @xl:text-brand-ink" : "text-xs font-medium opacity-80"}>充值</span>
         </Link>
     );
 }

@@ -1108,8 +1108,9 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     return (
         <main className="relative isolate flex h-full min-h-0 overflow-hidden" style={{ background: theme.canvas.background, color: theme.node.text }}>
             {view ? <CanvasSidePanel view={view} /> : null}
-            <section className="relative min-w-0 flex-1 overflow-hidden">
+            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                 {view ? <CanvasChrome session={session} view={view} /> : null}
+                <section className="relative min-h-0 flex-1 overflow-hidden">
 
                 <InfiniteCanvas
                     containerRef={containerRef}
@@ -1273,7 +1274,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 </CanvasDialog>
 
                 <AssetPickerModal parentSignal={commandOptions.scope.signal} open={assetPickerOpen} onInsert={handleAssetInsert} onClose={() => setAssetPickerOpen(false)} />
-            </section>
+                </section>
+            </div>
             {sidebarNode && <aside aria-label={`${sidebarNode.title}侧栏`} data-canvas-no-zoom data-canvas-shortcuts-ignore
                 className="absolute inset-y-0 right-0 z-[70] flex min-h-0 w-[min(80dvw,25rem)] shrink-0 flex-col border-l md:relative md:w-[min(42dvw,25rem)]"
                 style={{ background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}>
