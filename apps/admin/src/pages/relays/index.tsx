@@ -1,4 +1,5 @@
 import { CanvasRuns } from "./components/canvas-runs";
+import { SavorPrices } from "./components/savor-prices";
 import { useEffect, useState } from "react";
 import { Check, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -120,6 +121,7 @@ export default function RelaysPage() {
                     <Input className="max-w-56" placeholder="手动填写模型 ID" value={modelId} onChange={(e) => setModelId(e.target.value)} />
                     <Button variant="outline" disabled={!modelId.trim()} onClick={() => add([modelId.trim()])}><Plus />添加</Button>
                 </div>
+                {row.provider === "savorheart" && <SavorPrices models={row.models} />}
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[780px] text-left text-sm">
                         <thead className="text-muted-foreground"><tr>{["模型 ID", "发布名称", "能力", "单位", "采购价（分）", "售价（分）", "发布"].map((s) => <th key={s} className="py-3 font-medium">{s}</th>)}</tr></thead>

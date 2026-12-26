@@ -100,6 +100,29 @@ def credentials(code, body, saved):
     return endpoint, saved.get("encrypted_key")
 
 
+@router.get("/admin/relays/savorheart/pricing")
+def savorheart_pricing(admin: Admin):
+    try:
+        response = httpx.get("https://www.savorheart.com/api/pricing",
+                             timeout=ModelRequestSettings().request_timeout_seconds)
+        response.raise_for_status()
+        payload = response.json()
+        if not payload["success"] or not payload["data"]:
+            raise ValueError
+        return [{
+            "model": item["model_name"],
+            "groups": {group: payload["group_ratio"].get(group) for group in item["enable_groups"]},
+            "price": item["model_price"] if item["quota_type"] == 1 else None,
+            "ratio": item["model_ratio"],
+            "completion": item["completion_ratio"],
+            "expression": item.get("billing_expr"),
+            "variants": [{"name": v["plugin_key"], "expression": v.get("billing_expr")}
+                         for v in item.get("billing_plugin_variants", [])],
+        } for item in payload["data"]]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        raise ApiError(502, "RELAY_PRICING", "赏心价格获取失败，请稍后重试。") from None
+
+
 @router.post("/admin/relays/{code}/discover")
 def discover(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
     endpoint, token = credentials(code, body, channel_by_id(database, code))
