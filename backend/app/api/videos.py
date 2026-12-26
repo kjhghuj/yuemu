@@ -188,13 +188,16 @@ def get_video_options(database: DatabaseSession) -> VideoOptions:
     choices = list(available_models(database))
     defaults = read_setting(database, "relay-routing")
     selected = {role: choice.value for role, route, choice in choices if defaults.get(role) == route}
-    prices = next((c.prices for role, route, c in choices if role == "wan" and route == defaults.get(role)), {})
+    default = next((c for role, route, c in choices if role == "wan" and route == defaults.get(role)), None)
+    prices = default.prices if default else {}
     return VideoOptions(
         default_director=selected.get("glm", ""), default_video=selected.get("wan", ""), prices=prices,
         directors=[item for role, _, item in choices if role == "glm"],
         videos=[item for role, _, item in choices if role == "wan"],
-        video_mode=mode, model_id=model, min_duration_ms=span[0] * 1000 if span else 2000, max_duration_ms=45000 if mode == "happywan" else 44997,
-        priced_resolutions=resolutions if "call" in prices else [r for r in resolutions if r in prices],
+        video_mode=mode, model_id=model, min_duration_ms=span[0] * 1000 if span else 2000,
+        max_duration_ms=span[1] * 1000 if span else (45000 if mode == "happywan" else 44997),
+        priced_resolutions=[r for r in resolutions if default and (not default.resolutions or r in default.resolutions)
+                            and ("call" in prices or r in prices)],
         markets=[VideoOption(value=value, label=label) for value, label in MARKETS.items()
                  if not value or not director.markets or value in director.markets],
         languages=[VideoOption(value=value, label=label) for value, label in LANGUAGES.items()

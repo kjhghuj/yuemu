@@ -276,7 +276,10 @@ def offerings(database):
             for item in channel["models"]:
                 if item.get("public_id") and item["capability"] in CAPABILITIES and (DEVELOPMENT or item["published"]):
                     prices = book.get(item["public_id"], {})
-                    yield code, channel, {**item, "prices": {k: prices[k] for k in specs(item["unit"]) if k in prices}}
+                    allowed = specs(item["unit"])
+                    if item["unit"] in ("second", "video_call") and item.get("resolutions"):
+                        allowed = item["resolutions"]
+                    yield code, channel, {**item, "prices": {k: prices[k] for k in allowed if k in prices}}
 
 
 @router.get("/relays")
