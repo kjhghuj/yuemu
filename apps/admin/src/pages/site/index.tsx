@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
+import { Link } from "react-router-dom";
 import { admin, formatFen, type AdminSiteSettings } from "@infinite-canvas/yumu-client";
 import { AdminPage, Field, ListState, Panel, useAdminAction, useAdminList } from "../../components/admin-ui";
 
@@ -23,9 +23,7 @@ export default function SitePage() {
                             <Field label="Logo 地址" htmlFor="site-logo" hint="留空时前台显示品牌图标，建议使用正方形图片。">
                                 <Input id="site-logo" type="url" placeholder="https://example.com/logo.png" value={form.logo_url ?? ""} onChange={(event) => setForm({ ...form, logo_url: event.target.value || null })} />
                             </Field>
-                            <Field label="公告" htmlFor="site-announcement" hint="显示在前台顶部，留空时不显示。">
-                                <Textarea id="site-announcement" rows={3} value={form.announcement ?? ""} onChange={(event) => setForm({ ...form, announcement: event.target.value || null })} />
-                            </Field>
+                            <Link to="/notices" className="underline">管理公告与站点横幅</Link>
                             <Field label="客服联系方式" htmlFor="site-support">
                                 <Input id="site-support" value={form.support_contact ?? ""} onChange={(event) => setForm({ ...form, support_contact: event.target.value || null })} />
                             </Field>

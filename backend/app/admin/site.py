@@ -28,7 +28,6 @@ def https_url(value: str) -> str:
 
 class Site(BaseModel):
     logo_url: str | None = None
-    announcement: str | None = None
     support_contact: str | None = None
 
     @field_validator("logo_url")

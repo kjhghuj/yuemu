@@ -1,4 +1,4 @@
-import { Outlet, useLocation } from "react-router-dom";
+import { Link, Outlet, useLocation } from "react-router-dom";
 import { environmentName, mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
 import { AccountMenu } from "../components/account-menu";
 import { Brand } from "../components/brand";
@@ -10,7 +10,7 @@ import { WalletBadge } from "../components/wallet-badge";
 /** 首页、登录页与各业务页面共用的顶栏布局；创作画布是全屏页面，不经过这里。 */
 export default function AppLayout() {
     const home = useLocation().pathname === "/";
-    const announcement = useSiteStore((state) => state.settings?.announcement);
+    const announcement = useSiteStore(state => state.messages.find(item => item.banner && !item.hidden));
     return (
         <div className={home ? "h-dvh overflow-y-auto bg-background text-foreground" : "flex h-dvh flex-col bg-background text-foreground"}>
             <header className={home && !mockMode && !announcement
@@ -34,7 +34,7 @@ export default function AppLayout() {
                 <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">演示模式：后端尚未接入，当前使用模拟接口，数据只保存在本浏览器。</p>
             ) : null}
             {announcement ? (
-                <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">{announcement}</p>
+                <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">{announcement.title}　{announcement.body} {announcement.target && <Link className="underline" to={announcement.target}>查看</Link>}</p>
             ) : null}
             <main className={home ? undefined : "min-h-0 flex-1 overflow-y-auto"}><Outlet /></main>
         </div>

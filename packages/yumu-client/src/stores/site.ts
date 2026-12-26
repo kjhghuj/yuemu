@@ -6,6 +6,7 @@ import { api, environment, type SiteSettings } from "../api";
 const notices = localforage.createInstance({ name: "yumu-notices" });
 type Inbox = { lastRead?: string; videos: number };
 type SiteState = {
+    messages: { key: string; title: string; body: string; banner: boolean; hidden?: boolean; target: string }[];
     settings: SiteSettings | null;
     inbox: Inbox;
     load(): Promise<void>;
@@ -16,6 +17,7 @@ type SiteState = {
 
 let inboxKey = "";
 export const useSiteStore = create<SiteState>((set, get) => ({
+    messages: [],
     settings: null,
     inbox: { videos: 0 },
     openInbox(owner) {
@@ -40,6 +42,7 @@ export const useSiteStore = create<SiteState>((set, get) => ({
     async load() {
         try {
             set({ settings: await api.getSiteSettings() });
+            set({ messages: await api.service("/announcements") });
         } catch (error) {
             console.error("[yumu] 读取网站设置失败", error);
         }
