@@ -182,19 +182,36 @@ def _clip_filters(index: int, review: ClipReview, canvas: tuple[int, int]) -> tu
 def export_variant(source: Path, destination: Path) -> None:
     info = validate_encoded_video(source)
     frames = info.video_frames
-    if not frames:
-        raise MediaValidationError("成片帧数不足。")
-    removed = random.sample(range(1, frames - 1), random.randint(5, 7))
+    if not frames or info.frame_rate != f"{FPS}/1":
+        raise MediaValidationError("成片帧数或帧率异常。")
+    # 按时间分区，每区保留首尾帧，避免连续删除或改变视频首尾画面。
+    count = random.randint(5, 7)
+    removed = [random.randrange(i * frames // count + 1, (i + 1) * frames // count - 1)
+               for i in range(count)]
+    # 原片由 assemble_delivery 以固定帧率输出。删帧只影响帧数，时长只由变速决定。
+    duration = Fraction(frames, FPS) / Fraction("1.05")
+    rate = (frames - count) / duration
+    samples = round(duration * SAMPLE_RATE)
     select = "+".join(f"eq(n,{n})" for n in removed)
     filters = (
-        f"select='not({select})',setpts=(PTS-STARTPTS)/1.05,"
+        f"select='not({select})',settb=expr={1 / rate},setpts=N,"
         f"scale=ceil(iw*1.05/2)*2:ceil(ih*1.05/2)*2,crop={info.width}:{info.height},setsar=1"
     )
     subprocess.run([
-        "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(source),
+        "ffmpeg", "-nostdin", "-v", "error", "-xerror", *MOV_INPUT, "-i", str(source),
         "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-vf", filters,
-        "-fps_mode", "vfr", "-enc_time_base:v", "1:90000", "-c:v", "libx264",
+        "-fps_mode", "cfr", "-r", str(rate), "-c:v", "libx264",
         "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
-        "-af", "atempo=1.05", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+        "-af", f"aresample={SAMPLE_RATE},atempo=1.05,apad,atrim=end_sample={samples},asetpts=N/SR/TB",
+        "-c:a", "aac", "-b:a", "128k", "-movie_timescale", str(SAMPLE_RATE), "-movflags", "+faststart",
         str(destination),
     ], capture_output=True, check=True)
+    expected_ms = math.ceil(duration * 1000)
+    output = validate_encoded_video(destination, expected_ms=expected_ms)
+    ends = [output.video_end_ms]
+    if info.has_audio:
+        ends.append(output.audio_end_ms)
+    if (output.video_frames != frames - count or output.has_audio != info.has_audio
+            or (output.width, output.height) != (info.width, info.height)
+            or any(end is None or abs(end - expected_ms) > TRACK_TOLERANCE_MS for end in ends)):
+        raise MediaValidationError("导出帧数、尺寸或音画时长不符。")

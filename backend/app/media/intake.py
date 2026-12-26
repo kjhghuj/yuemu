@@ -57,8 +57,8 @@ def validate_source_video(path: Path, video_mode: VideoMode = "wan3") -> VideoIn
     return _validate_video(path, source=True, video_mode=video_mode)
 
 
-def validate_encoded_video(path: Path) -> VideoInfo:
-    return _validate_video(path, source=False)
+def validate_encoded_video(path: Path, *, expected_ms: int | None = None) -> VideoInfo:
+    return _validate_video(path, source=False, expected_ms=expected_ms)
 
 
 def video_artifact_path(destination: Path) -> Path:
@@ -70,7 +70,7 @@ def video_artifact_path(destination: Path) -> Path:
     return destination
 
 
-def _validate_video(path: Path, *, source: bool, video_mode: VideoMode = "wan3") -> VideoInfo:
+def _validate_video(path: Path, *, source: bool, video_mode: VideoMode = "wan3", expected_ms: int | None = None) -> VideoInfo:
     path = path.resolve(strict=True)
     if not 0 < path.stat().st_size <= MAX_VIDEO_BYTES:
         raise MediaValidationError("原片不能为空，且不能超过 512 MiB。")
@@ -110,7 +110,7 @@ def _validate_video(path: Path, *, source: bool, video_mode: VideoMode = "wan3")
             raise MediaValidationError("原片须包含可解码的视频轨。")
         audio = preferred_track("audio")
         audio_index = audio["index"] if audio is not None else None
-        duration_ms, origin, track_starts, track_ends = _source_clock(container, streams, source=source)
+        duration_ms, origin, track_starts, track_ends = _source_clock(container, streams, source=source, expected_ms=expected_ms)
         width, height = track["width"], track["height"]
         if not 0 < width or not 0 < height:
             raise MediaValidationError("原片的画面尺寸无效。")
@@ -154,7 +154,7 @@ def _validate_video(path: Path, *, source: bool, video_mode: VideoMode = "wan3")
 
 
 def _source_clock(
-    container: dict, streams: list[dict], *, source: bool,
+    container: dict, streams: list[dict], *, source: bool, expected_ms: int | None = None,
 ) -> tuple[int, Fraction, dict[int, int], dict[int, int]]:
     def number(raw: str | int | None) -> Fraction | None:
         return None if raw in (None, "N/A") else Fraction(raw)
@@ -182,7 +182,10 @@ def _source_clock(
     total = max((container_duration or Fraction(0), *ends.values()))
     if source and not 2 <= total <= 45:
         raise MediaValidationError("原片时长须为 2～45 秒。")
-    if not 2 <= total <= 45:
+    if expected_ms is not None:
+        if abs(math.ceil(total * 1000) - expected_ms) > TRACK_TOLERANCE_MS:
+            raise MediaValidationError("导出时长与目标不符。")
+    elif not 2 <= total <= 45:
         raise MediaValidationError("视频时长超出处理范围。")
     end_ms = {index: math.ceil(end * 1_000) for index, end in ends.items()}
     return math.ceil(total * 1_000), origin, start_ms, end_ms
