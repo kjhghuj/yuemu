@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 
 from app.config import DEVELOPMENT
 from app.api.relays import offerings
@@ -120,6 +120,8 @@ class CreateJobInput(BaseModel):
 
 
 class VideoJobResponse(BaseModel):
+    average_seconds: float | None = None
+    elapsed_seconds: float | None = None
     job_id: UUID
     status: Literal["queued", "generating", "review", "completed", "failed", "closed"]
     progress: int
@@ -280,6 +282,14 @@ def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote:
         total_segments=job.total_segments, message=message, frozen_fen=quote.total_fen if not DEVELOPMENT and order.status == "frozen" else 0,
         quote_id=quote.id, project_id=quote.project_id, created_at=job.created_at,
     )
+    if status in ("queued", "generating"):
+        result.elapsed_seconds = max(0, (datetime.now(UTC) - job.created_at).total_seconds())
+        result.average_seconds = database.scalar(
+            select(func.avg(func.extract("epoch", Order.finished_at - VideoJob.created_at)))
+            .select_from(VideoJob).join(Order, Order.id == VideoJob.order_id).join(Quote, Quote.id == Order.quote_id)
+            .where(VideoJob.status == "completed", Order.status == "settled", Quote.model_id == quote.model_id,
+                   Order.finished_at.is_not(None))
+        )
     if status == "completed":
         output, balance = database.execute(
             select(VideoOutput, WalletTransaction.available_after_fen)

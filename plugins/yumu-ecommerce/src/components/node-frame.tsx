@@ -1,3 +1,4 @@
+import { formatDuration } from "../lib/media";
 import type { ReactNode } from "react";
 import type { CanvasNodeContext, CanvasTheme } from "@infinite-canvas/plugin-sdk";
 import type { VideoJob } from "@infinite-canvas/yumu-client";
@@ -37,6 +38,8 @@ export function JobProgress({ job, error, theme }: { job?: VideoJob; error?: str
             {error && <p className="text-destructive">{error}</p>}
         </div>
     );
+    const elapsed = job?.elapsed_seconds;
+    const remaining = job?.average_seconds && elapsed != null ? Math.ceil(job.average_seconds - elapsed) : 0;
     const stage = job?.stage ? JOB_STAGES[job.stage] ?? job.stage : "";
     const title = error ? "暂时无法获取任务状态" : !job ? "正在查询任务…" : job.status === "queued" ? "排队中" : stage;
     const note = error ?? job?.message ?? (job ? "生成在后台进行，可以离开页面，稍后在历史作品中查看。" : " ");
@@ -50,6 +53,10 @@ export function JobProgress({ job, error, theme }: { job?: VideoJob; error?: str
             <div className="h-1.5 overflow-hidden rounded-full" style={{ background: theme.node.stroke }}>
                 <div className="h-full rounded-full bg-gradient-to-r from-brand to-electric transition-[width] duration-500 ease-linear" style={{ width: `${Math.min(100, Math.max(0, job?.progress ?? 0))}%` }} />
             </div>
+            {elapsed != null && <div className="flex justify-between tabular-nums" style={{ color: theme.node.muted }}>
+                <span>已用 {formatDuration(elapsed * 1000)}</span>
+                {remaining > 0 && <span>预计剩余 {formatDuration(remaining * 1000)}</span>}
+            </div>}
             <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0 break-words" style={{ color: error ? "var(--destructive)" : theme.node.muted }}>{note}</span>
                 {job ? <span className="shrink-0 tabular-nums" style={{ color: theme.node.muted }}>{Math.min(100, Math.max(0, job.progress))}%</span> : null}

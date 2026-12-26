@@ -49,7 +49,7 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
 
     const { theme } = ctx;
     return (
-        <NodeFrame ctx={ctx} icon={<Film className="size-3.5" />} label="生成结果" status={history.length > 1 ? <span>{history.length} 个版本</span> : undefined}>
+        <NodeFrame ctx={ctx} icon={<Film className="size-3.5" />} label="视频生成" status={job?.status === "completed" ? <span role="status">视频生成完成</span> : history.length > 1 ? <span>{history.length} 个版本</span> : undefined}>
             <div className="flex min-h-0 flex-1 flex-col gap-2">
                 {data.directJobId && job && !running && job.status !== "completed" ? (
                     <p role="alert" className="m-auto text-destructive">{job.message || "生成未完成，请重新提交。"}</p>
@@ -117,7 +117,7 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
 
 export const result: CanvasNodeDefinition = {
     type: TYPES.result,
-    title: "生成结果",
+    title: "视频生成",
     icon: <Film className="size-4" />,
     description: "预览、下载成片，查看历史版本",
     defaultSize: { width: 360, height: 520 },

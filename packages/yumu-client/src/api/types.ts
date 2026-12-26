@@ -89,6 +89,8 @@ export type VideoQuote = {
 
 /** review 等待人工核查，仍需查询后续处理结果。closed 为超时关闭并解冻。 */
 export type VideoJob = {
+    elapsed_seconds?: number | null;
+    average_seconds?: number | null;
     job_id: string;
     status: "queued" | "generating" | "review" | "completed" | "failed" | "closed";
     progress: number;
