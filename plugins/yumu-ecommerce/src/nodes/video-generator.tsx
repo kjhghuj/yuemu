@@ -61,19 +61,20 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const fallback = [{ value: "", label: "平台默认" }];
     const plans = ctx.getDownstream().filter(n => n.type === TYPES.review);
     const analysis = useAnalysis(ctx, plans.length === 1 ? plans[0].id : "");
-    const hasDraft = plans.length === 1 && !!read<GeneratorData>(plans[0]).director;
+    const draft = plans.length === 1 ? read<GeneratorData>(plans[0]).director : undefined;
+    const currentDraft = draft && draft.context === directorContext(generationInput(ctx, plans[0].id));
     async function generate() {
         setError("");
         setBusy(true);
         try {
             if (plans.length !== 1) throw new Error("请连接一个提示词审核节点");
             const plan = plans[0];
-            const before = read<GeneratorData>(plan);
+            const before = read<GeneratorData>(ctx.getNode(plan.id));
             if (before.pendingKey) throw new Error("请先核对上次提交");
             const input = generationInput(ctx, plan.id);
             if (!input.video_asset_id || !input.image_asset_ids.length) throw new Error("请连接参考视频和商品图，并检查创作设置连线");
             const context = directorContext(input);
-            if (before.director?.context === context) {
+            if (before.director?.context === context || currentDraft) {
                 await openReview(ctx, plan.id);
                 return;
             }
@@ -107,7 +108,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             <AnalysisProgress compact task={analysis.task} theme={theme} error={analysis.errors[analysis.task.id]} />
             <Button variant="ghost" size="xs" className="w-full" onClick={() => void openReview(ctx, plans[0].id).catch(e => setError(errorMessage(e)))}>查看详情</Button>
         </div>}
-        {!analysis.running && <Button className={primaryAction} disabled={analysis.creating || busy || !valid} onClick={() => void generate()}>{busy ? "正在打开…" : hasDraft ? "查看或生成提示词" : "生成提示词 · 免费"}</Button>}
+        {!analysis.running && <Button className={primaryAction} disabled={analysis.creating || busy || !valid} onClick={() => void generate()}>{busy ? "正在打开…" : currentDraft ? "查看提示词审核" : draft ? "按新设置重新分镜" : "生成提示词 · 免费"}</Button>}
     </NodeFrame>;
 }
 
