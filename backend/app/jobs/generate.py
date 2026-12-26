@@ -12,7 +12,7 @@ from app.director.delivery_review import audit_delivery_clip
 from app.director.drafts import DirectorSettings
 from app.director.workflow import PreparedVideoPlan, prepare_video_plan
 from app.editing.timeline import Segment
-from app.jobs.policy import model_key
+from app.jobs.policy import channel_token, model_key
 from app.jobs.publication import publish_delivery
 from app.jobs.queue import JOB_LIFETIME, JobLease, fail_job, hold_for_review, save_checkpoint
 from app.jobs.segments import last_attempt, load_generation, record_result, record_submission, reject_attempt, reserve_attempt
@@ -55,8 +55,17 @@ class GenerationServices(DirectorServices):
 
 def process_generation(database: Session, lease: JobLease, services: GenerationServices) -> None:
     job, quote, assets, segments = load_generation(database, lease)
+    config = job.generation_config
+    try:
+        with database.begin():
+            keys = {role: channel_token(database, route[0], config[field]["endpoint"])
+                    for role, field in (("glm", "director_channel"), ("wan", "wan_channel"))
+                    if (route := config["routes"].get(role))}
+    except ApiError as error:
+        hold_for_review(database, lease, message=error.detail.message)
+        return
     services = replace(
-        services, keys=job.generation_config.get("keys", {}),
+        services, keys=keys,
         channel=job.generation_config.get("director_channel"),
         upload_provider=job.generation_config.get("director_upload"),
         wan_channel={**job.generation_config.get("wan_channel", {}), "video_mode": quote.video_mode},

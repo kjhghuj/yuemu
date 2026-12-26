@@ -133,7 +133,7 @@ def queue_generation(
     database.add(order)
     database.flush()
     job = VideoJob(
-        generation_config=config,
+        generation_config={k: v for k, v in config.items() if k != "keys"},
         order_id=order.id, status="queued", progress=0, total_segments=required_segment_count(quote.duration_ms, quote.video_mode),
         message="排队中", created_at=now,
     )

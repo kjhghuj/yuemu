@@ -30,7 +30,10 @@ export default function RelaysPage() {
         finally { setBusy(false); }
     }
     useEffect(() => { void run(async () => {
-        setRows(await relayRequest<Relay[]>("/admin/relays"));
+        const rows = await relayRequest<Relay[]>("/admin/relays");
+        setRows(rows);
+        const requested = new URLSearchParams(location.search).get("channel");
+        setIndex(Math.max(0, rows.findIndex((item) => item.id === requested)));
         setRouting(await loadRouting());
     }); }, []);
     const patch = (values: Partial<Relay>) => setRows((all) => all.map((item, i) => i === index ? { ...item, ...values } : item));
@@ -47,7 +50,7 @@ export default function RelaysPage() {
     return (
         <section className="mx-auto w-full max-w-6xl space-y-5">
             <div>
-                <h1 className="text-xl font-semibold">模型中转站</h1>
+                <h1 className="text-xl font-semibold">渠道管理</h1>
                 <p className="mt-1 text-sm text-muted-foreground">分别配置渠道密钥与模型。开发环境可以试用已分类的模型，测试和生产只提供已发布模型。</p>
             </div>
             <details className="text-sm" onToggle={e => {
@@ -65,7 +68,7 @@ export default function RelaysPage() {
                         {role === "glm" ? "导演" : "视频"}
                         <select className="h-9 max-w-xs rounded-md border border-input bg-background px-2" value={routing[role]}
                             onChange={(e) => setRouting({ ...routing, [role]: e.target.value })}>
-                            <option value="">使用原平台配置</option>
+                            <option value="">未指定默认模型</option>
                             {routing[role] && !routing.choices.some((c) => c.role === role && c.id === routing[role]) &&
                                 <option disabled value={routing[role]}>已停用，请重新选择</option>}
                             {routing.choices.filter((c) => c.role === role).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}

@@ -18,7 +18,7 @@ from app.auth.session import CurrentUser
 from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
 from app.database.models import Order, PriceRule, Quote, VideoJob, VideoOutput, WalletTransaction
 from app.database.session import DatabaseSession
-from app.jobs.policy import LANGUAGES, MARKETS, VIDEO_DEFAULTS, generation_options, missing_model_keys, read_setting
+from app.jobs.policy import LANGUAGES, MARKETS, VIDEO_DEFAULTS, generation_options, read_setting
 from app.jobs.publication import OUTPUT_RETENTION, output_details
 from app.media.delivery import export_variant
 from app.media.intake import MAX_PRODUCT_IMAGES, MediaValidationError
@@ -317,11 +317,6 @@ def download_variant(output_id: UUID, database: DatabaseSession, user: CurrentUs
 def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote: Quote) -> VideoJobResponse:
     status = job.status
     message = job.message
-    if status == "queued" and any(
-        not read_setting(database, name).get("encrypted_key")
-        for name in missing_model_keys(job.generation_config.get("keys", {}))
-    ):
-        message = "等待管理员配置模型密钥，无需重新提交。"
     if status in ("queued", "generating") and datetime.now(UTC) - job.created_at > JOB_DELAY:
         message = f"生成延迟。{message}" if message else "生成延迟，请稍候。"
     result = VideoJobResponse(

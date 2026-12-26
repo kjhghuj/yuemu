@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.api.canvas_runs import movement
 from app.database.models import CanvasRun
-from app.jobs.policy import model_cipher
+from app.api.errors import ApiError
+from app.jobs.policy import channel_token, model_cipher
 from app.api.canvas_media import object_key, save_output
 from app.providers.relay import Relay
 from app.providers.wan3 import VideoRejected as Rejected
@@ -46,9 +47,9 @@ def text_content(run, storage, content):
     return parts
 
 
-def execute(run, services):
+def execute(run, services, token):
     cfg, inputs = run.config, run.payload
-    key = model_cipher().decrypt(cfg["key"]).decode()
+    key = model_cipher().decrypt(token).decode()
     relay = Relay(services.client, key, cfg)
     kind = cfg["capability"]
     storage = services.storage
@@ -109,13 +110,19 @@ def run_canvas(engine, services):
         ).order_by(CanvasRun.available_at).with_for_update(skip_locked=True))
         if run is None:
             return False
+        try:
+            token = channel_token(db, run.config["group"], run.config["endpoint"])
+        except ApiError as error:
+            run.status, run.message = "review", error.detail.message
+            db.commit()
+            return True
         if run.status == "queued":
             run.status = "submitting"
         else:
             run.available_at = datetime.now(UTC) + timedelta(seconds=services.settings.lease_seconds)
         db.commit()
         try:
-            result = execute(run, services)
+            result = execute(run, services, token)
             status, message = ("waiting", None) if result is None else ("completed", None)
         except Rejected as error:
             status, message, result = "failed", str(error), None

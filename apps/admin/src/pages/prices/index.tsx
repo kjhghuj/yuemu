@@ -7,10 +7,9 @@ import { VIDEO_RESOLUTIONS, admin, formatFen } from "@infinite-canvas/yumu-clien
 import { AdminPage, Field, ListState, Panel, useAdminAction, useAdminList } from "../../components/admin-ui";
 
 async function loadPrices() {
-    const [prices, models] = await Promise.all([admin.listPrices(), admin.listModels()]);
-    const video = models.find((item) => item.id === "wan");
-    const current = video?.model ?? "happywan";
-    const ids = new Set([current, ...Object.values(video?.video_models ?? {}), ...prices.map((row) => row.model_id)]);
+    const prices = await admin.listPrices();
+    const current = prices[0]?.model_id ?? "";
+    const ids = new Set(prices.map((row) => row.model_id));
     return { prices, current, ids: [...ids] };
 }
 
@@ -39,7 +38,7 @@ export default function PricesPage() {
             <ListState data={data} failed={failed} onRetry={reload}>
                 <Panel className="space-y-5 p-3 sm:p-5">
                     <div className="max-w-lg [overflow-wrap:anywhere]">
-                        <Field label="视频模型 ID" htmlFor="price-model" hint={`当前使用 ${data?.current ?? ""}，可选择或手动输入其他模型 ID。`}>
+                        <Field label="视频模型 ID" htmlFor="price-model" hint={`可选择或手动输入其他模型 ID。`}>
                             <Input id="price-model" disabled={busy} spellCheck={false}
                                 value={selected ?? data?.current ?? ""} onChange={(event) => { setSelected(event.target.value); setDraft({}); }} />
                             <div className="flex flex-wrap gap-1">

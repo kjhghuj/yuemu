@@ -79,15 +79,20 @@ def model_cipher() -> Fernet:
 
 
 def missing_model_keys(keys: dict[str, str]) -> list[str]:
-    return [name for name in MODELS if not keys.get(name) and not os.getenv(f"YUMU_WORKER_{name.upper()}_API_KEY", "").strip()]
+    return [name for name in MODELS if not keys.get(name)]
 
 
 def model_key(keys: dict[str, str], name: Literal["glm", "wan"]) -> str:
     if token := keys.get(name):
         return model_cipher().decrypt(token).decode()
-    if key := os.getenv(f"YUMU_WORKER_{name.upper()}_API_KEY", "").strip():
-        return key
     raise ApiError(503, "MODEL_KEY_MISSING", f"{MODELS[name][0]}模型密钥尚未配置。")
+
+
+def channel_token(database: Session, group: str, endpoint: str) -> str:
+    channel = read_setting(database, "relay:" + group)
+    if channel.get("endpoint") != endpoint or not channel.get("encrypted_key"):
+        raise ApiError(409, "CHANNEL_CHANGED", "原渠道地址或密钥已失效，请核对渠道任务。")
+    return channel["encrypted_key"]
 
 
 def today_model_cost(database: Session) -> int:
@@ -103,11 +108,11 @@ def today_model_cost(database: Session) -> int:
 def generation_options(database: Session, selection=None) -> tuple[Director, list[str], dict]:
     settings = dict(database.execute(
         select(SystemSetting.key, SystemSetting.value)
-        .where(SystemSetting.key.in_(["limits", "director", *MODELS]))
+        .where(SystemSetting.key.in_(["limits", "director"]))
     ).all())
     limits = GenerationLimits(**settings.get("limits", {}))
     director = Director(**settings.get("director", {}))
-    models = {key: settings.get(key, {}) for key in MODELS}
+    models = {key: {} for key in MODELS}
     route = {**read_setting(database, "relay-routing"), **(selection or {})}
     for role, capability in (("glm", "text"), ("wan", "video")):
         if not route.get(role):
@@ -155,6 +160,9 @@ def apply_model_channel(snapshot: dict, name: str, row: dict) -> None:
 
 def generation_snapshot(database: Session, owner_id: UUID, resolution: str, market: str, language: str, selection=None) -> dict:
     director, resolutions, models = generation_options(database, selection)
+    for role, label in (("glm", "导演"), ("wan", "视频")):
+        if not models[role].get("group"):
+            raise ApiError(409, "MODEL_UNAVAILABLE", f"请先在渠道管理中启用并选择{label}模型。")
     if resolution not in resolutions:
         raise ApiError(409, "GENERATION_PAUSED", "当前清晰度已暂停接单，请稍后再试。")
     if (market and director.markets and market not in director.markets) or (

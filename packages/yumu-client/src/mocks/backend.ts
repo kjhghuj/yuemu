@@ -2,7 +2,7 @@
 // 数据保存在 IndexedDB，刷新后保留；任务进度按创建时间推算，不依赖定时器，刷新页面仍能读到同一进度。
 import localforage from "localforage";
 import { nanoid } from "nanoid";
-import type { AdminLog, AdminOverview, AdminSiteSettings, AdminTransaction, AdminUser, AdminVideoJob, DirectorInfo, ModelInfo, ModelSave, Price, YumuAdminApi } from "../api/admin";
+import type { AdminLog, AdminOverview, AdminSiteSettings, AdminTransaction, AdminUser, AdminVideoJob, DirectorInfo, Price, YumuAdminApi } from "../api/admin";
 import type { Asset, Project, RedeemCode, Transaction, User, VideoJob, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet } from "../api/types";
 import { ApiError, type YumuApi } from "../api/http";
 import { isToday, JOB_STAGES, VIDEO_LANGUAGES, VIDEO_MARKETS, VIDEO_RATIOS, VIDEO_RESOLUTIONS } from "../constants";
@@ -43,9 +43,8 @@ type MockState = {
     redeemCodes: RedeemCode[];
     site: AdminSiteSettings;
     prices: Price[];
-    models: ModelInfo[];
+    models: { model: string; video_mode: "wan3" | "happywan" }[];
     /** 模型密钥明文只留在模拟后端，接口只返回脱敏文本。 */
-    modelKeys: Record<string, string>;
     directors: DirectorInfo[];
     logs: AdminLog[];
 };
@@ -61,7 +60,6 @@ const newCode = (priceFen: number, batchId: string): RedeemCode => ({
     id: nanoid(10), code: `YM${priceFen / 100}-${nanoid(4).toUpperCase()}-${nanoid(4).toUpperCase()}`,
     price_fen: priceFen, batch_id: batchId, status: "active", used_by: null, used_at: null, created_at: new Date().toISOString(),
 });
-const maskKey = (key: string) => (key ? `sk-****${key.slice(-4)}` : null);
 
 function seed(): MockState {
     const batch = nanoid(8);
@@ -73,9 +71,7 @@ function seed(): MockState {
         },
         redeemCodes: [1000, 5000, 10000].flatMap((price) => [0, 1, 2].map(() => newCode(price, batch))),
         prices: VIDEO_RESOLUTIONS.map(({ value }, i) => ({ model_id: "wan-3.0-value2", resolution: value, unit_price_fen: [16, 20, 22][i] })),
-        models: [{ id: "wan", name: "SV 电商视频", provider: "SavorHeart", model: "happywan", video_mode: "happywan",
-            video_models: { wan3: "wan-3.0-value2", happywan: "happywan" }, enabled: true, note: "默认模型", api_key_masked: "sk-****a1b2" }],
-        modelKeys: { wan: "sk-demo-0000a1b2" },
+        models: [{ model: "happywan", video_mode: "happywan" }],
         directors: [{ id: "default", name: "通用电商导演", enabled: true, note: "默认导演", prompt: "突出商品卖点，保持参考视频的节奏与动作，画面明亮干净。", languages: ["en", "zh", "th", "vi", "ms"], markets: ["PH", "MY", "TH", "VN", "SG"], edit_rules: "不改变商品外观与颜色；不添加无法核实的价格与促销信息。" }],
     };
 }
@@ -480,27 +476,6 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             addLog(actor, "修改价格");
             save();
             return prices;
-        },
-        async discoverModels({ id }) {
-            await ready;
-            await currentUser(true);
-            return id === "wan" ? ["happywan", "wan-3.0-value2"] : ["glm-5.3-flash", "glm-5.4"];
-        },
-        async listModels() {
-            await ready;
-            await currentUser(true);
-            return state.models;
-        },
-        async saveModels(models: ModelSave[]) {
-            await ready;
-            const actor = await currentUser(true);
-            for (const { api_key, ...model } of models) {
-                if (api_key) state.modelKeys[model.id] = api_key;
-                state.models = state.models.map((item) => (item.id === model.id ? { ...model, api_key_masked: maskKey(state.modelKeys[model.id] ?? "") } : item));
-            }
-            addLog(actor, "修改模型");
-            save();
-            return state.models;
         },
         async listDirectors() {
             await ready;

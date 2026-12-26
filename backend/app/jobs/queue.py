@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import DEVELOPMENT
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Order, Quote, VideoJob
-from app.jobs.policy import ENDPOINTS, GenerationLimits, apply_model_channel, missing_model_keys, read_setting
+from app.jobs.policy import GenerationLimits, read_setting
 
 SCHEDULER_LOCK = 0x79756D75  # PostgreSQL 事务级锁，用于串行判断生成配额。
 JOB_LIFETIME = timedelta(hours=24)
@@ -51,31 +51,11 @@ def claim_job(database: Session, lease_duration: timedelta) -> JobLease | None:
             if active >= limits.site_concurrency:
                 return None
             full = active_owners.group_by(Order.owner_id).having(func.count() >= limits.user_concurrency)
-            # 仅补齐排队时缺失的密钥。已有快照（包括用户自己的导演渠道）不能被后台更新覆盖。
-            defaults = {}
-            for name in missing_model_keys({}):
-                row = read_setting(database, name)
-                if row.get("encrypted_key"):
-                    defaults[name] = row
-                else:
-                    candidate = candidate.where(VideoJob.generation_config["keys"][name].astext.is_not(None))
             job = database.scalar(candidate.where(
                 VideoJob.status == "queued", Order.owner_id.not_in(full),
             ))
             if job is None:
                 return None
-            if defaults:
-                config = {**job.generation_config, "keys": dict(job.generation_config.get("keys", {}))}
-                for name, row in defaults.items():
-                    if name not in config["keys"]:
-                        if name == "wan" and "wan_channel" in config:
-                            if config["wan_channel"]["endpoint"] != row.get("endpoint", ENDPOINTS["wan"]):
-                                mark_review(job, "视频端点已改变，请核对原任务密钥。")
-                                return None
-                            config["keys"][name] = row["encrypted_key"]
-                        else:
-                            apply_model_channel(config, name, row)
-                job.generation_config = config
             job.status = "generating"
             job.stage = "preparing"
             job.message = "正在准备素材。"

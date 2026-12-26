@@ -16,13 +16,14 @@ from app.database.models import DirectorCall, SystemSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import model_cipher, read_setting
 from app.jobs.settings import ModelRequestSettings
-from app.providers.director_channel import DirectorChannel
+from app.providers.director_channel import DEFAULT_ENDPOINT, DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint
 from app.providers.wan3 import BASE_URL
 
 router = APIRouter()
-Provider = Literal["savorheart", "beeftv", "g7zy"]
+Provider = Literal["savorheart", "beeftv", "g7zy", "zhipu"]
 DEFAULTS = {
+    "zhipu": ("智谱官方", DEFAULT_ENDPOINT),
     "savorheart": ("赏心", BASE_URL),
     "beeftv": ("BeefTV", "https://beeftv.cn/v1"),
     "g7zy": ("见微灵矩", "https://transefr.api.g7zy.com/v1"),
@@ -155,6 +156,8 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
     rows = catalog(database)
     saved = channel_by_id(database, code)
     endpoint, token = credentials(code, body, saved)
+    if saved["provider"] == "zhipu" and any(m.capability not in ("text", "other") for m in body.models):
+        raise ApiError(422, "MODEL_PROTOCOL", "智谱直连仅支持文本和导演模型。")
     if body.enabled and not token:
         raise ApiError(422, "RELAY_KEY", "启用渠道前请配置密钥。")
     occupied = {m["name"] for k, c in rows.items() if k != code and c["enabled"]

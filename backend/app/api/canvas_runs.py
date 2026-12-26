@@ -126,7 +126,7 @@ def price_for(body, database, user):
     if body.revision != channel["revision"]:
         raise ApiError(409, "PRICE_CHANGED", "模型或价格发生变化，请刷新后重新确认。")
     config = {**item, "provider": channel["provider"], "group": provider, "channel": channel["name"],
-              "endpoint": channel["endpoint"], "display": body.model, "key": channel["encrypted_key"], "units": units}
+              "endpoint": channel["endpoint"], "display": body.model, "units": units}
     return config, total
 
 
