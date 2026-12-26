@@ -7,7 +7,7 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Label } from "@infinite-canvas/plugin-sdk/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { ApiError, api, formatFen, getToken, mockMode, useWalletStore, type RechargeProduct } from "@infinite-canvas/yumu-client";
+import { ApiError, api, environment, formatFen, getToken, mockMode, useWalletStore, type RechargeProduct } from "@infinite-canvas/yumu-client";
 import { PageHeader } from "../../components/page-header";
 import { TransactionTable } from "../../components/transaction-table";
 import { ErrorView, LoadingView } from "../../components/state-views";
@@ -56,13 +56,14 @@ export default function RechargePage() {
 
     return (
         <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
-            <PageHeader title="充值中心" description="购买兑换码后在这里兑换，余额用于支付视频生成费用。" />
+            <PageHeader title="充值中心" description={environment === "test" ? "测试余额仅在本环境有效。请使用测试后台创建的兑换码，模型仍会真实计费。" :
+                environment === "development" ? "开发环境无需充值，调用模型仍会产生渠道费用。" : "购买兑换码后在这里兑换，余额用于支付生成费用。"} />
             <section className="rounded-2xl border border-border bg-card p-6">
                 <WalletStats />
             </section>
 
             <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
-                <section className="rounded-2xl border border-border bg-card p-6">
+                {environment === "production" && <section className="rounded-2xl border border-border bg-card p-6">
                     <h2 className="font-medium">购买兑换码</h2>
                     <p className="mt-1 text-sm text-muted-foreground">前往链动小铺购买，付款后把兑换码填到右侧兑换。</p>
                     <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
@@ -91,12 +92,12 @@ export default function RechargePage() {
                             <p className="py-8 text-center text-sm text-muted-foreground sm:col-span-3">暂时没有可购买的兑换码，请联系客服。</p>
                         )}
                     </div>
-                </section>
+                </section>}
                 <section className="rounded-2xl border border-border bg-card p-6">
                     <h2 className="font-medium">兑换余额</h2>
                     <form onSubmit={redeem} className="mt-4 grid gap-3">
                         <Label htmlFor="redeem-code">兑换码</Label>
-                        <Input id="redeem-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="请粘贴购买的兑换码" autoComplete="off" />
+                        <Input id="redeem-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="请粘贴兑换码" autoComplete="off" />
                         <Button type="submit" disabled={busy || !code.trim()}>
                             {busy ? <LoaderCircle className="size-4 animate-spin" /> : null}
                             立即兑换

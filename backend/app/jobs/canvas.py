@@ -67,7 +67,9 @@ def execute(run, services):
 
     if not storage:
         raise Rejected("请先配置素材存储。")
-    params, prompt = inputs["options"], inputs["prompt"]
+    params, prompt = dict(inputs["options"]), inputs["prompt"]
+    if kind == "image":
+        params["count"] = int(params.get("count", 1))
     if run.upstream_id:
         outputs = relay.poll(run.upstream_id)
         if outputs is None:
@@ -120,9 +122,9 @@ def run_canvas(engine, services):
         except Exception as error:
             logging.warning("画布任务 %s 需核查，异常类型 %s", run.id, type(error).__name__)
             status, message, result = "review", "渠道回执或交付结果待核查，请勿重复提交。", None
-        upstream = run.upstream_id
+        task_id, upstream = run.id, run.upstream_id
         db.rollback()
-        row = db.get(CanvasRun, run.id, with_for_update=True, populate_existing=True)
+        row = db.get(CanvasRun, task_id, with_for_update=True, populate_existing=True)
         if row.status not in ("submitting", "waiting"):
             return True
         row.status, row.message, row.result, row.upstream_id = status, message, result, upstream

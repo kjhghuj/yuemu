@@ -58,8 +58,11 @@ class DiskStorage:
             raise RuntimeError("缺少临时素材作用域")
         source = file_path(key)
         remote = "temporary/" + uuid4().hex
+        try:
+            cloud = cloud_storage()
+        except ApiError:
+            raise ApiError(503, "TEMPORARY_OSS_REQUIRED", "导演需要公网素材链接，请先配置开发环境临时 OSS。") from None
         keys.append(remote)
-        cloud = cloud_storage()
         cloud.store_verified(remote, source, self.mime(key))
         return cloud.sign_download(remote, deadline)
 

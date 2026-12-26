@@ -33,9 +33,11 @@ CAPABILITIES = ("text", "image", "video", "audio")
 class Listing(BaseModel):
     model: str = Field(pattern=r"^\S+$")
     name: str = Field(pattern=r"\S")
-    capability: Literal["text", "image", "video", "audio", "other"]
+    capability: Literal["text", "image", "video", "audio", "other", "3d", "search", "upscale", "asr", "separation", "extension"]
+    director_verified: bool = False
+    director_upload: bool = False
     unit: Literal["call", "image", "second"] = "call"
-    audio_mode: Literal['synthesize', 'generate'] = 'synthesize'
+    audio_mode: Literal["synthesize", "generate"] = "synthesize"
     cost: int = Field(ge=0)
     price: int = Field(ge=0)
     published: bool = False
@@ -131,7 +133,12 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
         if (item.unit == "image" and item.capability != "image"
                 or item.unit == "second" and item.capability != "video"):
             raise ApiError(422, "RELAY_UNIT", "按张仅用于图片，按秒仅用于视频。")
-        if item.published and body.enabled and item.capability in CAPABILITIES:
+        if item.capability not in CAPABILITIES:
+            item.published = False
+        if item.capability != "text":
+            item.director_verified = False
+            item.director_upload = False
+        if item.published and body.enabled:
             if not item.price or item.name in occupied:
                 raise ApiError(422, "RELAY_PRICE", f"{item.name} 需设置售价，并使用唯一的发布名称。")
             occupied.add(item.name)
@@ -167,7 +174,8 @@ class Routing(BaseModel):
 def routing(database: DatabaseSession, admin: Admin):
     choices = [{"id": group + "::" + item["model"], "label": channel["name"] + " · " + item["model"],
                 "role": "glm" if item["capability"] == "text" else "wan"}
-               for group, channel, item in offerings(database) if item["capability"] in ("text", "video")]
+               for group, channel, item in offerings(database)
+               if item["capability"] == "video" or item["capability"] == "text" and (DEVELOPMENT or item["director_verified"])]
     return {"choices": choices, **Routing(**read_setting(database, "relay-routing")).model_dump()}
 
 

@@ -115,7 +115,8 @@ def generation_options(database: Session) -> tuple[Director, list[str], dict]:
         group, _, model = route[role].partition("::")
         channel = read_setting(database, "relay:" + group)
         item = next((m for m in channel.get("models", []) if m["model"] == model and m["capability"] == capability
-                     and (DEVELOPMENT or m["published"] and m["price"])), None)
+                     and (DEVELOPMENT or m["published"] and m["price"]
+                          and (role != "glm" or m["director_verified"]))), None)
         if not item or not channel.get("enabled") or not channel.get("encrypted_key"):
             models[role] = {"enabled": False}
             continue
@@ -147,6 +148,8 @@ def apply_model_channel(snapshot: dict, name: str, row: dict) -> None:
             snapshot["sale"] = {"unit": row["unit"], "price": row["price"], "cost": row["cost"]}
     elif row.get("group") or endpoint != ENDPOINTS[name] or model != MODELS[name][1]:
         snapshot["director_channel"] = {"endpoint": endpoint, "model": model}
+        if DEVELOPMENT and row.get("director_upload"):
+            snapshot["director_upload"] = row["provider"]
 
 
 def generation_snapshot(database: Session, owner_id: UUID, resolution: str, market: str, language: str) -> dict:

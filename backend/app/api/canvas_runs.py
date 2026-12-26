@@ -15,6 +15,9 @@ from app.config import DEVELOPMENT
 from app.database.models import CanvasRun, Project
 from app.database.session import DatabaseSession
 from app.jobs.settings import WorkerSettings
+from app.providers.wan3 import TASK_ID
+from app.providers.relay import check_duration
+from app.storage.oss import cloud_storage
 
 router = APIRouter()
 
@@ -26,6 +29,21 @@ class Target(BaseModel):
     slotId: str | None = None
 
 
+class TextPart(BaseModel):
+    type: Literal["text"]
+    text: str
+
+
+class ImagePart(BaseModel):
+    type: Literal["image_url"]
+    key: str
+
+
+class Message(BaseModel):
+    role: Literal["user", "assistant", "system"]
+    content: str | list[TextPart | ImagePart]
+
+
 class Generation(BaseModel):
     taskId: UUID
     target: Target
@@ -33,13 +51,16 @@ class Generation(BaseModel):
     model: str
     action: Literal["text", "image", "video", "audio"]
     prompt: str = ""
-    messages: list[dict] = []
+    messages: list[Message] = []
     images: list[str] = []
     videos: list[str] = []
     audios: list[str] = []
-    options: dict = {}
-    confirmed: int
+    options: dict[str, str | int | float | bool | None] = {}
     revision: str
+
+
+class Submission(Generation):
+    confirmed: int
 
 
 def snapshot(run):
@@ -73,16 +94,7 @@ def owned(database, owner, task_id, *, lock=False):
     return run
 
 
-@router.post("/canvas-runs")
-def submit(body: Generation, database: DatabaseSession, user: CurrentUser):
-    target = body.target.model_dump(mode="json", exclude_none=True)
-    payload = body.model_dump(exclude={"taskId", "target", "confirmed"})
-    lock_wallet(database, user.id)
-    prior = database.get(CanvasRun, body.taskId)
-    if prior:
-        if prior.owner_id != user.id or prior.target != target or prior.payload != payload:
-            raise ApiError(409, "MODEL_TASK_CONFLICT", "任务编号与本次生成不匹配。")
-        return snapshot(prior)
+def price_for(body, database, user):
     project = database.get(Project, body.target.projectId)
     if not project or project.owner_id != user.id:
         raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在。")
@@ -92,23 +104,51 @@ def submit(body: Generation, database: DatabaseSession, user: CurrentUser):
             break
     else:
         raise ApiError(422, "MODEL_UNAVAILABLE", "所选模型未开放，请重新选择。")
+    field = {"image": "count", "video": "seconds"}.get(body.action)
     try:
-        quantity = int(str(body.options.get({"image": "count", "video": "seconds"}[body.action], 1))) if body.action in ("image", "video") else 1
+        quantity = int(str(body.options.get(field, 1))) if field else 1
     except ValueError:
         raise ApiError(422, "MODEL_OPTIONS", "请检查数量和时长。") from None
     if quantity <= 0 or body.action == "video" and "seconds" not in body.options:
         raise ApiError(422, "MODEL_OPTIONS", "请检查数量和时长。")
-    if body.action == "image":
-        body.options["count"] = quantity
+    if (body.action == "text" and not body.messages or body.action != "text" and not body.prompt.strip()
+            or body.action != "video" and (body.videos or body.audios)
+            or body.action not in ("video", "image") and body.images):
+        raise ApiError(422, "MODEL_INPUT", "请检查生成内容和参考素材。")
+    if body.action == "video":
+        check_duration({**item, "provider": channel["provider"]}, quantity)
     units = 1 if item["unit"] == "call" else quantity
     total = item["price"] * units
-    if not DEVELOPMENT and body.action != "text":
-        from app.storage.oss import cloud_storage
+    has_image = any(isinstance(part, ImagePart) for m in body.messages if isinstance(m.content, list)
+                    for part in m.content)
+    if not DEVELOPMENT and (body.action != "text" or has_image):
         cloud_storage()
-    if total != body.confirmed or body.revision != channel["revision"]:
+    if body.revision != channel["revision"]:
         raise ApiError(409, "PRICE_CHANGED", "模型或价格发生变化，请刷新后重新确认。")
-    config = {**item, "provider": channel["provider"], "group": provider, "channel": channel["name"], "endpoint": channel["endpoint"], "display": body.model,
-              "key": channel["encrypted_key"], "units": units}
+    config = {**item, "provider": channel["provider"], "group": provider, "channel": channel["name"],
+              "endpoint": channel["endpoint"], "display": body.model, "key": channel["encrypted_key"], "units": units}
+    return config, total
+
+
+@router.post("/canvas-runs/quote")
+def quote(body: Generation, database: DatabaseSession, user: CurrentUser):
+    _, total = price_for(body, database, user)
+    return {"total": total}
+
+
+@router.post("/canvas-runs")
+def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
+    target = body.target.model_dump(mode="json", exclude_none=True)
+    payload = body.model_dump(exclude={"taskId", "target", "confirmed"})
+    lock_wallet(database, user.id)
+    prior = database.get(CanvasRun, body.taskId)
+    if prior:
+        if prior.owner_id != user.id or prior.target != target or prior.payload != payload:
+            raise ApiError(409, "MODEL_TASK_CONFLICT", "任务编号与本次生成不匹配。")
+        return snapshot(prior)
+    config, total = price_for(body, database, user)
+    if total != body.confirmed:
+        raise ApiError(409, "PRICE_CHANGED", "价格发生变化，请刷新后重新确认。")
     run = CanvasRun(id=body.taskId, owner_id=user.id, config=config, target=target, payload=payload,
                     amount=total, status="queued")
     movement(database, run, "freeze")
@@ -137,6 +177,7 @@ def cancel(task_id: UUID, database: DatabaseSession, user: CurrentUser):
 @router.get("/admin/canvas-runs")
 def list_runs(database: DatabaseSession, admin: Admin):
     return [{"id": r.id, "model": r.config["model"], "provider": r.config["provider"], "status": r.status,
+             "channel": r.config["channel"], "kind": r.config["capability"], "owner": r.owner_id,
              "upstream": r.upstream_id, "message": r.message, "created": r.created_at,
              "cost": r.config["cost"] * r.config["units"], "amount": r.amount,
              "charged": r.amount if not DEVELOPMENT and r.status == "completed" else 0}
@@ -151,5 +192,29 @@ def release(task_id: UUID, database: DatabaseSession, admin: Admin):
     movement(database, run, "unfreeze")
     run.status, run.message = "failed", "管理员核查后终止。"
     audit(database, admin, "终止画布任务", str(task_id))
+    database.commit()
+    return snapshot(run)
+
+
+class Resume(BaseModel):
+    upstream: str
+
+
+@router.post("/admin/canvas-runs/{task_id}/resume")
+def resume(task_id: UUID, body: Resume, database: DatabaseSession, admin: Admin):
+    run = database.get(CanvasRun, task_id, with_for_update=True)
+    if not run or run.status != "review":
+        raise ApiError(409, "REVIEW_REQUIRED", "只能恢复待核查任务。")
+    if run.config["provider"] == "beeftv" and run.config["capability"] != "text":
+        expected_id = str(run.id)
+    elif run.config["capability"] == "video":
+        expected_id = run.upstream_id or body.upstream
+    else:
+        raise ApiError(409, "REVIEW_REQUIRED", "同步任务没有渠道查询接口。")
+    if body.upstream != expected_id or not TASK_ID.fullmatch(expected_id):
+        raise ApiError(422, "REVIEW_REQUIRED", "请核对渠道任务号。")
+    run.upstream_id = expected_id
+    run.status, run.message, run.available_at = "waiting", None, datetime.now(UTC)
+    audit(database, admin, "恢复画布任务查询", f"{task_id} / {expected_id}")
     database.commit()
     return snapshot(run)

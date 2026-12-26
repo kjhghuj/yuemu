@@ -52,7 +52,7 @@ def save_output(storage, owner, kind, data: bytes, mime: str):
 
 
 @router.put("/{key}", status_code=204)
-async def put_media(key: str, request: Request, storage: AssetStorage, user: CurrentUser):
+async def put_media(key: str, request: Request, user: CurrentUser, storage: AssetStorage):
     mime = request.headers.get("content-type", "").split(";")[0]
     if mime not in TYPES or key.startswith("output:"):
         raise ApiError(422, "MEDIA_INPUT", "不支持的素材类型。")
@@ -68,7 +68,7 @@ async def put_media(key: str, request: Request, storage: AssetStorage, user: Cur
 
 
 @router.get("/{key}")
-def get_media(key: str, storage: AssetStorage, user: CurrentUser):
+def get_media(key: str, user: CurrentUser, storage: AssetStorage):
     try:
         data, mime = storage.read(object_key(user.id, key))
     except FileNotFoundError:

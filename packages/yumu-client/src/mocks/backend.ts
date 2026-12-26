@@ -5,7 +5,6 @@ import { nanoid } from "nanoid";
 import type { AdminLog, AdminOverview, AdminSiteSettings, AdminTransaction, AdminUser, AdminVideoJob, DirectorInfo, ModelInfo, ModelSave, Price, YumuAdminApi } from "../api/admin";
 import type { Asset, Project, RedeemCode, Transaction, User, VideoJob, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet } from "../api/types";
 import { ApiError, type YumuApi } from "../api/http";
-import { closedChannels } from "../adapters/closed";
 import { isToday, JOB_STAGES, VIDEO_LANGUAGES, VIDEO_MARKETS, VIDEO_RATIOS, VIDEO_RESOLUTIONS } from "../constants";
 
 type MockUser = User & { disabled: boolean; created_at: string };
@@ -259,7 +258,6 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
                 priced_resolutions: state.prices.filter((p) => p.model_id === model).map((p) => p.resolution),
                 markets: VIDEO_MARKETS, languages: VIDEO_LANGUAGES, resolutions: VIDEO_RESOLUTIONS, ratios: VIDEO_RATIOS };
         },
-        directorChannel: closedChannels,
         async directorChat() { throw new ApiError(503, "演示模式没有接入 AI 导演。"); },
         async directorPreview() { throw new ApiError(503, "演示模式没有接入 AI 导演。"); },
         async quoteVideo(request) {

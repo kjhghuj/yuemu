@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.api.errors import ErrorResponse
 from app.auth.session import CurrentUser
+from app.config import ENVIRONMENT
 from app.database.models import RechargeProduct, VideoJob, Wallet, WalletTransaction
 from app.database.session import DatabaseSession
 from app.redemption.codes import redeem_code
@@ -54,6 +55,8 @@ def get_wallet(response: Response, database: DatabaseSession, user: CurrentUser)
 
 @router.get("/products", operation_id="listProducts")
 def list_products(database: DatabaseSession, user: CurrentUser) -> list[ProductResponse]:
+    if ENVIRONMENT != "production":
+        return []
     products = database.scalars(
         select(RechargeProduct).where(RechargeProduct.purchase_url.is_not(None)).order_by(RechargeProduct.price_fen)
     )

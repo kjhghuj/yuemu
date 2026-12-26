@@ -11,6 +11,7 @@ from app.api.director_settings import ChannelInput, list_models
 from app.providers.director_channel import DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint, public_address
 from app.providers.glm import DirectorContentFiltered, DirectorRejected, DirectorResponseError, director_events, request_director_json
+from app.providers.relay import Relay
 from app.providers.wan3 import VideoRejected, Wan3Client, Wan3SubmissionUnknown
 
 
@@ -312,3 +313,64 @@ class GlmProtocolTest(unittest.TestCase):
             video_url="https://media.example/source.mp4",
             image_urls=("https://media.example/product.jpg",),
         )
+
+
+class RelayProtocolTest(unittest.TestCase):
+    def setUp(self):
+        self.client = httpx.Client()
+        self.addCleanup(self.client.close)
+        self.responses = []
+        self.requests = []
+
+        def handle(request):
+            self.requests.append(request)
+            return self.responses.pop(0)
+
+        self.enterContext(patch("app.providers.endpoint.public_address", return_value="192.0.2.1"))
+        self.enterContext(patch("app.providers.endpoint.httpx.Client", side_effect=lambda **kwargs:
+                                client_type(transport=httpx.MockTransport(handle), **kwargs)))
+        client_type = type(self.client)
+        self.options = {"seconds": "6", "resolution": "720p", "ratio": "16:9"}
+
+    def relay(self, provider):
+        return Relay(self.client, "test-key", {
+            "provider": provider, "endpoint": "https://relay.example/v1", "model": "video",
+        })
+
+    def test_beef_preserves_task_ref_and_waits_for_delivery(self):
+        relay = self.relay("beeftv")
+        self.responses.extend([
+            httpx.Response(202, json={"status": "queued"}),
+            httpx.Response(200, json={"status": "in_progress", "error": {"code": "media_delivery_pending"}}),
+            httpx.Response(200, json={"status": "failed", "error": {"user_message": "输入格式错误"}}),
+        ])
+        ref = str(uuid4())
+        self.assertEqual(relay.video(ref, "测试", [], self.options), ref)
+        self.assertEqual(json.loads(self.requests[0].content)["task_ref"], ref)
+        self.assertIsNone(relay.poll(ref))
+        self.assertEqual(self.requests[-1].url.path, "/v1/media/tasks/" + ref)
+        with self.assertRaisesRegex(VideoRejected, "输入格式错误"):
+            relay.poll(ref)
+
+    def test_g7_upload_and_submit_file_id(self):
+        relay = self.relay("g7zy")
+        self.responses.extend([
+            httpx.Response(200, json={"files": [{"upload_url": "https://upload.example/file"}]}),
+            httpx.Response(200, json={"file_id": "product"}),
+            httpx.Response(202, json={"id": "vid_1", "status": "processing"}),
+        ])
+        refs = relay.prepare([(b"sample", "image/png")])
+        self.assertEqual(relay.video("order_1", "测试", refs, self.options), "vid_1")
+        self.assertNotIn("authorization", self.requests[1].headers)
+        self.assertEqual(self.requests[1].content, b"sample")
+        self.assertEqual(self.requests[2].headers["Idempotency-Key"], "order_1")
+        self.assertEqual(json.loads(self.requests[2].content)["files"], [{"file_id": "product"}])
+
+    def test_savorheart_redirect_never_forwards_key(self):
+        self.responses.extend([
+            httpx.Response(302, headers={"location": "https://media.example/final"}),
+            httpx.Response(200, content=b"result", headers={"content-type": "video/mp4"}),
+        ])
+        self.assertEqual(self.relay("savorheart").read_output({"task": "vid_1"}), (b"result", "video/mp4"))
+        self.assertIn("authorization", self.requests[0].headers)
+        self.assertNotIn("authorization", self.requests[1].headers)

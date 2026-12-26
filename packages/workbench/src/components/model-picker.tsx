@@ -1,3 +1,4 @@
+import { channels } from "@workbench/services/channels/runtime";
 import { modelCapabilityLabels } from "@workbench/constant/labels";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -166,6 +167,7 @@ export function ModelPicker({ id, config, value, onChange, capability, className
 
 function emptyModelLabel(config: AiConfig, capability?: ModelCapability) {
     const label = capability ? modelCapabilityLabels[capability] : "";
+    if (channels?.managed) return `暂无可用的${label}模型，请联系管理员在「模型中转站」配置`;
     if (capability && config.models.length) return `请先在渠道里为${label}指定模型`;
     return config.models.length ? `暂无匹配的${label}模型` : "请先到配置里添加渠道和模型";
 }

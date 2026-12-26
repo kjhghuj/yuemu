@@ -109,7 +109,10 @@ def director_session(body: VideoQuoteInput, storage: OssStorage, inputs):
         with temporary_media(), TemporaryDirectory(prefix="yumu-director-") as temp, httpx.Client(
             timeout=settings.request_timeout_seconds, trust_env=False,
         ) as client:
-            services = DirectorServices(settings, storage, client, keys=config["keys"], channel=config.get("director_channel"))
+            services = DirectorServices(
+                settings, storage, client, keys=config["keys"], channel=config.get("director_channel"),
+                upload_provider=config.get("director_upload"),
+            )
             yield services, assets, Path(temp), prefix, deadline, config
     except DirectorContentFiltered:
         raise ApiError(422, "DIRECTOR_FILTERED", "导演模型内容审核未通过，请调整素材或要求。") from None
@@ -169,8 +172,8 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs):
                 '只输出 JSON，先写 reply，再写 questions 和 brief。格式为 {"reply":"中文回复","questions":[{"question":"待确认事项","options":["方案甲","方案乙"]}],"brief":"完整创作要求"}。'
             ),
             instruction=json.dumps(packet, ensure_ascii=False),
-            video_url=publish_proxy(storage, prefix, proxy, deadline),
-            image_urls=[director_url(storage, a.object_key, deadline) for a in assets[1:]],
+            video_url=publish_proxy(services, prefix, proxy, deadline),
+            image_urls=[director_url(services, a.object_key, deadline) for a in assets[1:]],
         )
         yield {"type": "status", "text": "导演正在分析镜头和商品细节…"}
         for result in events:

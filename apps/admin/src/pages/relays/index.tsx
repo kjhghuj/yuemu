@@ -1,11 +1,12 @@
+import { CanvasRuns } from "./components/canvas-runs";
 import { useEffect, useState } from "react";
 import { Check, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
-import { loadRouting, saveRouting, type RelayRouting, relayRequest, type Relay, type RelayModel } from "@infinite-canvas/yumu-client";
+import { development, loadRouting, saveRouting, type RelayRouting, relayRequest, type Relay, type RelayModel } from "@infinite-canvas/yumu-client";
 
-const types = { text: "文本", image: "图片", video: "视频", audio: "音频", other: "其他 / 待分类" };
+const types = { text: "文本", image: "图片", video: "视频", audio: "音频", other: "待分类", "3d": "3D", search: "联网搜索", upscale: "超分", asr: "语音识别", separation: "音频分离", extension: "其他专用入口" };
 const newModel = (model: string): RelayModel => ({
     model, name: model, capability: "other", price: 0, cost: 0, unit: "call", published: false,
 });
@@ -49,7 +50,7 @@ export default function RelaysPage() {
             </div>
             {routing && <fieldset disabled={busy} className="space-y-2">
                 <legend className="text-sm font-medium">电商导演与视频生成</legend>
-                <p className="text-xs text-muted-foreground">先保存渠道，再选择支持视频理解的文本模型和支持参考视频的生成模型。选择中转站后使用对应渠道的模型售价，每张电商订单按次或按原片秒数结算。</p>
+                <p className="text-xs text-muted-foreground">先保存渠道，再选择支持视频理解的文本模型和支持参考视频的生成模型。测试与生产仅列出已验证导演能力的文本模型。选择中转站后使用对应渠道的模型售价，每张电商订单按次或按原片秒数结算。</p>
                 <div className="flex flex-wrap items-end gap-4">
                     {(["glm", "wan"] as const).map((role) => <label key={role} className="grid gap-1 text-sm">
                         {role === "glm" ? "导演" : "视频"}
@@ -71,6 +72,7 @@ export default function RelaysPage() {
                     })}>保存电商模型</Button>
                 </div>
             </fieldset>}
+            <CanvasRuns />
             <nav className="flex flex-wrap gap-4 border-b border-border">
                 {rows.map((item, i) => (
                     <button key={item.id} disabled={busy} aria-pressed={index === i} className="border-b-2 border-transparent py-2 text-sm text-muted-foreground aria-pressed:border-primary aria-pressed:text-foreground"
@@ -129,6 +131,14 @@ export default function RelaysPage() {
                                     const capability = e.target.value as RelayModel["capability"];
                                     change(m, { capability, unit: capability === "image" ? "image" : capability === "video" ? "second" : "call", published: false });
                                 }}>{Object.entries(types).map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select>
+                                    {m.capability === "text" && <label className="flex items-center gap-1 text-xs">
+                                        <Switch checked={!!m.director_verified} onCheckedChange={(director_verified) => change(m, { director_verified })} />
+                                        已验证导演能力
+                                    </label>}
+                                    {development && m.capability === "text" && <label className="flex items-center gap-1 text-xs">
+                                        <Switch checked={!!m.director_upload} onCheckedChange={(director_upload) => change(m, { director_upload })} />
+                                        导演令牌支持直传
+                                    </label>}
                                     {row.provider === "beeftv" && m.capability === "audio" &&
                                         <select className="bg-background" aria-label="音频操作" value={m.audio_mode || "synthesize"}
                                             onChange={(e) => change(m, { audio_mode: e.target.value as RelayModel["audio_mode"] })}>
@@ -139,7 +149,7 @@ export default function RelaysPage() {
                                     <option value="call">次</option>{m.capability === "image" && <option value="image">张</option>}{m.capability === "video" && <option value="second">秒</option>}
                                 </select></td>
                                 {(["cost", "price"] as const).map((key) => <td key={key}><Input className="w-24" aria-label={key === "cost" ? "采购价" : "售价"} type="number" min="0" value={m[key]} onChange={(e) => change(m, { [key]: Number(e.target.value) })} /></td>)}
-                                <td><Switch aria-label={"发布 " + m.name} checked={m.published} disabled={m.capability === "other"} onCheckedChange={(published) => change(m, { published })} /></td>
+                                <td><Switch aria-label={"发布 " + m.name} checked={m.published} disabled={!(["text", "image", "video", "audio"].includes(m.capability))} onCheckedChange={(published) => change(m, { published })} /></td>
                             </tr>)}</tbody>
                     </table>
                     {!row.models.length && <p className="py-8 text-center text-sm text-muted-foreground">填写密钥后拉取列表，或手动添加模型。</p>}

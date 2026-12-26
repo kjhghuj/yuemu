@@ -52,17 +52,19 @@ const tasks: NonNullable<ModelAdapter["tasks"]> = {
 async function submit(action: ModelTask["action"], call: ModelCall, input: Record<string, unknown>, options?: ModelRequestOptions) {
     const offer = offers.find((m) => m.group === call.groupId && m.model === call.model && m.capability === action);
     if (!offer || !options?.taskId || options.target?.page !== "canvas") throw new ModelExecutionError("MODEL_CONFIG_MISSING");
-    const params = input.options as { count?: number; seconds?: string } | undefined;
-    const units = offer.unit === "second" ? Number(params?.seconds) : offer.unit === "image" ? params?.count ?? 1 : 1;
-    const confirmed = offer.price * units;
-    if (!development && !window.confirm("使用 " + offer.model + " 生成，本次费用 ¥" + (confirmed / 100).toFixed(2) + "，确认提交？")) {
+    const request = {
+        ...input, action, model: call.model, group: call.groupId, revision: offer.revision,
+        taskId: options.taskId, target: options.target,
+    };
+    const { total: confirmed } = await relayRequest<{ total: number }>("/canvas-runs/quote", request, "POST", options.signal);
+    const amount = "¥" + (confirmed / 100).toFixed(2);
+    const price = development ? "平台报价 " + amount + "，开发余额不扣款，中转站可能收费" : "本次费用 " + amount;
+    if (!window.confirm("使用 " + offer.model + " 生成，" + price + "，确认提交？")) {
         throw new ModelExecutionError("MODEL_TASK_CANCELLED");
     }
     await options.beforeSubmit?.();
     options.signal?.throwIfAborted();
-    const receipt = relayRequest<Snapshot>("/canvas-runs", {
-        ...input, action, model: call.model, group: call.groupId, revision: offer.revision, confirmed, taskId: options.taskId, target: options.target,
-    });
+    const receipt = relayRequest<Snapshot>("/canvas-runs", { ...request, confirmed });
     options.onTaskSubmission?.(receipt);
     try {
         assertModelTaskTarget(await receipt, options.taskId, options.target);

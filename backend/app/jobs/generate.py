@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import httpx
 from sqlalchemy.orm import Session
 
+from app.api.errors import ApiError
 from app.database.models import Asset, ProviderAttempt, Quote, VideoSegment
 from app.director.delivery_review import audit_delivery_clip
 from app.director.drafts import DirectorSettings
@@ -32,6 +33,7 @@ class DirectorServices:
     client: httpx.Client
     keys: dict[str, str] = field(default_factory=dict, kw_only=True, repr=False)
     channel: dict | None = field(default=None, kw_only=True)
+    upload_provider: str | None = field(default=None, kw_only=True)
 
     @property
     def director_key(self) -> str | DirectorChannel:
@@ -56,6 +58,7 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
     services = replace(
         services, keys=job.generation_config.get("keys", {}),
         channel=job.generation_config.get("director_channel"),
+        upload_provider=job.generation_config.get("director_upload"),
         wan_channel={**job.generation_config.get("wan_channel", {}), "video_mode": quote.video_mode},
     )
     if len(assets) < 2:
@@ -113,9 +116,9 @@ def prepare_plan_media(
     paths = _download_assets(services.storage, assets, folder)
     plan = prepare_video_plan(
         services.client, services.director_key, source=paths[0],
-        product_paths=paths[1:], product_image_urls=_image_urls(services.storage, assets[1:], deadline),
+        product_paths=paths[1:], product_image_urls=_image_urls(services, assets[1:], deadline),
         workdir=folder, settings=settings,
-        publish_review_video=lambda path: publish_proxy(services.storage, prefix, path, deadline),
+        publish_review_video=lambda path: publish_proxy(services, prefix, path, deadline),
         asr_model_dir=services.settings.asr_model_dir,
         draft_attempts=services.settings.step_attempts,
     )
@@ -229,8 +232,8 @@ def _poll_segment(
     review = audit_delivery_clip(
         services.client, services.director_key, clip=clip, review=technical,
         edit_spec=segment.edit_spec, voiceover=segment.voiceover, language=quote.language,
-        image_urls=_image_urls(services.storage, images, deadline), workdir=folder,
-        publish_proxy=lambda proxy: publish_proxy(services.storage, prefix, proxy, deadline),
+        image_urls=_image_urls(services, images, deadline), workdir=folder,
+        publish_proxy=lambda proxy: publish_proxy(services, prefix, proxy, deadline),
         asr_model_dir=services.settings.asr_model_dir,
     )
     if review["decision"] == "retry":
@@ -276,18 +279,28 @@ def _download_assets(storage: OssStorage, assets: tuple[Asset, ...], folder: Pat
     return tuple(paths)
 
 
-def director_url(storage, key, deadline):
-    return storage.external(key, deadline) if DEVELOPMENT else storage.sign_download(key, deadline)
+def director_url(services: DirectorServices, key, deadline):
+    storage = services.storage
+    if not DEVELOPMENT:
+        return storage.sign_download(key, deadline)
+    if not services.upload_provider:
+        return storage.external(key, deadline)
+    relay = Relay(services.client, model_key(services.keys, "glm"),
+                  {**services.channel, "provider": services.upload_provider})
+    try:
+        return relay.upload(*storage.read(key), as_url=True)
+    except Exception as error:
+        raise ApiError(502, "DIRECTOR_UPLOAD_FAILED", "导演渠道上传失败，请检查当前令牌的素材权限。") from error
 
 
-def _image_urls(storage: OssStorage, assets: tuple[Asset, ...], deadline: datetime) -> tuple[str, ...]:
-    return tuple(director_url(storage, asset.object_key, deadline) for asset in assets)
+def _image_urls(services: DirectorServices, assets: tuple[Asset, ...], deadline: datetime) -> tuple[str, ...]:
+    return tuple(director_url(services, asset.object_key, deadline) for asset in assets)
 
 
-def publish_proxy(storage: OssStorage, prefix: str, path: Path, deadline: datetime) -> str:
+def publish_proxy(services: DirectorServices, prefix: str, path: Path, deadline: datetime) -> str:
     key = f"{prefix}/{path.name}"
-    storage.store_checked(key, path, "video/mp4", path.stat().st_size)
-    return director_url(storage, key, deadline)
+    services.storage.store_checked(key, path, "video/mp4", path.stat().st_size)
+    return director_url(services, key, deadline)
 
 
 def _schedule_segment(

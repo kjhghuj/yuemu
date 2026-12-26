@@ -1,4 +1,4 @@
-import { development } from "@infinite-canvas/yumu-client";
+import { development, environment } from "@infinite-canvas/yumu-client";
 import { Wallet } from "lucide-react";
 import { formatFen, useWalletStore } from "@infinite-canvas/yumu-client";
 
@@ -9,13 +9,13 @@ export function WalletStats() {
     return (
         <dl className="grid gap-6 sm:grid-cols-2">
             <div>
-                <dt className="flex items-center gap-1.5 text-sm text-muted-foreground"><Wallet className="size-4" />可用余额</dt>
+                <dt className="flex items-center gap-1.5 text-sm text-muted-foreground"><Wallet className="size-4" />{environment === "test" ? "测试余额（虚拟）" : "可用余额"}</dt>
                 <dd className="mt-2 text-3xl font-semibold tabular-nums">{development ? "无限余额" : formatFen(availableFen)}</dd>
             </div>
             <div>
                 <dt className="text-sm text-muted-foreground">冻结金额</dt>
                 <dd className="mt-2 text-3xl font-semibold tabular-nums">{formatFen(frozenFen)}</dd>
-                <p className="mt-2 text-xs leading-5 text-muted-foreground">生成中的任务会暂时冻结费用，完成后结算，失败或超时自动退回。</p>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">{development ? "开发环境不冻结或扣减平台余额。" : "生成时冻结报价，交付后结算，明确失败后退回。回执不明时由管理员核查。"}</p>
             </div>
         </dl>
     );

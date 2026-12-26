@@ -1,6 +1,4 @@
 // 后端接口统一入口：所有请求带 /api/v1 前缀，已登录时附带令牌。
-import type { ModelChannel } from "@infinite-canvas/shared/channels";
-import type { ChannelAdapter } from "@infinite-canvas/workbench/services/channels/runtime";
 import type { YumuAdminApi } from "./admin";
 import type { DirectorPreview, DirectorReply, DirectorTurn } from "./types";
 import type {
@@ -60,7 +58,6 @@ export type YumuApi = {
     listAssets(): Promise<Asset[]>;
     getVideoOptions(): Promise<VideoOptions>;
     quoteVideo(request: VideoQuoteRequest): Promise<VideoQuote>;
-    directorChannel: ChannelAdapter;
     directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[] }, update: (event: ChatUpdate) => void, signal?: AbortSignal): Promise<DirectorReply>;
     directorPreview(body: VideoQuoteRequest, signal?: AbortSignal): Promise<DirectorPreview>;
     createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
@@ -73,18 +70,6 @@ export type YumuApi = {
     listProducts(): Promise<RechargeProduct[]>;
     getSiteSettings(): Promise<SiteSettings>;
 };
-
-type DirectorSettings = { endpoint: string; model: string; has_api_key: boolean };
-
-function directorChannels(settings: DirectorSettings): ModelChannel[] {
-    return [{
-        id: "director", name: "电商导演", baseUrl: settings.endpoint,
-        groups: [{
-            id: "personal", name: "个人渠道", apiKey: "", hasApiKey: settings.has_api_key,
-            models: [{ name: settings.model, capability: "text" }],
-        }],
-    }];
-}
 
 const statusMessages: Record<number, string> = {
     400: "请求有误，请检查后重试。",
@@ -169,21 +154,6 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         listAssets: () => request("GET", "/assets"),
         getVideoOptions: () => request("GET", "/videos/options"),
         quoteVideo: (body) => request("POST", "/videos/quote", body),
-        directorChannel: {
-            load: async () => directorChannels(await request<DirectorSettings>("GET", "/videos/director/settings")),
-            listModels: (channel, group, _format, signal) => request("POST", "/videos/director/models", {
-                endpoint: channel.baseUrl, api_key: group.apiKey || undefined,
-            }, signal),
-            save: async ([channel]) => {
-                const group = channel?.groups[0];
-                const settings = channel && group
-                    ? await request<DirectorSettings>("PUT", "/videos/director/settings", {
-                        endpoint: channel.baseUrl, api_key: group.apiKey || undefined, model: group.models[0]?.name,
-                    })
-                    : await request<DirectorSettings>("DELETE", "/videos/director/settings");
-                return directorChannels(settings);
-            },
-        },
         directorChat: async (body, update, signal) => readChat(await requestResponse("POST", "/videos/director/chat", body, signal), update),
         directorPreview: (body, signal) => request("POST", "/videos/director/preview", body, signal),
         createJob: (quoteId, idempotencyKey, previewId) => request("POST", "/videos/jobs", {

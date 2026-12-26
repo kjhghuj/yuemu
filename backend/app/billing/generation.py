@@ -12,6 +12,7 @@ from app.database.models import Asset, DirectorPreview, Order, PriceRule, Projec
 from app.editing.timeline import TimelineError, VideoMode, required_segment_count
 from app.jobs.policy import generation_snapshot, missing_model_keys
 from app.jobs.segments import attach_plan
+from app.providers.relay import check_duration
 
 QUOTE_LIFETIME = timedelta(minutes=10)
 
@@ -25,7 +26,10 @@ def generation_inputs(database: Session, owner_id: UUID, project_id: UUID, asset
         raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在或已删除。")
 
     config = generation_snapshot(database, owner_id, resolution, market, language)
-    return config, _validate_inputs(database, owner_id, asset_ids, config["video_mode"])
+    assets = _validate_inputs(database, owner_id, asset_ids, config["video_mode"])
+    if config["video_mode"] == "happywan":
+        check_duration(config["wan_channel"], (assets[0].duration_ms + 999) // 1000)
+    return config, assets
 
 
 def preview_inputs(asset_ids: list[UUID], market: str, language: str, resolution: str, ratio: str, brief: str,

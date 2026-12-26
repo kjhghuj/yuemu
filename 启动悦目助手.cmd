@@ -4,7 +4,7 @@ r"""
 @echo off
 setlocal
 cd /d "%~dp0"
-title Yumu Assistant
+title Yumu Assistant %~1
 if not exist "backend\.venv\Scripts\python.exe" (
     echo Missing backend\.venv. See README-Windows.md
     pause
@@ -43,7 +43,7 @@ BACKEND = ROOT / "backend"
 DB = "yumu-postgres-dev"
 services = {}
 PROFILES = {"development": ("开发", "yumu_dev", 3000, 8000),
-            "test": ("测试", "yumu_test", 3100, 8100),
+            "test": ("测试", "yumu_test", 3100, 8180),
             "production": ("生产", "yumu_prod", 3200, 8200)}
 
 
@@ -207,7 +207,8 @@ def main():
     services["视频 Worker"] = subprocess.Popen([sys.executable, "-m", "app.jobs.worker"], cwd=BACKEND, env=env)
     print(f"\n前台  {home}\n后台  {home}admin/")
     print("请保留此窗口，按 Ctrl+C 停止本次启动的服务。")
-    webbrowser.open(home)
+    if "--no-browser" not in sys.argv:
+        webbrowser.open(home)
     while True:
         check_processes()
         time.sleep(1)
@@ -228,6 +229,22 @@ mode = {"": "development", "1": "development", "2": "test", "3": "production"}.g
 if mode not in PROFILES:
     sys.exit("未知环境")
 label, _, port, api_port = PROFILES[mode]
+if sys.argv[2:3] == ["--first-admin"]:
+    if mode == "development":
+        sys.exit("开发环境已提供管理员。")
+    env = prepare_profile(mode)
+    email = input(f"请输入已经登录过{label}环境的首位管理员邮箱：").strip().lower()
+    with psycopg.connect(host="127.0.0.1", dbname=env["YUMU_DB_NAME"], user=env["YUMU_DB_USER"],
+                         password=env["YUMU_DB_PASSWORD"]) as conn:
+        conn.execute("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE")
+        if conn.execute("SELECT 1 FROM users WHERE is_admin").fetchone():
+            sys.exit("本环境已有管理员。")
+        if not conn.execute("UPDATE users SET is_admin=true WHERE email=%s AND NOT is_disabled RETURNING id",
+                            (email,)).fetchone():
+            sys.exit("该邮箱未在当前环境完成登录或账号已停用。")
+    print(f"已设置{label}环境首位管理员。")
+    sys.exit(0)
+
 with (BACKEND / f".venv/yumu-{mode}.lock").open("a+b") as lock:
     try:
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)

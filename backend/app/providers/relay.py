@@ -5,8 +5,24 @@ import re
 from contextlib import contextmanager
 from hashlib import sha256
 
+import httpx
+
+from app.api.errors import ApiError
 from app.providers.endpoint import public_stream
 from app.providers.wan3 import TASK_ID, VideoRejected, Wan3Client, Wan3Status, Wan3SubmissionUnknown
+
+
+def check_duration(channel, seconds):
+    # 已确认的上游协议限制。其他模型以实际渠道返回为准。
+    spans = {
+        ("savorheart", "happywan"): (10, 45),
+        ("savorheart", "wan-3.0"): (3, 15),
+        ("beeftv", "happywan"): (2, 45),
+        ("g7zy", "jw-happywan"): (4, 45),
+    }
+    span = spans.get((channel.get("provider"), channel["model"]))
+    if span and not span[0] <= seconds <= span[1]:
+        raise ApiError(422, "MODEL_DURATION", f"所选模型支持 {span[0]} 至 {span[1]} 秒，请调整时长或更换模型。")
 
 
 class Relay(Wan3Client):
@@ -29,7 +45,7 @@ class Relay(Wan3Client):
             r.raise_for_status()
             return r
 
-    def upload(self, data, mime):
+    def upload(self, data, mime, *, as_url=False):
         name = "reference" + (mimetypes.guess_extension(mime) or "." + mime.split("/")[1])
         kind = mime.split("/")[0]
         if self.provider == "savorheart":
@@ -47,7 +63,7 @@ class Relay(Wan3Client):
             r.read()
             r.raise_for_status()
             if self.provider == "g7zy":
-                return r.json()["file_id"]
+                return r.json()["reference_url" if as_url else "file_id"]
         return self.request("/media/uploads/complete", {"ticket": slot["ticket"]}).json()["url"]
 
     def prepare(self, media):
@@ -78,7 +94,7 @@ class Relay(Wan3Client):
         ratio = options.get("ratio")
         try:
             if self.provider == "beeftv":
-                frames = bool(references and options.get("mode") == "frames")
+                frames = options.get("mode") == "frames" and bool(references) and all(k == "image" for k, _ in references)
                 operation = "image_to_video" if frames else "reference_to_video" if references else "text_to_video"
                 params = {"duration": seconds, "resolution": resolution, "ratio": ratio,
                           "generate_audio": options.get("generateAudio", True)}
@@ -129,15 +145,20 @@ class Relay(Wan3Client):
             urls = re.findall(r'https://[^\s<>"()]+', content)
             return [{"url": next((u for u in urls if ".mp3" in u or ".wav" in u), urls[0])}]
         params = {k: options[k] for k in ("voice", "speed", "instructions") if options.get(k)}
+        if params.get("speed"):
+            params["speed"] = float(params["speed"])
         if options.get("format"):
             params["response_format"] = options["format"]
         response = self.request("/audio/speech", {"model": self.model, "input": prompt, **params})
         return [{"bytes": response.content, "mime": response.headers["content-type"]}]
 
     def check_failure(self, body):
-        if body.get("status") in ("failed", "cancelled", "canceled", "expired") or body.get("error"):
-            raise VideoRejected(self._reason(body) or self._reason({"message": body.get("error_message")})
-                                or "渠道生成失败。")
+        status = body.get("status")
+        if status in ("failed", "cancelled", "canceled", "expired") or not status and body.get("error"):
+            detail = body.get("error")
+            reason = detail.get("user_message") if isinstance(detail, dict) else None
+            raise VideoRejected(self._reason({"message": reason}) or self._reason(body)
+                                or self._reason({"message": body.get("error_message")}) or "渠道生成失败。")
 
     def poll(self, task_id):
         if not TASK_ID.fullmatch(task_id):
