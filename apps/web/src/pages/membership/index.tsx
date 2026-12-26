@@ -4,7 +4,7 @@ import { Crown, Gem, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { api, ApiError, formatFen, useAuthStore, useWalletStore, useSiteStore, type MemberOrder, type MemberPart,
+import { api, ApiError, formatFen, getToken, useAuthStore, useWalletStore, useSiteStore, type MemberOrder, type MemberPart,
     type MemberEntry, type MemberPlan, type MemberTerms, type MemberReceipt } from "@infinite-canvas/yumu-client";
 
 type Account = { current?: MemberTerms; ends?: string; credit: number; plans: MemberPlan[]; orders: MemberOrder[]; entries: MemberEntry[] };
@@ -53,23 +53,29 @@ export default function MembershipPage() {
         return () => { active = false; };
     }, [user?.id, revision, owner]);
     async function run(fn: () => Promise<void>) {
+        const token = getToken();
         setBusy(true);
         try { await fn(); }
-        catch (e) { toast.error(e instanceof Error ? e.message : "请稍后重试"); }
+        catch (e) { if (token === getToken()) toast.error(e instanceof Error ? e.message : "请稍后重试"); }
         finally { setBusy(false); }
     }
     function estimate(intent: Intent) {
         void run(async () => {
+            const token = getToken();
+            setPreview(undefined);
             const result = await api.service<Preview>("/membership/preview", intent);
-            if (user?.id !== useAuthStore.getState().user?.id) return;
+            if (token !== getToken() || user?.id !== useAuthStore.getState().user?.id) return;
+            setCode(intent.code ?? "");
             setPreview({ ...result, intent, request: crypto.randomUUID() });
             document.getElementById("membership-top")?.scrollIntoView();
         });
     }
     async function confirm(p: Preview) {
+        const token = getToken();
         try {
             await api.service("/membership/confirm", { ...p.intent, request:p.request, receipt:p.receipt });
         } catch (e) {
+            if (token !== getToken()) return;
             if (e instanceof ApiError && e.status < 500) {
                 if (e.status === 409) reload(n => n + 1);
                 throw e;
@@ -77,6 +83,7 @@ export default function MembershipPage() {
             const result = await api.service<{id:string|null}>("/membership/requests/" + p.request);
             if (!result.id) throw new Error("尚未查到订单，请用当前确认页重试");
         }
+        if (token !== getToken()) return;
         setPreview(undefined);
         setCode("");
         reload(n => n + 1);
@@ -112,7 +119,7 @@ export default function MembershipPage() {
             {account.current ? <Benefits terms={account.current} /> : <h2>普通用户</h2>}
             {account.ends && <p>有效期至 {date(account.ends)}（北京时间）</p>}
             <p>会员专用余额 {formatFen(account.credit)} · 仅抵扣会员费，手动续费</p>
-            <div className="flex flex-wrap gap-2"><Input id="redeem-member" className="max-w-xs" placeholder="输入会员码" autoComplete="off" value={code} onChange={e => {setCode(e.target.value); setPreview(undefined);}} />
+            <div className="flex flex-wrap gap-2"><Input id="redeem-member" className="max-w-xs" placeholder="输入会员码" autoComplete="off" disabled={busy} value={code} onChange={e => {setCode(e.target.value); setPreview(undefined);}} />
                 <Button disabled={busy || !code.trim()} variant="outline" onClick={() => estimate({code:code.trim()})}>预览兑换</Button>
                 <Button variant="ghost" asChild><Link to="/recharge#redeem-code">兑换充值码</Link></Button></div>
         </section>
