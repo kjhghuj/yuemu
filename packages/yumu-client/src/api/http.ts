@@ -72,7 +72,6 @@ export type YumuApi = {
     listAnalyses(projectId: string, nodeId: string): Promise<DirectorTask[]>;
     watchAnalysis(id: string, update: (task: DirectorTask) => void, signal: AbortSignal): Promise<void>;
     resumeAnalysis(id: string, version: number): Promise<DirectorTask>;
-    directorPreview(body: VideoQuoteRequest, signal?: AbortSignal): Promise<DirectorPreview>;
     createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
     listOutputs(): Promise<VideoOutput[]>;
@@ -180,7 +179,6 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
                 return task.status !== "queued" && task.status !== "running";
             }, "连接中断，正在恢复导演进度…");
         },
-        directorPreview: (body, signal) => request("POST", "/videos/director/preview", body, signal),
         createJob: (quoteId, idempotencyKey, previewId) => request("POST", "/videos/jobs", {
             quote_id: quoteId, idempotency_key: idempotencyKey, preview_id: previewId,
         }),

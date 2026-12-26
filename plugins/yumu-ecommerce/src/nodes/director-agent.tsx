@@ -1,9 +1,11 @@
 import { Bot, MessageSquare, MoveUpRight } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CanvasNodeContentProps, CanvasNodeDefinition, Position } from "@infinite-canvas/plugin-sdk";
+import { AnalysisProgress } from "../components/analysis-progress";
+import { matches, useAnalysis } from "../lib/analysis";
 import { DirectorPopover } from "../components/director-panel";
 import { directorContext, generationInput } from "../lib/generation";
-import { read, type GeneratorData } from "../lib/node-data";
+import { save, errorMessage, read, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 
 function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
@@ -18,6 +20,24 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
         if (command && command !== last.current) openPlan.current?.();
         last.current = command;
     }, [command]);
+    const { task, running, errors } = useAnalysis(ctx, node.id);
+    const [writeError, setWriteError] = useState("");
+    const applying = useRef<string | null>(null);
+    useEffect(() => {
+        if (!task || task.status !== "completed" || !task.result?.preview_id || applying.current === task.id) return;
+        const latest = read<GeneratorData>(ctx.getNode(node.id));
+        if (latest.analysisId !== task.id || latest.appliedAnalysisId === task.id || !matches(ctx, task)) return;
+        applying.current = task.id;
+        const { context, brief } = task.source;
+        const messages = latest.director?.context === context ? latest.director.messages : [];
+        void save<GeneratorData>(ctx, {
+            director: { context, messages, brief, preview: task.result },
+            appliedAnalysisId: task.id,
+        }, ctx.scope.signal).then(() => setWriteError("")).catch(error => {
+            applying.current = null;
+            if (!ctx.scope.signal.aborted) setWriteError(errorMessage(error));
+        });
+    }, [task, node.id, ctx]);
     const session = read<GeneratorData>(node).director;
     const current = session?.context === directorContext(request) ? session : undefined;
     const ready = request.video_asset_id && request.image_asset_ids.length;
@@ -36,12 +56,14 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
                     <Bot className="size-4 shrink-0" /><span className="truncate">{node.title}</span>
                     <MoveUpRight className="ml-auto size-4 shrink-0 opacity-60 group-hover/agent:opacity-100" />
                 </span>
+                {task && (running || task.status !== "completed") ?
+                    <AnalysisProgress task={task} compact theme={theme} error={errors[task.id]} /> :
                 <span className="flex min-h-0 w-full flex-1 overflow-y-auto gap-2 rounded-xl px-3" style={{ background: theme.node.panel }}>
                     <MessageSquare className="size-4 shrink-0" />
                     <span className="whitespace-pre-wrap break-all leading-5">{current?.edits?.join("\n") || current?.preview?.segments.map(s => s.prompt || s.issue).join("\n") || current?.messages.at(-1)?.text || "点击与导演对话或审核提示词"}</span>
-                </span>
+                </span>}
                 <span className="truncate" style={{ color: theme.node.muted }}>
-                    {current?.preview?.video_mode === "happywan" ? "已预览全片方案" : current?.preview ? `已预览 ${current.preview.segments.length} 段分镜` : ready ? `参考视频 · ${request.image_asset_ids.length} 张商品图` : "请连接参考视频和商品图"}
+                    {writeError || (running ? "查看实时分镜" : current?.preview?.video_mode === "happywan" ? "已预览全片方案" : current?.preview ? `已预览 ${current.preview.segments.length} 段分镜` : ready ? `参考视频 · ${request.image_asset_ids.length} 张商品图` : "请连接参考视频和商品图")}
                 </span>
             </button>
         </DirectorPopover>

@@ -150,6 +150,15 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         for (const entry of Object.values(state.jobs)) await advance(entry);
     }
 
+    async function mockPreview(body: VideoQuoteRequest) {
+        const quote = await api.quoteVideo(body);
+        return { video_mode: quote.video_mode, estimated_fen: quote.total_fen, preview_id: nanoid(),
+            warnings: ["演示预览，未调用真实导演模型。"], segments: [{
+                ordinal: 1, start_ms: 0, end_ms: quote.duration_ms, issue: null,
+                prompt: "0.000s–" + (quote.duration_ms / 1000).toFixed(3) + "s 展示商品外观\n" + body.brief,
+                parameters: { model: quote.model_id, seconds: quote.billable_seconds, resolution: body.resolution, aspect_ratio: body.ratio },
+            }] };
+    }
     const analyses = new Map<string, DirectorTask>();
     const api: YumuApi = {
         async sendCode(email) {
@@ -261,7 +270,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         async startAnalysis(input) {
             const existing = analyses.get(input.id);
             if (existing) return existing;
-            const result = await api.directorPreview(input.request);
+            const result = await mockPreview(input.request);
             const task: DirectorTask = { ...input, result, status: "completed", stage: "validate", version: 1,
                 parts: {}, message: null, created_at: now(), finished_at: now() };
             analyses.set(input.id, task);
@@ -273,17 +282,8 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         async watchAnalysis(id, update) { update(analyses.get(id)!); },
         async resumeAnalysis(id) { return analyses.get(id)!; },
         async revisePreview(_id, { prompts, ...body }) {
-            const plan = await api.directorPreview(body);
+            const plan = await mockPreview(body);
             return { ...plan, segments: plan.segments.map((segment, i) => ({ ...segment, prompt: prompts[i] })) };
-        },
-        async directorPreview(body) {
-            const quote = await api.quoteVideo(body);
-            return { video_mode: quote.video_mode, estimated_fen: quote.total_fen, preview_id: nanoid(),
-                warnings: ["演示预览，未调用真实导演模型。"], segments: [{
-                    ordinal: 1, start_ms: 0, end_ms: quote.duration_ms, issue: null,
-                    prompt: "0.000s–" + (quote.duration_ms / 1000).toFixed(3) + "s 展示商品外观\n" + body.brief,
-                    parameters: { model: quote.model_id, seconds: quote.billable_seconds, resolution: body.resolution, aspect_ratio: body.ratio },
-                }] };
         },
         async quoteVideo(request) {
             await ready;

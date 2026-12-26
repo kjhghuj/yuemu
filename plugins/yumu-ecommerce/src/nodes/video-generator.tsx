@@ -5,7 +5,9 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import type { CanvasNodeContentProps, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
 import { api, DEFAULT_VIDEO_OPTIONS, formatFen, type VideoOptions } from "@infinite-canvas/yumu-client";
-import { directorContext, generationInput, withImageNotes } from "../lib/generation";
+import { startAnalysis, useAnalysis } from "../lib/analysis";
+import { AnalysisProgress } from "../components/analysis-progress";
+import { directorContext, generationInput } from "../lib/generation";
 import { errorMessage, optionsOf, read, save, saveNode, type GeneratorData, type ReferenceVideoData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { NodeFrame, primaryAction } from "../components/node-frame";
@@ -55,11 +57,12 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     }
     const defaults = (label?: string) => ({ value: "", label: label ? "默认 · " + label : "平台默认" });
     const voices = ["智能匹配", "活力女声", "温柔女声", "知性女声", "阳光男声", "磁性男声", "专业男声", "自定义"];
+    const plans = ctx.getDownstream().filter(n => n.type === TYPES.review);
+    const analysis = useAnalysis(ctx, plans.length === 1 ? plans[0].id : "");
     async function generate() {
         setError("");
         setBusy(true);
         try {
-            const plans = ctx.getDownstream().filter(n => n.type === TYPES.review);
             if (plans.length !== 1) throw new Error("请连接一个提示词审核节点");
             const plan = plans[0];
             const before = read<GeneratorData>(plan);
@@ -67,17 +70,11 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             const input = generationInput(ctx, plan.id);
             if (!input.video_asset_id || !input.image_asset_ids.length) throw new Error("请连接参考视频和商品图，并检查创作设置连线");
             const context = directorContext(input);
-            if (before.director?.edits && before.director.context === context) {
+            if ((before.director?.edits || before.director?.revised) && before.director.context === context) {
                 await saveNode<GeneratorData>(ctx, plan.id, { openReview: crypto.randomUUID() });
                 throw new Error("有手动修改，请在审核节点重新预览");
             }
-            const preview = await api.directorPreview(withImageNotes(input), ctx.scope.signal);
-            const latest = read<GeneratorData>(ctx.getNode(plan.id));
-            if (JSON.stringify(input) !== JSON.stringify(generationInput(ctx, plan.id)) || latest.pendingKey ||
-                JSON.stringify(latest.director) !== JSON.stringify(before.director)) throw new Error("素材、参数或草稿已变化，请重新生成提示词");
-            await saveNode<GeneratorData>(ctx, plan.id, {
-                director: { context, messages: [], brief: input.brief, preview }, openReview: crypto.randomUUID(),
-            });
+            await startAnalysis(ctx, plan.id, input.brief, true);
         } catch (e) { setError(errorMessage(e)); }
         finally { setBusy(false); }
     }
@@ -97,8 +94,13 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             <Textarea aria-label="创作要求" placeholder="输入创作要求" value={data.brief ?? ""} onChange={e => patch({ brief: e.target.value })} />
             {error && <p role="alert" className="text-destructive">{error}</p>}
             {valid && amount != null && <p className="tabular-nums">视频预计费用 {formatFen(amount)} · 以审核报价为准</p>}
-            <Button className={primaryAction} disabled={!valid} onClick={() => void generate()}>{busy ? "导演分析中…" : "生成提示词 · 免费"}</Button>
         </fieldset>
+        {analysis.task && <div className="shrink-0">
+            <AnalysisProgress compact task={analysis.task} theme={theme} error={analysis.errors[analysis.task.id]} />
+            <Button variant="ghost" size="xs" className="w-full" onClick={() => void saveNode<GeneratorData>(ctx, plans[0].id,
+                { openReview: crypto.randomUUID() }).catch(e => setError(errorMessage(e)))}>查看详情</Button>
+        </div>}
+        {!analysis.running && <Button className={primaryAction} disabled={busy || !valid} onClick={() => void generate()}>{busy ? "导演分析中…" : "生成提示词 · 免费"}</Button>}
     </NodeFrame>;
 }
 

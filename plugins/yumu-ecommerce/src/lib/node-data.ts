@@ -35,6 +35,8 @@ export type GeneratorData = {
     voiceStyle?: string;
     customVoice?: string;
     openReview?: string;
+    analysisId?: string;
+    appliedAnalysisId?: string;
     market: string;
     language: string;
     resolution: string;

@@ -19,14 +19,13 @@ from app.auth.session import CurrentUser
 from app.billing.generation import generation_inputs, preview_inputs, video_price
 from app.database.models import DirectorCall, DirectorPreview, Project
 from app.database.session import DatabaseSession
-from app.director.drafts import PRODUCT_DIRECTION, DirectorSettings
+from app.director.drafts import PRODUCT_DIRECTION
 from app.director.instructions import preserve_voice_request
 from app.director.outline import SYSTEM_PROMPT
 from app.editing.timeline import Segment
-from app.jobs.generate import DirectorServices, prepare_plan_media, publish_proxy
+from app.jobs.generate import DirectorServices, publish_proxy
 from app.jobs.policy import GLM_MODEL, lock_catalog, missing_model_keys
 from app.jobs.queue import JOB_LIFETIME
-from app.jobs.segments import plan_data
 from app.jobs.settings import WorkerSettings
 from app.media.intake import MediaValidationError, validate_source_video
 from app.media.reference import prepare_director_proxy
@@ -202,19 +201,6 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database):
                 raise DirectorResponseError("导演回复包含无法保存的链接或内容。")
     answer.brief = preserve_voice_request(answer.brief, body.messages[-1].text, body.brief)
     yield {"type": "done", **answer.model_dump()}
-
-
-@router.post("/preview")
-def preview(body: VideoQuoteInput, database: DatabaseSession, user: CurrentUser, storage: DirectorStorage) -> Preview:
-    owner_id = user.id
-    inputs = director_inputs(body, database, owner_id)
-    with director_session(body, storage, inputs) as (services, assets, folder, prefix, deadline, config):
-        settings = DirectorSettings(body.market, body.language, body.resolution, body.ratio, body.brief,
-                                    instruction=config["instruction"], video_mode=config["video_mode"])
-        plan, references = prepare_plan_media(services, settings, assets, folder, prefix, deadline)
-    data = plan_data(plan, references)
-    record_usage(database, body.project_id, config, [*data["outline"]["usage"], *data["outline"]["draft_usage"]])
-    return save_preview(database, owner_id, body, config, data, plan.source.duration_ms)
 
 
 def save_preview(database, owner_id, body, config, data, duration_ms, *, commit=True) -> Preview:

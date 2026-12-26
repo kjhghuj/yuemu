@@ -12,6 +12,8 @@ import { errorMessage, read, save, type DirectorSession, type GeneratorData } fr
 import { TYPES } from "../lib/types";
 import { PromptEditor } from "./prompt-editor";
 import { Spinner } from "./asset-picker";
+import { startAnalysis, useAnalysis } from "../lib/analysis";
+import { AnalysisDetail } from "./analysis-progress";
 import { DirectorSettings } from "./director-settings";
 import { primaryAction } from "./node-frame";
 
@@ -62,6 +64,18 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     const data = read<GeneratorData>(ctx.node);
     const [draft, setDraft] = useState<DirectorSession>(() => data.director?.context === context
         ? data.director : { context, messages: [], brief: request.brief });
+    const analysis = useAnalysis(ctx, ctx.node.id);
+    const applied = useRef(data.appliedAnalysisId);
+    const [editing, setEditing] = useState(false);
+    useEffect(() => {
+        if (applied.current === data.appliedAnalysisId) return;
+        applied.current = data.appliedAnalysisId;
+        if (data.director?.context === context && data.director.preview) {
+            setDraft(data.director);
+            setVideo({ video_mode: data.director.preview.video_mode, model_id: data.director.preview.segments[0].parameters.model });
+            setEditing(false);
+        }
+    }, [data.appliedAnalysisId, data.director, context]);
     const [full, setFull] = useState(false);
     const [tab, setTab] = useState<string>(initialTab);
     const [savingSettings, setSavingSettings] = useState(false);
@@ -151,7 +165,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
         if (action === "chat" && (!message || (currentQuestion && (!lastQuestion || replies.includes(""))))) return;
         if ((action === "preview" || action === "replan") && (!draft.brief.trim() || message)) return;
         if (action === "submit") {
-            if (!retry && (draft.edits || !preview?.preview_id || message || submitted)) return;
+            if (!retry && (analysis.running || draft.edits || !preview?.preview_id || message || submitted)) return;
             enableJobSound();
         }
         if (action === "chat") {
@@ -224,13 +238,12 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
             } else {
                 const body = withImageNotes({ ...current, brief });
                 const revised = action === "preview" && keepPrompts && !withoutVoice;
-                const plan = revised && preview?.preview_id
-                    ? await api.revisePreview(preview.preview_id, { ...body, prompts }, signal)
-                    : await api.directorPreview(body, signal);
-                signal.throwIfAborted();
-                if (action === "replan" && !plan.preview_id) {
-                    throw new Error(plan.segments.find(s => s.issue)?.issue || "重新分镜未通过，已保留原稿。");
+                if (!revised || !preview?.preview_id) {
+                    setEditing(false);
+                    await startAnalysis(ctx, ctx.node.id, brief, false);
+                    return;
                 }
+                const plan = await api.revisePreview(preview.preview_id, { ...body, prompts }, signal);
                 next = { ...draft, brief, edits: undefined, revised, preview: plan };
             }
             signal.throwIfAborted();
@@ -331,7 +344,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                     style={{ borderColor: theme.node.stroke }} disabled={!!busy || (!preview && (locked || !!message))}
                                     onClick={() => {
                                         setTab("plan");
-                                        if (!preview) void run("preview");
+                                        if (!preview && !analysis.running) void run("preview");
                                     }}>
                                     <ListVideo />{preview ? `查看 ${target} 提示词和参数` : `输出 ${target} 提示词`}
                                 </Button>
@@ -401,6 +414,13 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                         </div>}
                     </TabsContent>
                     <TabsContent value="plan" className="min-h-40 data-[state=active]:flex flex-col">
+                        {analysis.task && analysis.running && !editing ? <>
+                            <AnalysisDetail task={analysis.task} theme={theme} error={analysis.errors[analysis.task.id]} />
+                            <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setEditing(true)}>修改要求，保留本次分析</Button>
+                        </> : <>
+                        {data.analysisId && analysis.errors[data.analysisId] && <p role="alert">{analysis.errors[data.analysisId]}</p>}
+                        {analysis.task?.message && <p className="py-2 text-xs text-destructive" role="alert">{analysis.task.message}</p>}
+                        {analysis.running && <Button variant="ghost" size="xs" onClick={() => setEditing(false)}>返回实时分镜</Button>}
                         <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1 py-3">
                             <label className="block space-y-1.5 text-sm font-medium">
                                 <span>创作要求</span>
@@ -485,12 +505,13 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                             {(draft.edits || submitted) && !retry && <Button size="sm" disabled={locked || !!message} onClick={() => void run("preview")}>重新预览并核对</Button>}
                             {submitted ? <Button type="button" size="sm" disabled={locked} onClick={() => void run("next")}>新对话，制作下一条</Button> :
                                 <Button type="button" size="sm" className={primaryAction} onClick={() => void run("submit")}
-                                    disabled={!!busy || (!retry && (!!draft.edits || locked || !!message || !preview?.preview_id))}>
+                                    disabled={!!busy || (!retry && (analysis.running || !!draft.edits || locked || !!message || !preview?.preview_id))}>
                                     {busy === "submit" ? <Spinner /> : <Sparkles />}
                                     {busy === "submit" ? "正在提交…" : retry ? "重试上次提交" : preview?.preview_id && preview.estimated_fen == null ? "获取最新报价"
                                         : `确认并生成视频${preview?.estimated_fen != null ? " · " + formatFen(preview.estimated_fen) : ""}`}
                                 </Button>}
                         </footer>
+                        </>}
                     </TabsContent>
                     <TabsContent value="settings" className="thin-scrollbar min-h-40 overflow-y-auto overscroll-contain px-1 py-3">
                         <DirectorSettings saving={savingSettings} setSaving={setSavingSettings} onSaved={updateModel} onBack={() => {
@@ -502,7 +523,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                 <div data-canvas-no-zoom className="max-h-24 shrink-0 space-y-1 overflow-y-auto overscroll-contain text-[11px]" style={{ color: theme.node.muted }}>
                     {error && <p role="alert" className="break-words text-destructive">{error}</p>}
                     {notice && <p role="status">{notice}</p>}
-                    <p>{busy === "chat" ? "视频分析可能需要几分钟。关闭对话会中断接收，已提交的分析可能仍在运行。" : retry ? "正在确认上次提交，请到提示词页重试，不会重复扣费。" : submitted ? "保持网页打开，成片就绪时会播放提示音。" : "导演对话和预览免费，确认生成后将提交提示词、参考视频和全部商品图。"}</p>
+                    <p>{analysis.running && tab === "plan" ? "分析已交给后台，可随时关闭面板或离开项目。" : busy === "chat" ? "视频分析可能需要几分钟。关闭对话会中断接收，已提交的分析可能仍在运行。" : retry ? "正在确认上次提交，请到提示词页重试，不会重复扣费。" : submitted ? "保持网页打开，成片就绪时会播放提示音。" : "导演对话和预览免费，确认生成后将提交提示词、参考视频和全部商品图。"}</p>
                 </div>
             </div>
         </PopoverContent>
