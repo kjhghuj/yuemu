@@ -31,8 +31,11 @@ export function readInputs(ctx: CanvasNodeContext, generatorId = ctx.node.id): I
 }
 
 export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.id) {
-    const generator = ctx.getNode(generatorId) ?? ctx.node;
-    const inputs = readInputs(ctx, generatorId);
+    const node = ctx.getNode(generatorId);
+    const parents = ctx.getConnections().filter(c => c.toNodeId === generatorId)
+        .map(c => ctx.getNode(c.fromNodeId)).filter(n => n?.type === TYPES.generator);
+    const generator = node?.type === TYPES.review ? (parents.length === 1 ? parents[0] : null) : node;
+    const inputs: Inputs = generator ? readInputs(ctx, generator.id) : { imageAssetIds: [] };
     const { market, language, resolution, ratio } = optionsOf(generator);
     return {
         project_id: ctx.getSnapshot().projectId,
@@ -100,8 +103,8 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
         // 按最新节点核对定稿：报价等待期间素材、参数或采用状态都可能变化，拿到报价后必须再核对一次。
         const verify = (selected?: VideoQuote) => {
             const current = read<GeneratorData>(ctx.getNode(nodeId));
-            if (!director && needsDirectorConfirmation(current)) {
-                throw new Error("请在导演对话中确认提示词后生成，或选择恢复自动分镜。");
+            if (!director) {
+                throw new Error("请在审核节点确认提示词。");
             }
             const plan = director ?? current.director;
             const approved = director ? director.preview?.preview_id : current.approvedPreviewId;

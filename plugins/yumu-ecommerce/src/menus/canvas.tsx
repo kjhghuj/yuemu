@@ -4,12 +4,12 @@ import type { CanvasNodeDefinition, PluginCanvas, PluginMenu, PluginMenuItem, Pl
 import { nodeCreate } from "@infinite-canvas/plugin-sdk/builtin";
 import { addGroup } from "../commands/add-group";
 import { arrange } from "../commands/arrange";
-import { directorAgent, generator, productImages, referenceVideo, result } from "../nodes";
+import { directorAgent, generator, review, productImages, referenceVideo, result } from "../nodes";
 import { MARGIN, WORKFLOW_SIZE, fitViewport } from "../workflow";
 
 /** 悦目助手不提供的上游入口：画布导出与主页。 */
 const closed = new Set(["builtin:home", "builtin:export"]);
-const nodes = [referenceVideo, productImages, generator, result];
+const nodes = [referenceVideo, productImages, generator, review, result];
 
 /** 让全部节点完整出现在当前视野内；画布为空时只把原点放回中间。 */
 function fitAll(canvas: PluginCanvas) {

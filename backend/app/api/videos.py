@@ -68,7 +68,7 @@ class VideoQuoteResponse(BaseModel):
 class CreateJobInput(BaseModel):
     quote_id: UUID
     idempotency_key: str
-    preview_id: UUID | None = None
+    preview_id: UUID
 
     @field_validator("idempotency_key")
     @classmethod

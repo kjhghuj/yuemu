@@ -5,9 +5,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin
 import type { CanvasNodeContentProps, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
 import { formatFen, JOB_ACTIVE } from "@infinite-canvas/yumu-client";
 import { formatDuration } from "../lib/media";
-import { needsDirectorConfirmation, startJob } from "../lib/generation";
 import { useJob } from "../lib/jobs";
-import { errorMessage, read, save, type GeneratorData, type ResultData } from "../lib/node-data";
+import { errorMessage, read, save, saveNode, type GeneratorData, type ResultData } from "../lib/node-data";
 import { downloadOutput, expiryOf, useOutput, useOutputUrl } from "../lib/outputs";
 import { TYPES } from "../lib/types";
 import { Spinner } from "../components/asset-picker";
@@ -19,12 +18,11 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
     const data = read<ResultData>(ctx.node);
     let source = null;
     try {
-        source = ctx.getUpstream().find((node) => node.type === TYPES.generator) ?? null;
+        source = ctx.getUpstream().find((node) => node.type === TYPES.review || node.type === TYPES.directorAgent) ?? null;
     } catch {
         source = null;
     }
-    const sourceData = read<GeneratorData>(data.directJobId ? null : source);
-    const confirmPlan = needsDirectorConfirmation(sourceData);
+    const sourceData = read<GeneratorData>(source);
     const history = sourceData.history ?? [];
     // 未指定成片时显示最近一次完成的版本。
     const { job, error: pollError } = useJob(data.directJobId ?? sourceData.jobId);
@@ -41,7 +39,7 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
         setError("");
         try {
             if (action === "download" && output) await downloadOutput(output);
-            if (action === "generate" && source) await startJob(ctx, source.id);
+            if (action === "generate" && source) await saveNode<GeneratorData>(ctx, source.id, { openReview: crypto.randomUUID() });
         } catch (error: unknown) {
             setError(errorMessage(error));
         } finally {
@@ -65,7 +63,7 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
                     <p role="alert" className="flex flex-1 items-center justify-center gap-2 text-destructive">{url === null ? "成片暂时无法播放，请稍后重试。" : <><Spinner />正在读取成片…</>}</p>
                 ) : (
                     <p className="flex flex-1 items-center justify-center rounded-xl border border-dashed p-4 text-center text-muted-foreground" style={{ borderColor: theme.node.stroke }}>
-                        {outputId && output === null ? "成片暂时无法读取，可能已过期。" : source ? "生成完成后，成片会显示在这里" : "请与「SV 电商视频」节点连接"}
+                        {outputId && output === null ? "成片暂时无法读取，可能已过期。" : source ? "生成完成后，成片会显示在这里" : "请与「提示词审核」节点连接"}
                     </p>
                 )}
                 {output ? (
@@ -79,9 +77,9 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
                         {busy === "download" ? <Spinner /> : <Download />}
                         下载 MP4
                     </Button>
-                    {!data.directJobId && <Button type="button" size="sm" variant="outline" disabled={!source || running || !!busy || confirmPlan || !!sourceData.pendingKey} onClick={() => void perform("generate")}>
+                    {source && <Button type="button" size="sm" variant="outline" disabled={!source || running || !!busy || !!sourceData.pendingKey} onClick={() => void perform("generate")}>
                         {busy === "generate" ? <Spinner /> : <RefreshCw />}
-                        {confirmPlan ? "请在视频节点确认" : "再次生成"}
+                        返回审核
                     </Button>}
                     {history.length ? (
                         <Popover>

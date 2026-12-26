@@ -27,6 +27,7 @@ export type DirectorSession = {
     preview?: DirectorPreview;
 };
 export type GeneratorData = {
+    openReview?: string;
     market: string;
     language: string;
     resolution: string;

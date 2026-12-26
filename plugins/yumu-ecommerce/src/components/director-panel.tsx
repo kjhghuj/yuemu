@@ -9,7 +9,6 @@ import { api, development, loadRouting, formatFen, type DirectorTurn, type Video
 import { directorContext, generationInput, startJob, withImageNotes } from "../lib/generation";
 import { enableJobSound } from "../lib/jobs";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
-import { TYPES } from "../lib/types";
 import { Spinner } from "./asset-picker";
 import { DirectorSettings } from "./director-settings";
 import { primaryAction } from "./node-frame";
@@ -71,7 +70,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     const [sent, setSent] = useState("");
     const [partial, setPartial] = useState("");
     const [status, setStatus] = useState("");
-    const [busy, setBusy] = useState<"chat" | "preview" | "apply" | "reset" | "submit" | "next" | null>(null);
+    const [busy, setBusy] = useState<"chat" | "preview" | "submit" | "next" | null>(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const history = useRef<HTMLDivElement>(null);
@@ -94,7 +93,6 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
         && draft.preview.segments.every((s) => s.parameters?.model === video.model_id) ? draft.preview : undefined;
     const whole = video?.video_mode === "happywan";
     const target = !video ? "视频" : whole ? "HappyWan" : "Wan3";
-    const adopted = !!preview?.preview_id && data.approvedPreviewId === preview.preview_id;
     const submitted = !!preview?.preview_id && data.submittedPreviewId === preview.preview_id;
     const { theme } = ctx;
     const scope = ctx.scope.signal;
@@ -136,10 +134,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     }, [tab, draft.messages, busy, partial, status]);
 
     async function run(action: NonNullable<typeof busy>, withoutVoice = false) {
-        if (scope.aborted || running.current || (locked && !(action === "submit" && retry) && !(action === "reset" && !jobActive))) return;
+        if (scope.aborted || running.current || (locked && !(action === "submit" && retry))) return;
         if (action === "chat" && (!message || (currentQuestion && (!lastQuestion || replies.includes(""))))) return;
         if (action === "preview" && (!draft.brief.trim() || message)) return;
-        if (action === "apply" && (!preview?.preview_id || message)) return;
         if (action === "submit") {
             if (!retry && (!preview?.preview_id || message || submitted)) return;
             enableJobSound();
@@ -192,16 +189,6 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                 setStep(0);
                 setFreeChat(false);
                 setTab("chat");
-                return;
-            }
-            if (action === "apply" || action === "reset") {
-                const latest = read<GeneratorData>(ctx.getNode(ctx.node.id));
-                if (latest.pendingKey || latest.jobId !== data.jobId) throw new Error("正在提交生成任务，请稍后再操作。");
-                const patch = action === "apply"
-                    ? { brief, director: draft, approvedPreviewId: preview?.preview_id, automaticStoryboard: false }
-                    : { approvedPreviewId: null, automaticStoryboard: true };
-                await save<GeneratorData>(ctx, patch, signal);
-                if (!signal.aborted) setNotice(action === "apply" ? "方案已采用，可在视频节点按方案生成。" : "已恢复自动分镜。");
                 return;
             }
             let next: DirectorSession;
@@ -462,10 +449,6 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                             ))}
                         </div>
                         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
-                            {ctx.node.type === TYPES.generator && !retry && !submitted && <>
-                                {data.director && !data.automaticStoryboard && <Button type="button" size="xs" variant="ghost" disabled={!!busy || jobActive} onClick={() => void run("reset")}>恢复自动分镜</Button>}
-                                <Button type="button" variant="ghost" size="sm" disabled={locked || adopted || !!message || !preview?.preview_id} onClick={() => void run("apply")}><Check />{adopted ? "已采用" : whole ? "采用全片方案" : "采用分段方案"}</Button>
-                            </>}
                             {submitted ? <Button type="button" size="sm" disabled={locked} onClick={() => void run("next")}>新对话，制作下一条</Button> :
                                 <Button type="button" size="sm" className={primaryAction} onClick={() => void run("submit")}
                                     disabled={!!busy || (!retry && (locked || !!message || !preview?.preview_id))}>
@@ -485,7 +468,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                 <div data-canvas-no-zoom className="max-h-24 shrink-0 space-y-1 overflow-y-auto overscroll-contain text-[11px]" style={{ color: theme.node.muted }}>
                     {error && <p role="alert" className="break-words text-destructive">{error}</p>}
                     {notice && <p role="status">{notice}</p>}
-                    <p>{busy === "chat" ? "视频分析可能需要几分钟。关闭对话会中断接收，模型仍可能计费。" : retry ? "正在确认上次提交，请到提示词页重试，不会重复扣费。" : submitted ? "保持网页打开，成片就绪时会播放提示音。" : "对话和预览可能产生模型费用，确认生成后将提交提示词、参考视频和全部商品图。"}</p>
+                    <p>{busy === "chat" ? "视频分析可能需要几分钟。关闭对话会中断接收，已提交的分析可能仍在运行。" : retry ? "正在确认上次提交，请到提示词页重试，不会重复扣费。" : submitted ? "保持网页打开，成片就绪时会播放提示音。" : "导演对话和预览免费，确认生成后将提交提示词、参考视频和全部商品图。"}</p>
                 </div>
             </div>
         </PopoverContent>

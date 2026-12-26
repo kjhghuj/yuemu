@@ -1,5 +1,5 @@
 import type { CanvasConnection, CanvasNodeData, Position, ViewportTransform } from "@infinite-canvas/plugin-sdk";
-import { generator, productImages, referenceVideo, result } from "./nodes";
+import { generator, review, productImages, referenceVideo, result } from "./nodes";
 import { buildNode, connect } from "./lib/node-build";
 
 /** 创作组占位：参考视频与商品图片在左，SV 电商视频居中，生成结果在右，四周留出间距。 */
@@ -14,17 +14,18 @@ export function buildWorkflow(origin: Position) {
     const reference = buildNode(referenceVideo, origin);
     const images = buildNode(productImages, { x: origin.x, y: origin.y + reference.height + GAP });
     const video = buildNode(generator, { x: origin.x + reference.width + GAP, y: origin.y });
-    const output = buildNode(result, { x: origin.x + reference.width + GAP + video.width + GAP, y: origin.y + OUTPUT_OFFSET });
+    const plan = buildNode(review, { x: video.position.x + video.width + GAP, y: origin.y });
+    const output = buildNode(result, { x: plan.position.x + plan.width + GAP, y: origin.y + OUTPUT_OFFSET });
     return {
-        nodes: [reference, images, video, output],
-        connections: [connect(reference.id, video.id), connect(images.id, video.id), connect(video.id, output.id)],
+        nodes: [reference, images, video, plan, output],
+        connections: [connect(reference.id, video.id), connect(images.id, video.id), connect(video.id, plan.id), connect(plan.id, output.id)],
     };
 }
 
 /** 一组创作节点的整体尺寸，含四周留白。 */
 export const WORKFLOW_SIZE = {
-    width: referenceVideo.defaultSize.width + generator.defaultSize.width + result.defaultSize.width + GAP * 2 + MARGIN * 2,
-    height: referenceVideo.defaultSize.height + GAP + productImages.defaultSize.height + MARGIN * 2,
+    width: referenceVideo.defaultSize.width + generator.defaultSize.width + review.defaultSize.width + result.defaultSize.width + GAP * 3 + MARGIN * 2,
+    height: Math.max(generator.defaultSize.height, review.defaultSize.height, referenceVideo.defaultSize.height + GAP + productImages.defaultSize.height) + MARGIN * 2,
 };
 
 /** 自动布局时左列的上下顺序。 */
@@ -60,7 +61,10 @@ export function layoutWorkflow(nodes: readonly CanvasNodeData[], connections: re
         const x = left + (inputWidth ? inputWidth + GAP : 0);
         placed.add(video.id);
         items.push({ id: video.id, x, y: top });
-        const outputWidth = column(linked(video, "outputs"), x + video.width + GAP, top + OUTPUT_OFFSET);
+        const plans = linked(video, "outputs");
+        const width = column(plans, x + video.width + GAP, top);
+        const results = plans.flatMap((plan) => linked(plan, "outputs"));
+        const outputWidth = width + (results.length ? GAP + column([...new Set(results)], x + video.width + width + GAP * 2, top + OUTPUT_OFFSET) : 0);
         left = x + video.width + (outputWidth ? GAP + outputWidth : 0) + GROUP_GAP;
     }
     return items;

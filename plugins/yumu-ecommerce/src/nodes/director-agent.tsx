@@ -1,5 +1,5 @@
 import { Bot, MessageSquare, MoveUpRight } from "lucide-react";
-import { useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { CanvasNodeContentProps, CanvasNodeDefinition, Position } from "@infinite-canvas/plugin-sdk";
 import { DirectorPopover } from "../components/director-panel";
 import { directorContext, generationInput } from "../lib/generation";
@@ -11,11 +11,18 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
     const start = useRef<Position | null>(null);
     const { theme, node } = ctx;
     const request = generationInput(ctx);
+    const openPlan = useRef<() => void>(null);
+    const command = read<GeneratorData>(node).openReview;
+    const last = useRef(command);
+    useEffect(() => {
+        if (command && command !== last.current) openPlan.current?.();
+        last.current = command;
+    }, [command]);
     const session = read<GeneratorData>(node).director;
     const current = session?.context === directorContext(request) ? session : undefined;
     const ready = request.video_asset_id && request.image_asset_ids.length;
     return (
-        <DirectorPopover ctx={ctx}>
+        <DirectorPopover ctx={ctx} openPlan={openPlan}>
             <button type="button" aria-label={`打开${node.title}对话`}
                 className="group/agent flex h-full w-full cursor-pointer flex-col gap-2 overflow-hidden rounded-[inherit] p-3 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset"
                 style={{ color: theme.node.text }}
