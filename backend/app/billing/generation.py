@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 from app.config import DEVELOPMENT
 from app.api.errors import ApiError
 from app.billing.wallets import lock_wallet, record_movement
-from app.database.models import Asset, DirectorPreview, Order, PriceRule, Project, Quote, QuoteAsset, VideoJob, Wallet
+from app.database.models import Asset, DirectorPreview, Order, Project, Quote, QuoteAsset, VideoJob, Wallet
 from app.editing.timeline import TimelineError, VideoMode, required_segment_count
+from app.billing.prices import unit_price
 from app.jobs.policy import generation_snapshot, missing_model_keys
 from app.jobs.segments import attach_plan
 from app.providers.relay import check_duration
@@ -44,10 +45,7 @@ def quote_routing(config):
 
 
 def video_price(database, config, resolution):
-    if "sale" in config:
-        return config["sale"]["price"]
-    rule = database.get(PriceRule, (config["display"], resolution))
-    return rule.unit_price_fen if rule else None
+    return unit_price(database, config["display"], config["sale"]["unit"], resolution)
 
 
 def create_quote(

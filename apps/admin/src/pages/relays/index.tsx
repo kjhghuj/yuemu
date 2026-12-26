@@ -9,7 +9,7 @@ import { loadRouting, saveRouting, type RelayRouting, relayRequest, type Relay, 
 
 const types = { text: "文本", image: "图片", video: "视频", audio: "音频", other: "待分类", "3d": "3D", search: "联网搜索", upscale: "超分", asr: "语音识别", separation: "音频分离", extension: "其他专用入口" };
 const newModel = (model: string): RelayModel => ({
-    model, public_id: "", name: model, capability: "other", price: 0, cost: 0, unit: "call", published: false,
+    model, public_id: "", name: model, capability: "other", cost: null, unit: "call", published: false,
 });
 
 export default function RelaysPage() {
@@ -131,7 +131,7 @@ export default function RelaysPage() {
                 {row.provider === "savorheart" && <SavorPrices models={row.models} />}
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[780px] text-left text-sm">
-                        <thead className="text-muted-foreground"><tr>{["上游 ID", "公共 ID", "发布名称", "能力", "单位", "采购价（分）", "售价（分）", "发布"].map((s) => <th key={s} className="py-3 font-medium">{s}</th>)}</tr></thead>
+                        <thead className="text-muted-foreground"><tr>{["上游 ID", "公共 ID", "发布名称", "能力", "单位", "单位采购价（分）", "发布"].map((s) => <th key={s} className="py-3 font-medium">{s}</th>)}</tr></thead>
                         <tbody>{row.models.filter((m) => (m.model + m.name + (m.public_id ?? "")).toLowerCase().includes(filter.toLowerCase())).map((m) =>
                             <tr key={m.model} className="border-t border-border [&>td]:py-2 [&>td]:pr-2">
                                 <td className="max-w-56 break-all">{m.model}</td>
@@ -173,7 +173,19 @@ export default function RelaysPage() {
                                 <td><select className="bg-background" aria-label="计费单位" value={m.unit} onChange={(e) => change(m, { unit: e.target.value as RelayModel["unit"] })}>
                                     <option value="call">次</option>{m.capability === "image" && <option value="image">张</option>}{m.capability === "video" && <option value="second">秒</option>}
                                 </select></td>
-                                {(["cost", "price"] as const).map((key) => <td key={key}><Input className="w-24" aria-label={key === "cost" ? "采购价" : "售价"} type="number" min="0" value={m[key]} onChange={(e) => change(m, { [key]: Number(e.target.value) })} /></td>)}
+                                <td>{(m.unit === "second" ? ["480p", "720p", "1080p"] : [""]).map(spec =>
+                                    <label key={spec} className="flex items-center gap-1 text-xs">{spec}
+                                        <Input className="w-24" aria-label={spec + "采购价"} type="number" min="0" placeholder="待核对"
+                                            value={(spec ? m.costs?.[spec] : m.cost) ?? ""}
+                                            onChange={e => {
+                                                const value = e.target.value;
+                                                if (!spec) return change(m, { cost: value ? Number(value) : null });
+                                                const costs = { ...m.costs };
+                                                if (value) costs[spec] = Number(value);
+                                                else delete costs[spec];
+                                                change(m, { costs });
+                                            }} />
+                                    </label>)}</td>
                                 <td><Switch aria-label={"发布 " + m.name} checked={m.published} disabled={!(["text", "image", "video", "audio"].includes(m.capability))} onCheckedChange={(published) => change(m, { published })} /></td>
                             </tr>)}</tbody>
                     </table>

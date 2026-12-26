@@ -14,8 +14,8 @@ export type RelayModel = {
     director_upload?: boolean;
     unit: "call" | "image" | "second";
     audio_mode?: "synthesize" | "generate";
-    cost: number;
-    price: number;
+    cost: number | null;
+    costs?: Record<string, number>;
     published: boolean;
 };
 export type Relay = {

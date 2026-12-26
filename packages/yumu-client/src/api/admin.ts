@@ -38,6 +38,7 @@ type Attempt = {
     task_id: string | null;
     status: string;
     message: string | null;
+    estimated_fen: number | null;
     estimated_retry_fen: number | null;
     review: { decision: string; technical?: string[]; manual_approval?: boolean } | null;
 };

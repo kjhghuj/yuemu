@@ -59,7 +59,7 @@ export function SavorPrices({ models }: { models: RelayModel[] }) {
             {error && <span role="alert">{error}</span>}
         </div>
         {!!prices.length && <details open>
-            <summary className="cursor-pointer">赏心公开价（{matches.length}/{prices.length}）· 美元基价另乘分组倍率，仅供核对</summary>
+            <summary className="cursor-pointer">赏心公开价（{matches.length}/{prices.length}）· 每美元平台额度按 1 元折算，另乘分组倍率，建议售价在价格管理确认</summary>
             <div className="max-h-72 overflow-auto">
                 {!!missing.length && !search && <p className="break-all py-2 text-muted-foreground">当前渠道未匹配公开价的模型：{missing.join("、")}</p>}
                 {!matches.length && <p className="py-2">未找到对应的公开价格。</p>}

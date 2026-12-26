@@ -33,7 +33,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const parents = ctx.getConnections().filter(c => c.toNodeId === node.id).map(c => ctx.getNode(c.fromNodeId));
     const source = parents.find(item => item?.type === TYPES.referenceVideo);
     const duration = read<ReferenceVideoData>(source).durationMs;
-    const price = selected?.price ?? options?.prices?.[resolution];
+    const price = selected ? selected.prices[selected.unit === "call" ? "call" : resolution] : options?.prices?.[resolution];
     const amount = price != null && duration ? price * (selected?.unit === "call" ? 1 : Math.ceil(duration / 1000)) : null;
     const resolutions = options?.resolutions.filter(item => !selected?.resolutions.length || selected.resolutions.includes(item.value)) ?? [];
     const ratios = options?.ratios.filter(item => !selected?.ratios.length || selected.ratios.includes(item)) ?? [];

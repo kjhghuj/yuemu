@@ -15,7 +15,7 @@ type Run = {
     status: keyof typeof labels;
     created: string;
     amount: number;
-    cost: number;
+    cost: number | null;
     charged: number;
     message: string | null;
 };
@@ -50,7 +50,7 @@ export function CanvasRuns() {
         {items.map((r) => <article key={r.id} className="space-y-1 break-all border-t border-border py-3">
             <div className="flex flex-wrap gap-3"><strong>{labels[r.status]}</strong>{r.channel} · {r.model}
                 <span className="ml-auto">{new Date(r.created).toLocaleString()}</span></div>
-            <p>预计采购 {formatFen(r.cost)}　报价 {formatFen(r.amount)}　实收 {formatFen(r.charged)}</p>
+            <p>预计采购 {r.cost == null ? "待核对" : formatFen(r.cost)}　报价 {formatFen(r.amount)}　实收 {formatFen(r.charged)}　预计毛利 {r.status === "completed" && r.cost != null ? formatFen(r.charged - r.cost) : "待核对"}</p>
             <p className="text-xs text-muted-foreground">用户 {r.owner}　画布任务 {r.id}　渠道任务 {r.upstream || "未收到"}</p>
             {r.message && <p>{r.message}</p>}
             {r.status === "review" && <div className="flex gap-2">

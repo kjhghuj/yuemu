@@ -1,3 +1,5 @@
+import re
+from decimal import Decimal, ROUND_HALF_UP
 """平台渠道目录。仅后台可维护密钥，画布按公开名称选择模型。"""
 from typing import Literal
 from uuid import uuid4
@@ -12,6 +14,7 @@ from app.admin.access import Admin, audit
 from app.api.errors import ApiError
 from app.auth.session import CurrentUser
 from app.config import DEVELOPMENT
+from app.billing.prices import price_book, specs
 from app.database.models import DirectorCall, SystemSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import model_cipher, read_setting
@@ -43,8 +46,8 @@ class Listing(BaseModel):
     director_upload: bool = False
     unit: Literal["call", "image", "second"] = "call"
     audio_mode: Literal["synthesize", "generate"] = "synthesize"
-    cost: int = Field(ge=0)
-    price: int = Field(ge=0)
+    cost: int | None = Field(default=None, ge=0)
+    costs: dict[Literal["480p", "720p", "1080p"], int] = {}
     published: bool = False
 
 
@@ -137,6 +140,46 @@ def savorheart_pricing(admin: Admin):
         raise ApiError(502, "RELAY_PRICING", "赏心价格获取失败，请稍后重试。") from None
 
 
+def tier_rates(expression):
+    tiers = re.findall(r'tier\("(\d+p)", u\("seconds"\) \* (\d+(?:\.\d+)?)\)', expression or "")
+    terms = [f'tier("{size}", u("seconds") * {rate})' for size, rate in tiers]
+    rule = "".join(f'u("resolution") == "{size}" ? {term} : '
+                   for (size, _), term in zip(tiers[:-1], terms[:-1]))
+    if terms and rule + terms[-1] == expression:
+        return {size: Decimal(rate) for size, rate in tiers}
+    return {}
+
+
+@router.get("/admin/relays/savorheart/suggestions")
+def suggestions(public_id: str, database: DatabaseSession, admin: Admin):
+    sources = {(m["model"], m["unit"]) for channel in catalog(database).values()
+               if channel["provider"] == "savorheart" for m in channel["models"] if m.get("public_id") == public_id}
+    database.rollback()
+    result = []
+    for item in savorheart_pricing(admin):
+        for model, unit in sources:
+            if model != item["model"]:
+                continue
+            variants = item["variants"] or [{"name": model, "expression": item["expression"]}]
+            for variant in variants:
+                rates = {}
+                if unit == "second":
+                    rates = tier_rates(variant["expression"])
+                elif unit == "call" and item["price"] and not variant["expression"]:
+                    rates = {"call": Decimal(str(item["price"]))}
+                if set(rates) != set(specs(unit)):
+                    continue
+                for group, ratio in item["groups"].items():
+                    if not ratio:
+                        continue
+                    prices = {k: int((v * Decimal(str(ratio)) * 120).to_integral_value(rounding=ROUND_HALF_UP))
+                              for k, v in rates.items()}
+                    if min(prices.values()) > 0:
+                        result.append(dict(model=model, variant=variant["name"], group=group, ratio=ratio,
+                                           rates=rates, prices=prices))
+    return result
+
+
 @router.post("/admin/relays/{code}/discover")
 def discover(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
     endpoint, token = credentials(code, body, channel_by_id(database, code))
@@ -174,6 +217,8 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
     seen = set()
     for item in body.models:
         item.name = item.name.strip()
+        if any(cost < 0 for cost in item.costs.values()):
+            raise ApiError(422, "MODEL_COST", "采购成本不能为负数。")
         if item.model in seen or "::" in item.model or "::" in item.name or not item.name.isprintable():
             raise ApiError(422, "RELAY_MODEL", "模型 ID 重复或名称无效。")
         seen.add(item.model)
@@ -202,7 +247,7 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
     for item in value["models"]:
         old = previous.get(item["model"], {})
         changed = endpoint != saved["endpoint"] or any(
-            old.get(k) != v for k, v in item.items() if k not in ("name", "cost", "price", "published")
+            old.get(k) != v for k, v in item.items() if k not in ("name", "cost", "costs", "published")
         )
         item["revision"] = uuid4().hex if changed or not old.get("revision") else old["revision"]
     database.merge(SystemSetting(key="relay:" + code, value=value))
@@ -212,18 +257,20 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
 
 
 def offerings(database):
+    book = price_book(database)
     for code, channel in catalog(database).items():
         if channel["enabled"] and channel.get("encrypted_key"):
             for item in channel["models"]:
                 if item.get("public_id") and item["capability"] in CAPABILITIES and (DEVELOPMENT or item["published"]):
-                    yield code, channel, item
+                    prices = book.get(item["public_id"], {})
+                    yield code, channel, {**item, "prices": {k: prices[k] for k in specs(item["unit"]) if k in prices}}
 
 
 @router.get("/relays")
 def published(database: DatabaseSession, user: CurrentUser):
     return [{"group": code if DEVELOPMENT else "platform", "channel": channel["name"] if DEVELOPMENT else "平台",
              "model": item["model"] if DEVELOPMENT else item["public_id"], "capability": item["capability"],
-             "price": item["price"], "unit": item["unit"], "revision": item["revision"]} for code, channel, item in offerings(database)]
+             "prices": item["prices"], "unit": item["unit"], "revision": item["revision"]} for code, channel, item in offerings(database) if item["prices"]]
 
 
 class Routing(BaseModel):

@@ -8,7 +8,8 @@ from app.api.errors import ApiError
 from app.api.wallet import ProductResponse
 from app.database.models import PriceRule, RechargeProduct, SystemSetting
 from app.database.session import DatabaseSession
-from app.providers.wan3 import RESOLUTIONS
+from app.billing.prices import specs
+from app.api.relays import catalog
 
 router = APIRouter()
 public = APIRouter(tags=["站点"])
@@ -97,9 +98,12 @@ def list_prices(database: DatabaseSession) -> list[Price]:
 def save_prices(body: PriceInput, database: DatabaseSession, admin: Admin) -> list[Price]:
     prices = {price.resolution: price.unit_price_fen for price in body.prices}
     models = {price.model_id for price in body.prices}
-    if len(models) != 1 or len(body.prices) != len(RESOLUTIONS) or set(prices) != set(RESOLUTIONS):
-        raise ApiError(422, "INVALID_PRICES", "各档清晰度应分别提交一个价格。")
+    if len(models) != 1:
+        raise ApiError(422, "INVALID_PRICES", "请按公共模型分别保存价格。")
     model = models.pop()
+    units = {m["unit"] for row in catalog(database).values() for m in row["models"] if m.get("public_id") == model}
+    if len(units) != 1 or len(prices) != len(body.prices) or set(prices) != set(specs(units.pop())):
+        raise ApiError(422, "INVALID_PRICES", "请关联公共模型，并按当前计费单位提交所有规格。")
     for resolution, price in sorted(prices.items()):
         if price is None:
             database.execute(delete(PriceRule).where(PriceRule.model_id == model, PriceRule.resolution == resolution))

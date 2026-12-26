@@ -98,6 +98,9 @@ def reserve_attempt(
             "seconds": seconds, "resolution": resolution,
             "ratio": ratio, "reference_key": segment.reference_key,
         }
+        unit_cost = job.generation_config.get("purchase_fen")
+        if unit_cost is not None:
+            request["estimated_fen"] = unit_cost * (seconds if job.generation_config["sale"]["unit"] == "second" else 1)
         retry = job.generation_config.get("wan_retry")
         if previous is not None and retry:
             # 同一任务在持有行锁时累计各段重做费用。初次生成与原任务续查不占用重做预算。

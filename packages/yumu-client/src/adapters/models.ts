@@ -7,7 +7,7 @@ import { relayRequest, type RelayModel } from "../api/relays";
 import { useAuthStore } from "../stores/auth";
 import { useWalletStore } from "../stores/wallet";
 
-type Offer = Pick<RelayModel, "model" | "unit" | "price"> & { capability: ModelTask["action"]; group: string; channel: string; revision: string };
+type Offer = Pick<RelayModel, "model" | "unit"> & { capability: ModelTask["action"]; group: string; channel: string; revision: string };
 type Snapshot = ModelTask & { poll: number };
 let offers: Offer[] = [];
 let revision = 0;

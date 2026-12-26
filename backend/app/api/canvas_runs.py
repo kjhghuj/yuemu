@@ -10,6 +10,7 @@ from app.admin.access import Admin, audit
 from app.api.errors import ApiError
 from app.api.relays import offerings
 from app.auth.session import CurrentUser
+from app.billing.prices import purchase_cost, unit_price
 from app.billing.wallets import lock_wallet, record_movement
 from app.config import DEVELOPMENT
 from app.database.models import CanvasRun, Project
@@ -118,7 +119,14 @@ def price_for(body, database, user):
     if body.action == "video":
         check_duration({**item, "provider": channel["provider"]}, quantity)
     units = 1 if item["unit"] == "call" else quantity
-    total = item["price"] * units
+    resolution = body.options.get("resolution")
+    if body.action == "video" and any(item.get(k) and body.options.get(field) not in item[k]
+                                      for k, field in (("resolutions", "resolution"), ("ratios", "ratio"))):
+        raise ApiError(422, "MODEL_OPTIONS", "请检查所选模型支持的分辨率和画幅。")
+    price = unit_price(database, item["public_id"], item["unit"], resolution)
+    if price is None:
+        raise ApiError(422, "PRICE_MISSING", "所选规格尚未定价，请在价格管理中设置。")
+    total = price * units
     has_image = any(isinstance(part, ImagePart) for m in body.messages if isinstance(m.content, list)
                     for part in m.content)
     if body.action != "text" or has_image:
@@ -127,6 +135,8 @@ def price_for(body, database, user):
         raise ApiError(409, "PRICE_CHANGED", "模型或价格发生变化，请刷新后重新确认。")
     config = {**item, "provider": channel["provider"], "group": provider, "channel": channel["name"],
               "endpoint": channel["endpoint"], "display": body.model, "units": units}
+    config["cost"] = purchase_cost(item, resolution)
+    config["price"] = price
     return config, total
 
 
@@ -179,7 +189,7 @@ def list_runs(database: DatabaseSession, admin: Admin):
     return [{"id": r.id, "model": r.config["model"], "provider": r.config["provider"], "status": r.status,
              "channel": r.config["channel"], "kind": r.config["capability"], "owner": r.owner_id,
              "upstream": r.upstream_id, "message": r.message, "created": r.created_at,
-             "cost": r.config["cost"] * r.config["units"], "amount": r.amount,
+             "cost": r.config["cost"] * r.config["units"] if r.config["cost"] is not None else None, "amount": r.amount,
              "charged": r.amount if not DEVELOPMENT and r.status == "completed" else 0}
             for r in database.scalars(select(CanvasRun).order_by(CanvasRun.created_at.desc()))]
 

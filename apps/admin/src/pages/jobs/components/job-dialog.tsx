@@ -73,7 +73,8 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
                                                 {attempt.message && <p>{attempt.message}</p>}
                                                 {attempt.review?.technical?.map((text, i) => <p key={i}>{text}</p>)}
                                                 {attempt.review?.manual_approval && <p>人工审核通过</p>}
-                                                {attempt.estimated_retry_fen != null && <p>预计重做费用 {formatFen(attempt.estimated_retry_fen)}</p>}
+                                                <p>渠道采购估算 {attempt.estimated_fen == null ? "待核对" : formatFen(attempt.estimated_fen)}</p>
+                                    {attempt.estimated_retry_fen != null && <p>预计重做费用 {formatFen(attempt.estimated_retry_fen)}</p>}
                                             </div>
                                             {order.finished_at && <Input className="w-32" type="number" required min="0" step="1"
                                                 name={attempt.id} defaultValue={order.costs?.attempts[attempt.id]} placeholder="成本（分）"

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.config import DEVELOPMENT
+from app.billing.prices import purchase_cost
 from app.editing.timeline import VideoMode
 from app.database.models import CostRecord, Order, ProviderAttempt, SystemSetting, VideoJob, VideoSegment
 from app.providers.glm import MODEL as GLM_MODEL
@@ -143,7 +144,7 @@ def apply_model_channel(snapshot: dict, name: str, row: dict) -> None:
         snapshot["video_mode"] = row["video_mode"]
         snapshot["wan_channel"] = {"endpoint": endpoint, "model": model, "provider": row["provider"]}
         snapshot["display"] = row["public_id"]
-        snapshot["sale"] = {"unit": row["unit"], "price": row["price"], "cost": row["cost"]}
+        snapshot["sale"] = {"unit": row["unit"]}
     else:
         snapshot["director_cost"] = row.get("cost")
         snapshot["director_channel"] = {"endpoint": endpoint, "model": model}
@@ -168,6 +169,7 @@ def generation_snapshot(database: Session, owner_id: UUID, resolution: str, mark
     }
     for name, row in models.items():
         apply_model_channel(snapshot, name, row)
+    snapshot["purchase_fen"] = purchase_cost(models["wan"], resolution)
     retry = read_setting(database, "channels").get("wan_retry")
     if retry:
         snapshot["wan_retry"] = {

@@ -16,7 +16,7 @@ from app.api.relays import offerings
 from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
 from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
-from app.database.models import Order, PriceRule, Quote, VideoJob, VideoOutput, WalletTransaction
+from app.database.models import Order, Quote, VideoJob, VideoOutput, WalletTransaction
 from app.database.session import DatabaseSession
 from app.providers.relay import duration_range
 from app.jobs.policy import LANGUAGES, MARKETS, generation_options, read_setting
@@ -37,7 +37,7 @@ class VideoOption(BaseModel):
 
 
 class ModelChoice(VideoOption):
-    price: int
+    prices: dict[str, int]
     seconds: tuple[int, int] | None = None
     video_mode: str | None = None
     unit: str
@@ -59,7 +59,7 @@ def available_models(database):
             video_mode=item.get("video_mode"),
             seconds=duration_range({"provider": channel["provider"], "model": item["model"]}) if item.get("video_mode") == "happywan" else None,
             label=channel["name"] + " · " + item["model"] if DEVELOPMENT else item["name"],
-            price=item["price"], unit=item["unit"],
+            prices=item["prices"], unit=item["unit"],
             resolutions=item.get("resolutions", []), ratios=item.get("ratios", []),
         )
 
@@ -184,20 +184,17 @@ def get_video_options(database: DatabaseSession) -> VideoOptions:
     director, resolutions, models = generation_options(database)
     mode = models["wan"].get("video_mode") or "happywan"
     model = models["wan"].get("public_id", "")
-    managed = "group" in models["wan"]
     span = duration_range(models["wan"]) if mode == "happywan" else None
     choices = list(available_models(database))
     defaults = read_setting(database, "relay-routing")
     selected = {role: choice.value for role, route, choice in choices if defaults.get(role) == route}
-    prices = {} if managed else dict(database.execute(
-        select(PriceRule.resolution, PriceRule.unit_price_fen).where(PriceRule.model_id == model)
-    ).all())
+    prices = next((c.prices for role, route, c in choices if role == "wan" and route == defaults.get(role)), {})
     return VideoOptions(
         default_director=selected.get("glm", ""), default_video=selected.get("wan", ""), prices=prices,
         directors=[item for role, _, item in choices if role == "glm"],
         videos=[item for role, _, item in choices if role == "wan"],
         video_mode=mode, model_id=model, min_duration_ms=span[0] * 1000 if span else 2000, max_duration_ms=45000 if mode == "happywan" else 44997,
-        priced_resolutions=resolutions if managed else list(prices),
+        priced_resolutions=resolutions if "call" in prices else [r for r in resolutions if r in prices],
         markets=[VideoOption(value=value, label=label) for value, label in MARKETS.items()
                  if not value or not director.markets or value in director.markets],
         languages=[VideoOption(value=value, label=label) for value, label in LANGUAGES.items()
