@@ -24,7 +24,10 @@ export default function MembershipPage() {
         set(row?.terms ?? blank);
     }
     function save(publish: boolean) {
-        if (publish && !window.confirm([source && "原套餐 " + describe(source.terms), "发布 " + describe(terms),
+        const rules = (t: MemberTerms) => t.rules.map(r =>
+            [r.model, r.spec, r.discount / 1000 + " 折", r.price == null ? "" : formatFen(r.price), r.exclusive ? "专属" : ""].filter(Boolean).join(" ")
+        ).join("、") || "无模型优惠";
+        if (publish && !window.confirm([source && "原套餐 " + describe(source.terms) + " · " + rules(source.terms), "发布 " + describe(terms) + " · " + rules(terms),
             "同等级在售套餐将同步名称、标识和模型权益。已购期次和已发会员码保持原版本。"].filter(Boolean).join("\n"))) return;
         void run(() => api.service(url, { tier, previous: source?.id, terms, publish }),
             publish ? "已发布新版本" : "草稿已保存", () => { edit(); reload(); });
@@ -32,6 +35,16 @@ export default function MembershipPage() {
     function stop(item: MemberPlan, whole: boolean) {
         if (window.confirm("确认停售" + (whole ? "该等级的全部套餐" : describe(item.terms)) + "？"))
             void run(() => api.service(url + "/" + item.id + "/stop?whole=" + whole, {}), "已停售", reload);
+    }
+    function simulate() {
+        void run(async () => {
+            const value = await api.service<{ start:string; end:string; accounts:number; total:number; covered:number }>(
+                "/admin/membership/simulation", terms);
+            const date = (s:string) => new Date(s).toLocaleString("zh-CN",{ timeZone:"Asia/Shanghai" });
+            window.alert([`现在开通（北京时间） ${date(value.start)} 至 ${date(value.end)}`,
+                `本月已结算且未退款的适用账号 ${value.accounts} 个，按历史原价合计可省 ${formatFen(value.total)}。`,
+                `其中 ${value.covered} 个账号的节省金额达到该套餐售价。未按期限外推。`].join("\n"));
+        }, "已完成试算");
     }
     function issue(plan: MemberPlan) {
         const count = Number(window.prompt("发码数量", "1"));
@@ -59,6 +72,8 @@ export default function MembershipPage() {
                     <label>单位<select className="block" value={terms.unit} onChange={e => patch({unit:e.target.value as MemberTerms["unit"]})}>{["天","月","年"].map(x => <option key={x}>{x}</option>)}</select></label>
                     <label>售价（分）<Input type="number" min={1} value={terms.price || ""} onChange={e => patch({price:+e.target.value})} /></label>
                 </div>
+                {terms.rules.filter(r => !data?.models.some(m => m.model === r.model && m.spec === r.spec && m.unit === r.unit)).map(r =>
+                    <p key={r.model + r.spec}>{r.model} · {r.spec} 已不可用 <Button variant="outline" onClick={() => patch({rules:terms.rules.filter(x => x !== r)})}>移除此规则</Button></p>)}
                 <p>勾选专属后，该模型的所有规格仅限拥有其专属权益的会员调用。优惠只取最低价。</p>
                 {data?.models.map(m => {
                     const idx = terms.rules.findIndex(r => r.model === m.model && r.spec === m.spec && r.unit === m.unit);
@@ -75,7 +90,8 @@ export default function MembershipPage() {
                         {(m.cost == null || actual < m.cost) && <span className="text-destructive">请复核成本</span>}
                     </div>;
                 })}
-                <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => save(false)}>保存草稿</Button>
+                <div className="flex flex-wrap gap-2"><Button disabled={busy} variant="outline" onClick={simulate}>预览期限与本月试算</Button>
+                    <Button disabled={busy} onClick={() => save(false)}>保存草稿</Button>
                     <Button disabled={busy} variant="outline" onClick={() => save(true)}>确认发布</Button>
                     <Button variant="ghost" onClick={() => edit()}>新建等级</Button></div>
             </div>

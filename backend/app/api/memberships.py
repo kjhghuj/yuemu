@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from pydantic import SecretStr, NonNegativeInt
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
-from app.billing.memberships import credit, periods, preview, purchase, residual, fen, movement
+from app.billing.memberships import BEIJING, expiry, discounted, credit, periods, preview, purchase, residual, fen, movement
 from app.billing.wallets import lock_wallet
 from app.database.models import CanvasRun, Order, Quote, WalletTransaction, User
 from app.database.models import MembershipOrder as Period, MembershipCode as Code, MembershipEntry as Entry
@@ -91,6 +91,37 @@ def manage(database: DatabaseSession):
     setting = database.get(SystemSetting, "membership:reminders")
     return dict(plans=plans(database), models=options(database),
                 days=setting.value["days"] if setting else [7, 3, 1, 0])
+
+
+@admin.post("/simulation")
+def simulation(terms: Terms, database: DatabaseSession):
+    now = datetime.now(BEIJING)
+    try:
+        end = expiry(now, terms.model_dump(), now.day)
+    except (ValueError, OverflowError):
+        raise ApiError(422, "INVALID_TERM", "请核对期限。") from None
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    rules = {(r.model, r.unit, r.spec): r.model_dump() for r in terms.rules}
+    savings = {}
+
+    def count(owner, model, unit, resolution, price, units):
+        spec = resolution if unit in ("second", "video_call") else unit
+        rule = rules.get((model, unit, spec))
+        if rule:
+            savings[owner] = savings.get(owner, 0) + price * units - discounted(rule, price, units)
+
+    refunded = select(WalletTransaction.order_id).where(WalletTransaction.type == "refund",
+                                                       WalletTransaction.order_id.is_not(None))
+    for q in database.scalars(select(Quote).join(Order).where(Order.status == "settled",
+            Order.finished_at >= start, Order.id.not_in(refunded))):
+        unit = q.routing["sale"]["unit"]
+        count(q.owner_id, q.model_id, unit, q.resolution, q.unit_price_fen, q.billable_seconds if unit == "second" else 1)
+    for run in database.scalars(select(CanvasRun).where(CanvasRun.status == "completed", CanvasRun.updated_at >= start)):
+        cfg = run.config
+        count(run.owner_id, cfg["public_id"], cfg["unit"], run.payload["options"].get("resolution"),
+              cfg["price"], cfg["units"])
+    return dict(start=now, end=end, accounts=len(savings), total=sum(savings.values()),
+                covered=sum(value >= terms.price for value in savings.values()))
 
 
 @admin.post("/plans")

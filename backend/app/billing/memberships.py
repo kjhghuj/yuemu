@@ -140,6 +140,13 @@ def reminders(db):
 
 
 
+def discounted(rule, price, units):
+    base = price * units
+    if not rule:
+        return base
+    return min(base, (base * rule["discount"] + 5000) // 10000, (rule["price"] or price) * units)
+
+
 def member_price(db, owner, model, unit, resolution, price, units):
     now = datetime.now(BEIJING)
     current = db.execute(select(Period, Plan).join(Plan, Plan.id == Period.plan).where(
@@ -152,9 +159,8 @@ def member_price(db, owner, model, unit, resolution, price, units):
                       if any(r["model"] == model and r["exclusive"] for r in p.terms["rules"])]
         if restricted:
             raise ApiError(422, "MEMBER_REQUIRED", "该模型仅限以下会员等级使用：" + "、".join(sorted(set(restricted))))
-    base = total = price * units
-    if rule:
-        total = min(base, (base * rule["discount"] + 5000) // 10000, (rule["price"] or price) * units)
+    base = price * units
+    total = discounted(rule, price, units)
     if total <= 0:
         raise ApiError(422, "INVALID_PRICE", "折后金额不足一分，请联系管理员检查定价。")
     return dict(base=base, saving=base-total, total=total, unit=unit, price=price,
