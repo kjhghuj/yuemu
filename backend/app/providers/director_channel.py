@@ -1,5 +1,9 @@
 """导演渠道使用 OpenAI 兼容的模型列表和多模态对话协议。"""
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.jobs.director import AnalysisProgress
 
 import httpx
 
@@ -13,6 +17,7 @@ class DirectorChannel:
     endpoint: str
     api_key: str = field(repr=False)
     model: str
+    progress: 'AnalysisProgress | None' = field(default=None, repr=False, compare=False)
 
     def request(self, timeout: httpx.Timeout, payload: dict | None = None) -> httpx.Response:
         url = self.endpoint + ("/models" if payload is None else "/chat/completions")

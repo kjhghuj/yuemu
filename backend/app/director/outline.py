@@ -113,7 +113,7 @@ def plan_director_outline(
             "project": project,
         }
         try:
-            response = _request(client, api_key, WINDOW_RULES, packet, clip.silent_video_url, product_image_urls)
+            response = _request(client, api_key, WINDOW_RULES, packet, clip.silent_video_url, product_image_urls, len(reviews) + 1)
             usage.append(DirectorUsage("window", response.request_id, response.usage))
             reviews.append(_checked_review(response.document, start, end, candidates))
         except DirectorRejected:
@@ -190,11 +190,13 @@ def _request(
     packet: dict,
     silent_video_url: str | None,
     images: Sequence[str],
+    ordinal: int = 1,
 ) -> DirectorResponse:
     return request_director_json(
         client, key, system_prompt=SYSTEM_PROMPT,
         instruction=rules + "\n" + json.dumps(packet, ensure_ascii=False, allow_nan=False),
-        video_url=silent_video_url, image_urls=images,
+        video_url=silent_video_url, image_urls=images, stream=True,
+        stage="window" if silent_video_url else "outline", ordinal=ordinal,
     )
 
 

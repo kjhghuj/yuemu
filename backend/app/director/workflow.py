@@ -105,12 +105,12 @@ def prepare_video_plan(
             draft = None
             prompt = None
             message = None
-            for _ in range(draft_attempts):
+            for attempt in range(1, draft_attempts + 1):
                 try:
                     draft = draft_wan_segment(
                         client, api_key, outline=outline, ordinal=ordinal, settings=settings,
                         silent_clip_url=clip_url, product_image_urls=product_image_urls,
-                        utterances=transcript.cues, previous=previous,
+                        utterances=transcript.cues, previous=previous, attempt=attempt,
                     )
                     message = None
                     break

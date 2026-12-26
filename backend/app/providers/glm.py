@@ -1,6 +1,6 @@
 import json
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
 import httpx
@@ -15,6 +15,10 @@ CHAT_URL = DEFAULT_ENDPOINT + "/chat/completions"
 
 
 class DirectorResponseError(RuntimeError):
+    pass
+
+
+class DirectorTransportError(DirectorResponseError):
     pass
 
 
@@ -33,25 +37,57 @@ class DirectorResponse:
     usage: dict | None
 
 
-def request_director_json(client: httpx.Client, api_key: str | DirectorChannel, *, stream: bool = False, **inputs) -> DirectorResponse:
-    result = next(director_events(client, api_key, stream=stream, emit_reply=False, **inputs))
-    assert isinstance(result, DirectorResponse)
-    return result
+def request_director_json(
+    client: httpx.Client, api_key: str | DirectorChannel, *, stream: bool = False,
+    stage: str = "", ordinal: int = 1, attempt: int = 1, **inputs,
+) -> DirectorResponse:
+    def send(channel, update=None):
+        result = next(director_events(client, channel, stream=stream, emit_reply=False, update=update, **inputs))
+        assert isinstance(result, DirectorResponse)
+        return result
+
+    if stage and isinstance(api_key, DirectorChannel) and api_key.progress:
+        return api_key.progress.run(stage, ordinal, attempt, send)
+    return send(api_key)
 
 
 def _safe_reply(answer: str, key: str) -> str:
-    # 只展示 reply 的可解析部分，跨分片的敏感前缀先扣留。
     document = from_json(answer, allow_partial="trailing-strings")
-    text = document.get("reply", "") if isinstance(document, dict) else ""
+    return _safe_text(document.get("reply") if isinstance(document, dict) else None, key)
+
+
+def _safe_text(text, key: str, *, partial=True) -> str:
     if not isinstance(text, str):
         return ""
     lower = text.lower()
     for marker in (key.lower(), "https://", "http://", "data:", "\x00"):
         if marker and marker in lower:
             raise DirectorResponseError("导演回复包含无法保存的链接或内容。")
-        if any(lower.endswith(marker[:i]) for i in range(1, len(marker))):
-            return ""
+    if partial:
+        hidden = max((i for marker in (key.lower(), "https://", "http://", "data:")
+                      for i in range(1, len(marker)) if lower.endswith(marker[:i])), default=0)
+        if hidden:
+            return text[:-hidden]
     return text
+
+
+def visible_fields(document, key: str, *, partial=True) -> dict:
+    # 只透出镜头白名单。字段乱序时按同一镜头更新，跨包的链接或密钥前缀暂不显示。
+    if not isinstance(document, dict):
+        return {}
+    segments = document.get("segments")
+    draft = isinstance(segments, list) and segments and isinstance(segments[0], dict)
+    rows = segments[0].get("shots") if draft else document.get("scenes")
+    summary = _safe_text(document.get("summary"), key, partial=partial)
+    shots = []
+    for row in rows if isinstance(rows, list) else ():
+        if not isinstance(row, dict):
+            continue
+        shot = {name: row[name] for name in ("start_ms", "end_ms") if type(row.get(name)) is int}
+        for name in ("direction", "replacement") if draft else ("summary",):
+            shot[name] = _safe_text(row.get(name), key, partial=partial)
+        shots.append(shot)
+    return {"summary": summary, "shots": shots}
 
 
 def _check_finish(finish: str | None, body: dict, provider: str) -> None:
@@ -73,6 +109,7 @@ def director_events(
     image_urls: Sequence[str],
     stream: bool = True,
     emit_reply: bool = True,
+    update: Callable[[dict], None] | None = None,
 ) -> Iterator[str | DirectorResponse]:
     channel = api_key if isinstance(api_key, DirectorChannel) else None
     key = channel.api_key if channel else api_key
@@ -103,6 +140,7 @@ def director_events(
                 response.raise_for_status()
             if stream and "text/event-stream" in response.headers.get("content-type", ""):
                 answer, shown, finish, body = "", "", None, {}
+                last = None
                 for event in EventSource(response).iter_sse():
                     if event.data.strip() == "[DONE]":
                         break
@@ -110,7 +148,7 @@ def director_events(
                         continue
                     body = event.json()
                     if not isinstance(body, dict) or "error" in body:
-                        raise DirectorResponseError(f"{provider}对话流异常中断。")
+                        raise DirectorTransportError(f"{provider}对话流异常中断。")
                     if not body.get("choices"):
                         continue
                     choice = body["choices"][0]
@@ -120,11 +158,18 @@ def director_events(
                     chunk = (choice.get("delta") or {}).get("content")
                     if chunk:
                         answer += chunk
+                        if update and answer.lstrip().startswith("{"):
+                            fields = visible_fields(from_json(answer, allow_partial="trailing-strings"), key)
+                            if fields != last:
+                                update(fields)
+                                last = fields
                         if emit_reply and answer.strip():
                             partial = _safe_reply(answer, key)
                             if partial.startswith(shown) and partial != shown:
                                 yield partial[len(shown):]
                                 shown = partial
+                if not finish:
+                    raise DirectorTransportError(f"{provider}未返回完整的导演方案。")
                 _check_finish(finish, body, provider)
             else:
                 response.read()
@@ -157,12 +202,12 @@ def director_events(
             r"https?://|data:|bearer|[A-Za-z0-9_-]{20,}", message, re.I,
         )):
             message = ""
-        cls = DirectorRejected if 400 <= status < 500 else DirectorResponseError
+        cls = DirectorRejected if 400 <= status < 500 else DirectorTransportError
         raise cls(f"{provider} HTTP {status}{suffix}。{message}") from error
     except httpx.TimeoutException as error:
-        raise DirectorResponseError(f"{provider}请求超时，请稍后重试。") from error
+        raise DirectorTransportError(f"{provider}请求超时，请稍后重试。") from error
     except httpx.RequestError as error:
-        raise DirectorResponseError(f"{provider}网络请求失败，请检查渠道连接。") from error
+        raise DirectorTransportError(f"{provider}网络请求失败，请检查渠道连接。") from error
     except (IndexError, KeyError, TypeError, ValueError, AttributeError) as error:
         raise DirectorResponseError(f"{provider}未返回可读取的导演方案。") from error
 

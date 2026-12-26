@@ -106,6 +106,7 @@ def draft_wan_segment(
     utterances: Sequence[SpeechCue] = (),
     previous: SegmentDraft | None = None,
     segment_instruction: str = "",
+    attempt: int = 1,
 ) -> SegmentDraft:
     if type(ordinal) is not int or not 1 <= ordinal <= len(outline.timeline.segments):
         raise ValueError("导演片段序号无效。")
@@ -153,7 +154,7 @@ def draft_wan_segment(
             "保持人物身份、场景、商品、光影和口播音色连续。按原片顺序精炼为最多 24 个连续镜头组，"
             "相邻短镜头可合写但不遗漏动作和替换范围。"
         ) + rules.replace("不使用原片绝对时间或向上取整后的时间", "不使用向上取整后的时间")
-    response = _request(client, api_key, rules, packet, silent_clip_url, product_image_urls)
+    response = _request(client, api_key, rules, packet, silent_clip_url, product_image_urls, "draft", ordinal, attempt)
     usage = [DirectorUsage("draft", response.request_id, response.usage)]
     rows = response.document.get("segments")
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
@@ -192,7 +193,7 @@ def draft_wan_segment(
             '时间必须是段内整数毫秒，台词须为可逐字朗读的单行。'
         )
         try:
-            fixed = _request(client, api_key, repair_rules, packet, silent_clip_url, product_image_urls)
+            fixed = _request(client, api_key, repair_rules, packet, silent_clip_url, product_image_urls, "voice", ordinal, attempt)
             usage.append(DirectorUsage("voice", fixed.request_id, fixed.usage))
             voice, window, voice_style, issues = _checked_voice(fixed.document, duration_ms, settings)
         except DirectorRejected:
@@ -300,10 +301,11 @@ def build_wan_prompt(draft: SegmentDraft, settings: DirectorSettings) -> str:
     return "\n\n".join((opening, *(f"{name}\n{value}" for name, value in sections)))
 
 
-def _request(client, key, rules, packet, video_url, images):
+def _request(client, key, rules, packet, video_url, images, stage, ordinal, attempt):
     return request_director_json(
         client, key, system_prompt=SYSTEM_PROMPT, instruction=rules + "\n" + json.dumps(packet, ensure_ascii=False),
         video_url=video_url, image_urls=images, stream=True,
+        stage=stage, ordinal=ordinal, attempt=attempt,
     )
 
 

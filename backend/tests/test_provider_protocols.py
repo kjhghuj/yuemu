@@ -218,7 +218,7 @@ class GlmProtocolTest(unittest.TestCase):
                         self.request(client)
                 self.assertEqual(message in str(caught.exception), message == "余额不足")
 
-    def stream_chat(self, chunks, finish="stop"):
+    def stream_chat(self, chunks, finish="stop", update=None):
         def handle(request):
             self.assertTrue(json.loads(request.content)["stream"])
             rows = [{"choices": [{"delta": {"reasoning_content": "隐藏思考"}}]}]
@@ -232,7 +232,20 @@ class GlmProtocolTest(unittest.TestCase):
                                   content=(raw[i:i+1] for i in range(len(raw))))
 
         with httpx.Client(transport=httpx.MockTransport(handle)) as client:
-            yield from director_events(client, "test-key", system_prompt="导演", instruction="分析", video_url=None, image_urls=[])
+            yield from director_events(client, "test-key", system_prompt="导演", instruction="分析", video_url=None, image_urls=[], update=update)
+
+    def test_stream_preview_extracts_only_visible_fields(self):
+        updates = []
+        chunks = ['{"segments":[{"shots":[{"direction":"镜头', '推进","start_ms":0,',
+                  '"replacement":"换瓶","end_ms":3000}]}]}']
+        result, = self.stream_chat(chunks, update=updates.append)
+        self.assertEqual(updates[0]["shots"][0]["direction"], "镜头")
+        self.assertEqual(updates[-1]["shots"], result.document["segments"][0]["shots"])
+        self.assertNotIn("隐藏思考", str(updates))
+        updates.clear()
+        with self.assertRaises(DirectorResponseError):
+            list(self.stream_chat(['{"summary":"近景', 'test-', 'key"}'], update=updates.append))
+        self.assertEqual(updates[-1]["summary"], "近景")
 
     def test_stream_yields_reply_before_brief_and_questions(self):
         chunks = ['{"rep', 'ly":"主图', '为白色', '，保留手部。","questions":[{"question":"字幕？",',
