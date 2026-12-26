@@ -12,6 +12,8 @@ docker compose up --build
 
 Compose 使用 PostgreSQL 17。数据库就绪后，服务先执行 Alembic 迁移，再在本机的 8000 端口启动。
 
+2 核 4 GB 单机生产部署使用独立的生产 Compose 预构建镜像，不安装前端构建工具；目标架构构建、镜像摘要、只读基线采集和升级回退步骤见 [部署与基线采集说明](../scripts/deploy/README.md)。
+
 - [数据库连通性](http://127.0.0.1:8000/api/v1/health)
 - [Swagger UI](http://127.0.0.1:8000/api/v1/docs)
 - [OpenAPI JSON](http://127.0.0.1:8000/api/v1/openapi.json)
@@ -110,15 +112,15 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 填入 `.env.example` 的 `YUMU_OSS_*` 配置，使用私有 OSS Bucket 和限定到该 Bucket 的服务账号。Bucket 的跨域规则应允许业务站点发起 `PUT`、`GET` 和 `HEAD`，并允许浏览器上传时使用的 `Content-Type`。上传签名绑定文件大小，请求的 `Content-Length` 由浏览器根据 Blob 设置。
 
-登录后调用 `POST /api/v1/assets/upload-url` 申请 HTTPS PUT 地址，上传后把 `asset_id` 提交给 `POST /api/v1/assets/complete`。完成接口读取实际文件，校验视频格式与时长，或商品图片的格式和尺寸。通过后的文件写入 `assets/`，校验不通过返回 `rejected` 和原因说明。`GET /api/v1/assets` 列出账号下未过期的素材，通过校验的素材在每次读取时返回新的签名地址。
+登录后调用 `POST /api/v1/assets/upload-url` 申请 HTTPS PUT 地址，上传后把 `asset_id` 提交给 `POST /api/v1/assets/complete`。完成接口登记上传并交给后台 Worker 校验，立即返回 `uploaded` 或 `checking`（HTTP 202）；校验通过后变为 `ready`，内容不合格变为 `rejected` 并附原因，校验服务失败变为 `failed` 并附 `failure_reason`。`GET /api/v1/assets` 列出账号下未过期的素材，包含上述状态；只有 `ready` 素材可提取用于报价、导演任务或下单，只有它返回签名地址。通过校验的素材另存到 `assets/`，暂存对象不能覆盖后的内容。
 
 输入素材自申请起保留七天，下载签名最晚到素材到期。到期后素材从用户列表隐藏。
 
 ## 到期文件清理
 
-应用数据库迁移后，在连接目标工作区的后端环境运行 `python -m app.jobs.cleanup` 可预览待清理记录数。核对数据库和私有 Bucket 后，可在部署环境的定时任务中运行 `python -m app.jobs.cleanup --apply`。Compose 环境使用 `docker compose exec -T api python -m app.jobs.cleanup`，执行删除时在末尾追加 `--apply`。清理账号需要对应对象的 OSS 删除权限。
+应用数据库迁移后，在连接目标工作区的后端环境运行 `python -m app.jobs.cleanup` 可预览待清理数量；加 `--details` 同时列出候选记录编号和对象键。核对数据库和私有 Bucket 后，可在部署环境的定时任务中运行 `python -m app.jobs.cleanup --apply`。Compose 环境使用 `docker compose exec -T api python -m app.jobs.cleanup`，执行删除时在末尾追加 `--apply`。清理账号需要对应对象的 OSS 列表和删除权限。
 
-清理按数据库到期时间处理原片、商品图片及对应暂存对象，以及成片和封面。排队、生成、待人工核查等仍冻结的订单会保护关联素材。正在被锁定的记录留到下次处理。对象全部删除成功后记录清理时间，保留历史和资金流水。删除失败时命令返回非零，下次执行重新处理未完成记录。此命令不清理 `job-work/`。
+清理按数据库到期时间处理原片、商品图片及对应暂存对象，成片和封面，以及服务器去重导出的视频（随源成片到期）。排队、生成、待人工核查等仍冻结的订单会保护关联素材，校验租约仍在有效期内的素材也暂不删除；正在被锁定的记录留到下次处理。对象全部删除成功后记录清理时间，保留历史和资金流水。删除失败时命令返回非零，下次执行重新处理未完成记录。`job-work/` 中仅删除已不被冻结订单、活跃导演任务或有效预览引用，且修改时间早于 24 小时任务最长存活期的对象；有效预览指输入素材均未过期的预览。
 
 ## 视频报价和钱包
 
@@ -148,9 +150,13 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 导演任务先保存方案和无声参考片，视频 Worker 按已确认的快照整片提交或向 Wan3 分段提交。已有任务号时继续查询，提交结果未知时转核查。通过媒体校验后直接保存分段并合成交付，无需导演复审和人工确认剪点。处理中间对象存放在私有 OSS 的 `job-work/` 前缀下。
 
+API 与 Worker 的本地重处理共用同一个 PostgreSQL 会话级咨询锁：Worker 内按优先级和入队顺序派发，付费视频及其素材校验、导演分析先于服务器去重导出，已开始的工作正常收尾。下载、解码校验、逐帧分析、转码、合成、封面和导出才会占用名额；等待渠道结果和重试间隔不占名额，多个视频任务可在等待模型时各自续查。协调连接丢失会停止已启动的 FFmpeg/FFprobe 子进程，旧执行者不能写入结果。普通画布下载改为分块流式转发并在正常、断开和异常路径关闭 OSS 响应流；Worker 和 API 启动时只清理属于 `yumu-*` 且已无有效任务租约或已超过任务存活期的临时目录。
+
 ### 任务租约
 
 任务执行基础位于 `app.jobs.queue`。领取时以 PostgreSQL 锁串行判断全站三项、单账号一项的配额。Worker 用当前租约更新状态或续期，租约过期后可被重领，旧租约随即失效。`close_overdue_job` 在 24 小时后关闭并解冻普通超时订单。回执不明、仍有待查询任务号或部分分段已完成的异常订单保留冻结，转人工核账。实际处理和定时调用由 Worker 进程驱动。
+
+素材校验任务复用 `assets` 表的租约字段，服务器去重使用 `video_exports` 队列表：`POST /api/v1/videos/outputs/{id}/variant` 返回 202 任务（已有排队、处理中或未过期的结果时直接复用），`GET /api/v1/videos/exports/{task_id}` 查询排队、处理中、可用或失败，`GET /api/v1/videos/exports/{task_id}/download` 在复核账号、成片状态和有效期后签发下载地址。导出结果沿用源成片的到期时间，不单独延期。
 
 ## 成片发布
 
@@ -203,6 +209,6 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 ## 数据库迁移
 
-迁移依次创建账号与画布、验证码与会话、素材、价格与报价、钱包与流水、订单、视频任务与租约和成片。`0007_video_segments` 保存导演方案、分段、模型调用和审核记录。画布内容以 JSONB 快照保存，项目记录对应的版本号，保存时在同一个事务里更新项目版本并写入快照。
+迁移依次创建账号与画布、验证码与会话、素材、价格与报价、钱包与流水、订单、视频任务与租约和成片。`0007_video_segments` 保存导演方案、分段、模型调用和审核记录。`0025_media_queues` 扩展素材的排队/校验/失败状态与租约，并新增 `video_exports` 去重导出队列。画布内容以 JSONB 快照保存，项目记录对应的版本号，保存时在同一个事务里更新项目版本并写入快照。
 
 模型变更使用 Alembic 追加迁移，应用启动只管理数据库连接。Compose 本地入口负责先应用迁移再启动 API。
