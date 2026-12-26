@@ -10,6 +10,7 @@ import { formatFen, formatTime, type VideoOutput } from "@infinite-canvas/yumu-c
 import { formatDuration } from "canvas-plugin-yumu-ecommerce/lib/media";
 import { errorMessage } from "canvas-plugin-yumu-ecommerce/lib/node-data";
 import { downloadOutput, expiryOf, useOutputList, useOutputUrl } from "canvas-plugin-yumu-ecommerce/lib/outputs";
+import { DedupDialog } from "canvas-plugin-yumu-ecommerce/components/dedup-dialog";
 import { PageHeader } from "../../components/page-header";
 import { ErrorView, LoadingView, StateView } from "../../components/state-views";
 
@@ -21,6 +22,7 @@ export default function HistoryPage() {
     const projects = useCanvasStore((state) => state.projects);
     const navigate = useNavigate();
     const [preview, setPreview] = useState<VideoOutput | null>(null);
+    const [dedup, setDedup] = useState<VideoOutput | null>(null);
     const url = useOutputUrl(preview?.output_id ?? null);
     const [busy, setBusy] = useState(false);
 
@@ -91,10 +93,14 @@ export default function HistoryPage() {
                                             "未关联项目"
                                         )}
                                     </p>
-                                    <div className="mt-1 flex items-center gap-2">
+                                    <div className="mt-1 flex flex-wrap items-center gap-2">
                                         <Button type="button" size="sm" className="flex-1" disabled={expiry.expired || busy} onClick={() => void download(output)}>
                                             <Download />
                                             下载 MP4
+                                        </Button>
+                                        <Button type="button" size="sm" variant="outline" disabled={expiry.expired || busy} onClick={() => setDedup(output)}>
+                                            <Download />
+                                            去重副本
                                         </Button>
                                         <Button
                                             type="button"
@@ -140,12 +146,16 @@ export default function HistoryPage() {
                                 <p className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">
                                     {preview.resolution.toUpperCase()} · {preview.ratio} · {formatDuration(preview.duration_ms)} · {formatTime(preview.created_at)}
                                 </p>
-                                <Button type="button" size="sm" disabled={!url || busy} onClick={() => void download(preview)}><Download />下载 MP4</Button>
+                                <div className="flex items-center gap-2">
+                                    <Button type="button" size="sm" variant="outline" disabled={!url || busy} onClick={() => { const selected = preview; setPreview(null); setDedup(selected); }}><Download />去重副本</Button>
+                                    <Button type="button" size="sm" disabled={!url || busy} onClick={() => void download(preview)}><Download />下载 MP4</Button>
+                                </div>
                             </div>
                         </div>
                     ) : null}
                 </DialogContent>
             </Dialog>
+            {dedup ? <DedupDialog key={dedup.output_id} output={dedup} onClose={() => setDedup(null)} /> : null}
         </div>
     );
 }

@@ -12,6 +12,15 @@ export const expiryOf = (output: VideoOutput) => {
     return { expired: Date.parse(output.expires_at) <= Date.now(), date: formatTime(output.expires_at) };
 };
 
+export function saveBlob(blob: Blob, filename: string) {
+    const href = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(href), 10_000);
+}
+
 /** 先读成文件再触发保存；存储未开放跨域读取时，改为在新标签页打开签名地址。 */
 export async function downloadOutput(output: VideoOutput, variant = false) {
     const token = getToken();
@@ -31,12 +40,7 @@ export async function downloadOutput(output: VideoOutput, variant = false) {
         }
     }
     if (token !== getToken()) return;
-    const href = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = href;
-    anchor.download = "悦目电商视频-" + output.output_id + (variant ? "-去重" : "") + ".mp4";
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(href), 10_000);
+    saveBlob(blob, "悦目电商视频-" + output.output_id + (variant ? "-去重" : "") + ".mp4");
 }
 
 /** undefined 读取中，null 成片不存在或暂时无法读取。 */

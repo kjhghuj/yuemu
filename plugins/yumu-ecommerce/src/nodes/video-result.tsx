@@ -11,6 +11,7 @@ import { errorMessage, read, save, type GeneratorData, type ResultData } from ".
 import { downloadOutput, expiryOf, useOutput, useOutputUrl } from "../lib/outputs";
 import { TYPES } from "../lib/types";
 import { Spinner } from "../components/asset-picker";
+import { DedupDialog } from "../components/dedup-dialog";
 import { JobProgress, NodeFrame, primaryAction } from "../components/node-frame";
 import { VideoPreview } from "../components/video-preview";
 
@@ -32,14 +33,15 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
     const output = useOutput(running ? null : outputId);
     const expiry = output ? expiryOf(output) : null;
     const url = useOutputUrl(expiry?.expired ? null : output?.output_id);
-    const [busy, setBusy] = useState<"download" | "variant" | "generate" | null>(null);
+    const [busy, setBusy] = useState<"download" | "generate" | null>(null);
+    const [dedup, setDedup] = useState(false);
     const [error, setError] = useState("");
 
-    const perform = async (action: "download" | "variant" | "generate") => {
+    const perform = async (action: "download" | "generate") => {
         setBusy(action);
         setError("");
         try {
-            if (action !== "generate" && output) await downloadOutput(output, action === "variant");
+            if (action !== "generate" && output) await downloadOutput(output);
             if (action === "generate" && source) await openReview(ctx, source.id);
         } catch (error: unknown) {
             setError(errorMessage(error));
@@ -79,8 +81,8 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
                         原片下载
                     </Button>
                     <Button type="button" size="sm" variant="ghost" disabled={!output || !!busy || !!expiry?.expired}
-                        title="随机删除 5～7 帧，提速并放大 5%，保留原片" onClick={() => void perform("variant")}>
-                        {busy === "variant" ? <Spinner /> : <Download />}去重下载
+                        title="随机删除 5～7 帧，提速并放大 5%，保留原片" onClick={() => setDedup(true)}>
+                        <Download />去重下载
                     </Button>
                     {source && <Button type="button" size="sm" variant="ghost" disabled={!!busy} onClick={() => void perform("generate")}>
                         {busy === "generate" ? <Spinner /> : <RefreshCw />}
@@ -116,6 +118,7 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
                 </div>
                 {expiry && !expiry.expired && <p className="text-[11px] text-muted-foreground">成片保留至 {expiry.date}，请及时下载。</p>}
             </div>
+            {dedup && output ? <DedupDialog key={output.output_id} output={output} onClose={() => setDedup(false)} /> : null}
         </NodeFrame>
     );
 }

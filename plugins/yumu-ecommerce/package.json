@@ -4,9 +4,14 @@
   "private": true,
   "type": "module",
   "description": "悦目电商视频节点：参考视频、商品图片、创作设置、提示词审核与视频生成",
-  "infiniteCanvas": { "id": "yumu-ecommerce", "name": "悦目电商视频", "client": "client.js" },
+  "infiniteCanvas": {
+    "id": "yumu-ecommerce",
+    "name": "悦目电商视频",
+    "client": "client.js"
+  },
   "exports": {
     "./*": "./src/*.ts",
+    "./components/*": "./src/components/*.tsx",
     "./client": "./src/plugin.ts",
     "./package.json": "./package.json"
   },
@@ -18,7 +23,9 @@
     "@infinite-canvas/plugin-sdk": "workspace:*",
     "@infinite-canvas/shared": "workspace:*",
     "@infinite-canvas/yumu-client": "workspace:*",
+    "@soundtouchjs/audio-worklet": "2.1.1",
     "lucide-react": "^1.16.0",
+    "mediabunny": "1.66.8",
     "nanoid": "^5.1.11",
     "react": "19.2.5",
     "zod": "^3.25.76"
