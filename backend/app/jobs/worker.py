@@ -19,6 +19,7 @@ from app.jobs.canvas import recover, run_canvas
 from app.jobs.director import run_director_tasks
 from app.jobs.exports import run_exports
 from app.jobs.generate import GenerationServices, process_generation
+from app.jobs.local_temp import cleanup_local_temp
 from app.jobs.queue import JobLease, LeaseLost, claim_job, close_overdue_job, fail_job, renew_lease, retry_job
 from app.jobs.settings import WorkerSettings
 from app.providers.glm import DirectorContentFiltered, DirectorRejected
@@ -151,6 +152,10 @@ def main() -> None:
     gate = heavy.HeavyGate(engine)
     heavy.configure_gate(gate)
     recover(engine)
+    try:
+        cleanup_local_temp(engine)
+    except SQLAlchemyError:
+        logger.warning("启动时核对本地临时目录失败，保留目录待下次清理。")
     stopped = Event()
     signal.signal(signal.SIGTERM, lambda *_: stopped.set())
     signal.signal(signal.SIGINT, lambda *_: stopped.set())

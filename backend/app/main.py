@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects.postgresql import insert
 
 from app.database.models import User
@@ -25,6 +26,7 @@ from app.api.wallet import router as wallet_router
 from app.config import Settings
 from app.database.session import create_database_engine
 from app.jobs import heavy
+from app.jobs.local_temp import cleanup_local_temp
 
 API_PREFIX = "/api/v1"
 
@@ -34,6 +36,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     database = create_database_engine(Settings())
     app.state.database = database
     heavy.configure_gate(heavy.HeavyGate(database))
+    try:
+        cleanup_local_temp(database)
+    except SQLAlchemyError:
+        pass
     if DEVELOPMENT:
         with database.begin() as conn:
             account = insert(User).values(email="developer@yumu.local", nickname="开发管理员", is_admin=True)

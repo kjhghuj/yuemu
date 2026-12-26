@@ -1,6 +1,7 @@
 import json
-import subprocess
+import logging
 
+from anyio import CancelScope
 from PIL import Image
 from hashlib import sha256
 from pathlib import Path
@@ -8,13 +9,17 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from fastapi import APIRouter, Request, Response
+from fastapi.responses import StreamingResponse
+from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
 from app.api.errors import ApiError
-from app.jobs import heavy
 from app.auth.session import CurrentUser
+from app.jobs import heavy
+from app.media.intake import MIB
 from app.storage.oss import AssetStorage
 
 router = APIRouter(prefix="/canvas-media")
+logger = logging.getLogger(__name__)
 TYPES = {"image/png", "image/webp", "image/jpeg", "image/gif", "image/avif", "video/mp4",
          "video/quicktime", "video/webm", "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav",
          "audio/ogg", "audio/webm", "audio/mp4", "audio/flac", "audio/aac"}
@@ -22,6 +27,28 @@ TYPES = {"image/png", "image/webp", "image/jpeg", "image/gif", "image/avif", "vi
 
 def object_key(owner, key):
     return f"canvas/{owner}/{sha256(key.encode()).hexdigest()}"
+
+
+class _ObjectStreamingResponse(StreamingResponse):
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # 客户端断开时父任务可能已处于取消作用域，仍需等待 OSS 响应体关闭。
+            with CancelScope(shield=True):
+                await self.body_iterator.aclose()
+
+
+async def _stream_object(body):
+    try:
+        async for block in iterate_in_threadpool(body.iter_bytes(block_size=MIB)):
+            yield block
+    finally:
+        with CancelScope(shield=True):
+            try:
+                await run_in_threadpool(body.close)
+            except Exception:
+                logger.warning("关闭 OSS 媒体流失败。")
 
 
 def save_output(storage, owner, kind, data: bytes, mime: str):
@@ -71,10 +98,17 @@ async def put_media(key: str, request: Request, user: CurrentUser, storage: Asse
 @router.get("/{key}")
 def get_media(key: str, user: CurrentUser, storage: AssetStorage):
     try:
-        data, mime = storage.read(object_key(user.id, key))
+        body, mime, length = storage.open_object(object_key(user.id, key))
     except FileNotFoundError:
         raise ApiError(404, "MEDIA_MISSING", "素材不存在。") from None
-    return Response(content=data, media_type=mime, headers={
+    headers = {
         "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
         "Content-Disposition": "attachment", "Content-Security-Policy": "default-src 'none'",
-    })
+    }
+    if length is not None:
+        headers["Content-Length"] = str(length)
+    try:
+        return _ObjectStreamingResponse(_stream_object(body), media_type=mime, headers=headers)
+    except Exception:
+        body.close()
+        raise

@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -6,7 +7,7 @@ from typing import Annotated
 import alibabacloud_oss_v2 as oss
 from alibabacloud_oss_v2.exceptions import BaseError, OperationError, ServiceError
 from alibabacloud_oss_v2.signer import SignerV4
-from alibabacloud_oss_v2.types import HttpRequest, SigningContext
+from alibabacloud_oss_v2.types import HttpRequest, SigningContext, StreamBody
 from fastapi import Depends
 from pydantic import Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -74,6 +75,35 @@ class OssStorage:
             result = self.client.get_object(oss.GetObjectRequest(bucket=self.bucket, key=self.prefix + key))
             with result.body as body:
                 return body.read(), result.content_type
+        except BaseError as error:
+            raise _storage_unavailable() from error
+
+    def open_object(self, key: str) -> tuple[StreamBody, str, int | None]:
+        """打开可逐块读取的对象流，调用方必须在所有结束路径关闭 body。"""
+        try:
+            result = self.client.get_object(oss.GetObjectRequest(bucket=self.bucket, key=self.prefix + key))
+            return result.body, result.content_type, result.content_length
+        except BaseError as error:
+            raise _storage_unavailable() from error
+
+    def list_objects(self, prefix: str) -> Iterator[tuple[str, int, datetime | None]]:
+        token = None
+        try:
+            while True:
+                request = oss.ListObjectsV2Request(
+                    bucket=self.bucket, prefix=self.prefix + prefix, continuation_token=token, max_keys=1000,
+                )
+                result = self.client.list_objects_v2(request)
+                for item in result.contents or ():
+                    key = item.key
+                    if key.startswith(self.prefix):
+                        key = key[len(self.prefix):]
+                    yield key, item.size or 0, item.last_modified
+                if not result.is_truncated:
+                    return
+                token = result.next_continuation_token
+                if not token:
+                    raise _storage_unavailable()
         except BaseError as error:
             raise _storage_unavailable() from error
 
