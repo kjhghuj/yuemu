@@ -79,10 +79,10 @@ Wan3 模式接收 2 秒至不足 45 秒的原片，每段参考视频最多 10 M
 
 - 登录后向 `POST /api/v1/videos/director/chat` 提交与报价相同的字段及 `messages`，每条含 `role`（user 或 assistant）和 `text`，导演历史消息可带 `questions`。对话请求启用上游流式输出，若渠道直接返回普通 JSON 则一次显示完整回复。
 - 对话响应为 `application/x-ndjson`，按行读取 JSON。`type` 为 `status` 时展示 `text` 进度，为 `delta` 时追加 `text` 正文。仅 `done` 可保存完整的 `reply`、`questions`（每项含 `question` 和 `options`）和 `brief`。收到 `error` 时显示 `message`，中途断流不得采用未完成的方案。
-- 用整理好的 `brief` 向 `POST /api/v1/videos/director/preview` 提交报价参数。响应包含模式、预计费用、起止毫秒、提示词、核对事项和警告。HappyWan 返回一份六部分全片方案，Wan3 逐段返回五层方案。原动作与替换指令共用段内时间码。各段的 `parameters` 只含当前渠道的 `model`、`seconds`、`resolution`、`aspect_ratio`，不含素材地址。只有所有分段都通过校验时才返回可采用的 `preview_id`。
-- 用相同参数重新报价，创建任务时附上 `preview_id`。服务端核对项目、素材顺序、参数、创作要求和导演指令，直接复用预览的无声参考片与提示词。任一项不匹配时拒绝接单。省略编号时沿用自动导演流程。
+- 向 `POST /api/v1/videos/director/tasks` 提交任务 `id`、`node_id`、含创作要求的 `request` 和画布来源 `source`。用同一路径加 `/{task_id}/events` 订阅进度。完成快照的 `result` 包含模式、预计费用、起止毫秒、提示词、核对事项和警告。HappyWan 返回一份六部分全片方案，Wan3 逐段返回五层方案。原动作与替换指令共用段内时间码。各段的 `parameters` 只含当前渠道的 `model`、`seconds`、`resolution`、`aspect_ratio`，不含素材地址。只有所有分段都通过校验时才返回可采用的 `preview_id`。
+- 用相同参数重新报价，创建任务时附上 `preview_id`。服务端核对项目、素材顺序、参数、创作要求和导演指令，直接复用预览的无声参考片与提示词。任一项不匹配时拒绝接单。必须提供预览编号，修改提示词后用 `POST /api/v1/videos/director/preview/{preview_id}/revision` 取得新编号。
 
-`app.media.delivery.review_generated_clip` 检查 模型输出能否解码、音轨能否覆盖核准口播时段以及画面是否覆盖原片区间，并标记需要复核的尾部。`assemble_delivery` 接收按原片时间轴排序的生成分段。它对累计剪点做 30fps 帧舍入，按分段的容器时钟对齐画面和声音，在确认可安全裁掉尾部后输出实测通过的 H.264、AAC MP4。成片尺寸按选定画幅和短边分辨率计算。
+`app.media.delivery.review_generated_clip` 检查模型输出能否解码、音轨能否覆盖核准口播时段以及画面是否覆盖原片区间。`assemble_delivery` 对原片时间轴的累计剪点做 30fps 帧舍入，按容器时钟对齐画面和声音，自动裁去多余尾部并输出 H.264、AAC MP4。成片尺寸按选定画幅和短边分辨率计算。
 
 在 `backend/` 目录可运行离线协议测试。
 
@@ -122,9 +122,9 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 ## 视频报价和钱包
 
-`POST /api/v1/videos/quote` 校验项目和素材归属，从视频实测时长计算计费秒数。按整片时长向上取整一次，报价锁定 10 分钟并保留当时的模型 ID、模式和分辨率单价。未定价时允许对话和预览，报价和下单均会被拦截。上传内容相同的多张商品图会在报价时被识别。
+`POST /api/v1/videos/quote` 校验项目和素材归属，从视频实测时长计算计费秒数。按秒时整片时长向上取整一次，按次时只计一次。报价有效期为 10 分钟，提交时重新核对模型、规格和售价。未定价时允许对话和预览，报价和下单均会被拦截。上传内容相同的多张商品图会在报价时被识别。
 
-`POST /api/v1/videos/jobs` 提交报价和 `idempotency_key`。服务端重新检查报价、素材和余额，在同一事务里创建订单与排队任务、冻结余额并记录流水。同一账号用同一个提交编号重试时返回原任务，每份报价只可创建一笔订单。`GET /api/v1/videos/jobs/{id}` 查询持久化进度，`GET /api/v1/wallet` 和 `GET /api/v1/wallet/transactions` 返回账号余额与流水。
+`POST /api/v1/videos/jobs` 提交 `quote_id`、`preview_id` 和 `idempotency_key`。服务端重新检查报价、素材和余额，在同一事务里创建订单与排队任务、冻结余额并记录流水。同一账号用同一个提交编号重试时返回原任务，每份报价只可创建一笔订单。`GET /api/v1/videos/jobs/{id}` 查询持久化进度，`GET /api/v1/wallet` 和 `GET /api/v1/wallet/transactions` 返回账号余额与流水。
 
 ## 充值商品与兑换
 
@@ -143,10 +143,10 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 渠道管理统一保存加密的模型密钥。导演、视频与画布按渠道 ID 使用相同配置，任务只保留渠道引用。先配置渠道模型和默认选择，再接单。保存配置不验证供应商额度。
 
 - `LEASE_SECONDS` 是租约时长，`HEARTBEAT_SECONDS` 是续租间隔且须小于租约时长。`POLL_SECONDS` 控制空闲轮询、模型续查和故障重试间隔。`REQUEST_TIMEOUT_SECONDS` 用于模型 HTTP 请求。以上均以秒计，使用完整的 `YUMU_WORKER_` 前缀。
-- `STEP_ATTEMPTS` 限定每段导演草案的尝试次数和处理步骤连续失败次数。`WAN_ATTEMPTS` 限定每段视频的生成次数。两者均包含首次执行。草案仍不可用时转人工核查，生成或处理最终失败时全额解冻。
+- `STEP_ATTEMPTS` 限定每段导演草案的尝试次数和处理步骤连续失败次数。`WAN_ATTEMPTS` 限定每段视频的生成次数。两者均包含首次执行。草案不可用时不下单。未交付且无待核查提交的失败订单全额解冻，渠道回执未知或部分交付时保留冻结并转人工核账。
 - 可选的 `YUMU_WORKER_ASR_MODEL_DIR` 指向 Worker 可读的本地多语种模型目录。启用时需安装 `pip install -e ".[asr]"` 的可选依赖，默认容器未包含该依赖和模型。需要口播却缺少有效转写时进入核查。
 
-Worker 先保存导演方案和无声参考片，按任务快照向 HappyWan 整片提交或向 Wan3 分段提交。已有任务号时继续查询，提交结果未知时转核查。媒体校验通过后，导演结合商品图、画面、字幕、口播及裁切时间审核分段。审核服务故障沿用原任务号重试。合片仅使用已保存的分段。处理中间对象存放在私有 OSS 的 `job-work/` 前缀下。
+导演任务先保存方案和无声参考片，视频 Worker 按已确认的快照整片提交或向 Wan3 分段提交。已有任务号时继续查询，提交结果未知时转核查。通过媒体校验后直接保存分段并合成交付，无需导演复审和人工确认剪点。处理中间对象存放在私有 OSS 的 `job-work/` 前缀下。
 
 ### 任务租约
 
@@ -164,7 +164,16 @@ Worker 先保存导演方案和无声参考片，按任务快照向 HappyWan 整
 
 - `/users` 查询余额和账号状态，停用时注销该用户全部会话。`/recharges` 和 `/logs` 查询充值与操作记录。
 - `POST /codes` 提交面额 `price_fen` 和数量 `count`，每批 1 至 500 张。前端须直接使用本次响应导出明文，刷新后无法恢复。`GET /codes` 可按 `batch_id` 和 `status` 筛选，code 字段仅展示库存编号。`POST /codes/disable` 提交 `ids`，仅停用未使用的码。
-- `GET/PUT /prices` 按公共模型 ID 和计费规格管理售价。保存时用 `prices` 提交同一 `model_id` 的完整规格与单位售价（分）。按秒提交三档清晰度，按次或按张提交 call 或 image 单档，`null` 取消对应定价。`GET/PUT /site` 管理站点和购买链接，公开接口 `GET /api/v1/site` 仅显示 Logo、公告和客服。
+- `GET/PUT /prices` 按公共模型 ID 和计费规格管理售价。保存时提交当前计费单位 `unit` 和同一公共模型有变化的 `prices`。每行含 `model_id`、`resolution`、`mode`、`unit_price_fen`。按秒及分辨率按次使用清晰度，普通按次和按张分别用 `call`、`image`。手动价 `manual` 填正整数分，停用 `disabled` 和恢复自动 `auto` 填 `null`。恢复后等下一次有效同步定价。
+- `GET/PUT /site` 管理站点和购买链接，公开接口 `GET /api/v1/site` 仅显示 Logo、公告和客服。
+
+### 赏心价格同步与版本切换
+
+每日任务与 `POST /api/v1/admin/relays/savorheart/sync` 都按分组倍率折算采购价，加价 20% 后舍入到分。仅更新来源明确的自动档，保留手动价和停用档。同路径 GET 查看同步报告。查看建议价、填入草稿不写库。
+
+升级前停止旧 Worker 并核对冻结订单、提交记录与渠道任务号。旧版待裁尾订单要逐笔核账，禁止重发。备份定价和订单记录，执行 `alembic upgrade head` 后一起启用新版 API、后台、前台和 Worker。`0023_price_modes` 将没有来源的已有售价视作手动价。切勿让旧同步进程写入新表。
+
+回退前停止同步和接单并保留在途任务，按同一版本恢复交付、后台和接口。旧版无法表示停用与自动档，存在这些记录时降级脚本会中止。先归档并确认处理方式，不要直接删除价格状态或用旧快照覆盖新订单。
 
 ## 任务监控与对账
 
