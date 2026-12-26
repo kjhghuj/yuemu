@@ -1,6 +1,9 @@
 import { useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Check, LoaderCircle, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowDownWideNarrow, Check, EllipsisVertical, Grid3X3, Images, List, LoaderCircle, Minus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
+import { useAsset, usablePreviewUrl } from "canvas-plugin-yumu-ecommerce/lib/assets";
+import { read, type ProductImagesData } from "canvas-plugin-yumu-ecommerce/lib/node-data";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@infinite-canvas/plugin-sdk/ui/alert-dialog";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
@@ -9,64 +12,85 @@ import { useCanvasProjectActions } from "@workbench/hooks/use-canvas-project-act
 import { useCanvasStore, type CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
 import { TYPES } from "canvas-plugin-yumu-ecommerce/lib/types";
 import { MARGIN, buildWorkflow, openViewport } from "canvas-plugin-yumu-ecommerce/workflow";
-import { PageHeader } from "../../components/page-header";
 import { ErrorView, LoadingView, StateView } from "../../components/state-views";
 
 type ProjectCardProps = {
+    list: boolean;
     project: CanvasProject;
     onRename: (id: string, title: string) => Promise<boolean>;
     onDelete: (project: CanvasProject) => void;
 };
 
-function ProjectCard({ project, onRename, onDelete }: ProjectCardProps) {
-    const navigate = useNavigate();
+const menuItem = "flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm outline-none data-[highlighted]:bg-accent [&_svg]:size-4";
+
+function ProjectCard({ project, onRename, onDelete, list }: ProjectCardProps) {
     const deletion = useCanvasStore((state) => state.projectDeletions[project.id]);
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(project.title);
-    const groups = project.nodes.filter((node) => node.type === TYPES.generator).length;
-    const finishEditing = async () => {
+    const [failed, setFailed] = useState("");
+    const title = project.title || "未命名项目";
+    const groups = project.nodes.filter(node => node.type === TYPES.generator).length;
+    const image = project.nodes.filter(node => node.type === TYPES.productImages)
+        .flatMap(node => read<ProductImagesData>(node).images ?? []).find(item => item.assetId);
+    const asset = useAsset(image?.assetId);
+    const cover = usablePreviewUrl(image?.previewUrl) || asset?.url;
+    const pending = deletion === "pending";
+    const trigger = useRef<HTMLButtonElement>(null);
+
+    const stopEditing = () => {
         setEditing(false);
-        const title = draft.trim();
-        if (title && title !== project.title) await onRename(project.id, title);
+        requestAnimationFrame(() => trigger.current?.focus());
     };
     return (
-        <article className="group flex min-h-44 flex-col justify-between rounded-2xl border border-border bg-card p-5 transition-colors hover:border-brand/50">
-            {editing ? (
-                <Input
-                    aria-label="项目名称"
-                    autoFocus
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    onBlur={() => void finishEditing()}
-                    onKeyDown={(event) => {
-                        if (event.nativeEvent.isComposing) return;
-                        if (event.key === "Enter") void finishEditing();
-                        if (event.key === "Escape") setEditing(false);
-                    }}
-                />
-            ) : (
-                <button type="button" onClick={() => navigate(`/canvas/${encodeURIComponent(project.id)}`)} className="min-w-0 cursor-pointer rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-                    <h2 className="truncate text-lg font-semibold">{project.title || "未命名项目"}</h2>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                        {deletion === "pending" ? "正在删除…" : `${groups} 个创作组 · 更新于 ${formatTime(project.updatedAt)}`}
-                    </p>
-                </button>
+        <article className={`group relative min-w-0 rounded-2xl border border-border/70 bg-card p-3 text-card-foreground transition-colors hover:border-foreground/30 ${list ? "flex items-center gap-4" : ""}`}>
+            {!editing && !pending && (
+                <Link to={`/canvas/${encodeURIComponent(project.id)}`} aria-label={`打开项目：${title}`}
+                    className="absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring" />
             )}
-            <div className="mt-6 flex min-h-8 items-center justify-between gap-2">
-                <p className="text-xs text-destructive">{deletion === "error" ? "删除未完成，请重试" : null}</p>
-                <div className="flex gap-1 md:opacity-0 md:transition-opacity md:group-focus-within:opacity-100 md:group-hover:opacity-100">
-                    {editing ? (
-                        <>
-                            <Button variant="ghost" size="icon-sm" aria-label="保存名称" onClick={() => void finishEditing()}><Check /></Button>
-                            <Button variant="ghost" size="icon-sm" aria-label="取消重命名" onClick={() => setEditing(false)}><X /></Button>
-                        </>
-                    ) : (
-                        <>
-                            <Button variant="ghost" size="icon-sm" aria-label="重命名" disabled={Boolean(deletion)} onClick={() => { setDraft(project.title); setEditing(true); }}><Pencil /></Button>
-                            <Button variant="ghost" size="icon-sm" aria-label={deletion === "error" ? "重试删除" : "删除"} className="hover:text-destructive" disabled={deletion === "pending"} onClick={() => onDelete(project)}><Trash2 /></Button>
-                        </>
-                    )}
-                </div>
+            <div className={`relative grid aspect-video shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-b from-foreground/10 to-foreground/5 ${list ? "w-20 sm:w-32" : "mb-2.5 w-full"}`}>
+                <Images aria-hidden className="size-8 -rotate-6 text-muted-foreground/30" strokeWidth={1.5} />
+                {cover && cover !== failed && <img src={cover} loading="lazy" alt="" onError={() => setFailed(cover)}
+                    className="absolute inset-0 size-full bg-muted object-cover motion-safe:transition-transform motion-safe:group-hover:scale-[1.03]" />}
+            </div>
+            <div className="min-w-0 flex-1">
+                {editing ? (
+                    <form className="flex items-center" onSubmit={async event => {
+                        event.preventDefault();
+                        const name = draft.trim();
+                        if (name && (name === project.title || await onRename(project.id, name))) stopEditing();
+                    }}>
+                        <Input className="h-8 min-w-0" aria-label="项目名称" autoFocus value={draft}
+                            onChange={event => setDraft(event.target.value)}
+                            onKeyDown={event => { if (event.key === "Escape" && !event.nativeEvent.isComposing) stopEditing(); }} />
+                        <Button type="submit" size="icon-sm" variant="ghost" aria-label="保存名称" disabled={!draft.trim()}><Check /></Button>
+                        <Button type="button" size="icon-sm" variant="ghost" aria-label="取消重命名" onClick={stopEditing}><X /></Button>
+                    </form>
+                ) : (
+                    <div className="flex items-center justify-between gap-1">
+                        <h2 className="truncate text-sm font-semibold">{title}</h2>
+                        <DropdownMenu.Root>
+                            <DropdownMenu.Trigger asChild>
+                                <Button ref={trigger} size="icon-sm" variant="ghost" disabled={pending} aria-label={`${title}的更多操作`}
+                                    className="relative z-20 -my-1.5 -mr-1.5 text-muted-foreground [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100">
+                                    <EllipsisVertical />
+                                </Button>
+                            </DropdownMenu.Trigger>
+                            <DropdownMenu.Portal>
+                                <DropdownMenu.Content align="end" sideOffset={4} className="z-50 min-w-32 rounded-xl border bg-popover p-1 text-popover-foreground shadow-md">
+                                    <DropdownMenu.Item className={menuItem} disabled={Boolean(deletion)} onSelect={() => { setDraft(project.title); setEditing(true); }}>
+                                        <Pencil />重命名
+                                    </DropdownMenu.Item>
+                                    <DropdownMenu.Item className={menuItem + " text-destructive"} onSelect={() => onDelete(project)}>
+                                        <Trash2 />{deletion === "error" ? "重试删除" : "删除"}
+                                    </DropdownMenu.Item>
+                                </DropdownMenu.Content>
+                            </DropdownMenu.Portal>
+                        </DropdownMenu.Root>
+                    </div>
+                )}
+                <p className="mt-1 truncate text-xs text-muted-foreground" title={formatTime(project.updatedAt)}>
+                    {pending ? "正在删除…" : deletion === "error" ? "删除未完成，请重试" : `更新于 ${formatTime(project.updatedAt)} · ${groups} 个创作组`}
+                </p>
             </div>
         </article>
     );
@@ -98,28 +122,72 @@ export default function ProjectsPage() {
         if (removed) setRemoving(null);
     };
 
+    const [list, setList] = useState(false);
+    const [size, setSize] = useState(1);
+    const [search, setSearch] = useState<string | null>(null);
+    const [sort, setSort] = useState("最近更新");
+    const query = search?.trim().toLowerCase();
+    const visible = projects.filter(project => !query || (project.title || "未命名项目").toLowerCase().includes(query))
+        .sort((a, b) => sort === "项目名称" ? a.title.localeCompare(b.title, "zh-CN", { numeric: true })
+            : Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    const columns = ["lg:grid-cols-5 xl:grid-cols-6", "lg:grid-cols-4 xl:grid-cols-5", "lg:grid-cols-3 xl:grid-cols-4"][size];
+    const iconButton = "size-10 rounded-full border border-border bg-card text-muted-foreground";
+
     return (
-        <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
-            <PageHeader title="我的项目" description="每个项目是一块独立的创作画布，可以放多组电商视频一起生成。">
-                <Button disabled={!hydrated || creating} aria-busy={creating} onClick={() => void create()}>
-                    {creating ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}新建项目
-                </Button>
-            </PageHeader>
+        <div className="mx-auto w-full max-w-[1476px] px-4 py-8 sm:px-6">
+            <header className="mb-8 flex flex-wrap items-center justify-between gap-4 sm:mb-10">
+                <h1 className="text-lg font-semibold">我的项目</h1>
+                <div className="flex flex-wrap items-center gap-2">
+                    {!list && <div className="hidden h-10 items-center rounded-full border bg-card px-1 lg:flex">
+                        <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label="缩小卡片" disabled={size === 0} onClick={() => setSize(size - 1)}><Minus /></Button>
+                        <input type="range" min={0} max={2} value={size} aria-label="卡片大小" className="w-24 cursor-pointer accent-foreground" onChange={e => setSize(e.target.valueAsNumber)} />
+                        <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label="放大卡片" disabled={size === 2} onClick={() => setSize(size + 1)}><Plus /></Button>
+                    </div>}
+                    {search === null ? (
+                        <Button variant="ghost" size="icon" className={iconButton} aria-label="搜索项目" onClick={() => setSearch("")}><Search /></Button>
+                    ) : (
+                        <div className="relative">
+                            <Input autoFocus className="h-10 w-44 rounded-full pr-9" placeholder="搜索项目" aria-label="搜索项目" value={search}
+                                onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === "Escape") setSearch(null); }} />
+                            <Button className="absolute top-1 right-1 rounded-full" variant="ghost" size="icon-sm" aria-label="关闭搜索" onClick={() => setSearch(null)}><X /></Button>
+                        </div>
+                    )}
+                    <DropdownMenu.Root>
+                        <DropdownMenu.Trigger asChild>
+                            <Button variant="ghost" size="icon" className={iconButton} aria-label="项目排序" title={sort}><ArrowDownWideNarrow /></Button>
+                        </DropdownMenu.Trigger>
+                        <DropdownMenu.Portal>
+                            <DropdownMenu.Content align="end" sideOffset={4} className="z-50 rounded-xl border bg-popover p-1 text-popover-foreground shadow-md">
+                                {["最近更新", "项目名称"].map(item => <DropdownMenu.Item key={item} className={menuItem} onSelect={() => setSort(item)}>
+                                    <Check className={sort === item ? "" : "invisible"} />{item}
+                                </DropdownMenu.Item>)}
+                            </DropdownMenu.Content>
+                        </DropdownMenu.Portal>
+                    </DropdownMenu.Root>
+                    <div className="flex h-10 items-center rounded-full border bg-card p-0.5">
+                        {[Grid3X3, List].map((Icon, index) => (
+                            <Button key={index} size="icon" variant="ghost" aria-label={index ? "列表视图" : "网格视图"}
+                                className="h-full w-12 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+                                aria-pressed={list === Boolean(index)} onClick={() => setList(Boolean(index))}><Icon /></Button>
+                        ))}
+                    </div>
+                    <Button className="h-10 rounded-full px-5" disabled={!hydrated || creating} aria-busy={creating} onClick={() => void create()}>
+                        {creating ? <LoaderCircle className="animate-spin" /> : <Plus />}新建
+                    </Button>
+                </div>
+            </header>
             {!hydrated ? (
                 loadError ? <ErrorView message="项目暂时无法读取，请检查网络后重试。" onRetry={() => void load()} /> : <LoadingView label="正在加载项目…" />
-            ) : projects.length ? (
-                <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-                    {projects.map((project) => (
-                        <ProjectCard key={project.id} project={project} onRename={renameProject} onDelete={setRemoving} />
-                    ))}
-                </div>
+            ) : query && !visible.length ? (
+                <StateView><p>没有匹配的项目</p><Button variant="ghost" onClick={() => setSearch("")}>清空搜索</Button></StateView>
             ) : (
-                <StateView>
-                    <span className="grid size-12 place-items-center rounded-full bg-muted"><Plus className="size-5" /></span>
-                    <p className="text-base font-medium text-foreground">还没有项目</p>
-                    <p>新建项目后会自动生成「参考视频、商品图片、创作设置、提示词审核、视频生成」，上传素材即可开始。</p>
-                    <Button className="mt-2" disabled={creating} onClick={() => void create()}><Plus className="size-4" />新建项目</Button>
-                </StateView>
+                <div className={list ? "grid gap-3" : `grid gap-4 min-[440px]:grid-cols-2 md:grid-cols-3 ${columns}`}>
+                    {!query && <button type="button" disabled={creating} onClick={() => void create()}
+                        className={`flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-foreground/25 bg-card text-sm text-muted-foreground transition-colors hover:border-foreground/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring ${list ? "py-5" : "min-h-44 flex-col"}`}>
+                        {creating ? <LoaderCircle className="size-5 animate-spin" /> : <Plus className="size-5" strokeWidth={1.5} />}新建项目
+                    </button>}
+                    {visible.map(project => <ProjectCard key={project.id} project={project} list={list} onRename={renameProject} onDelete={setRemoving} />)}
+                </div>
             )}
 
             <AlertDialog open={removing !== null} onOpenChange={(open) => { if (!open) setRemoving(null); }}>
