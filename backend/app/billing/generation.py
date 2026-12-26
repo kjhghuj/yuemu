@@ -78,7 +78,7 @@ def create_quote(
 
 def queue_generation(
     database: Session, *, owner_id: UUID, quote_id: UUID, idempotency_key: str,
-    preview_id: UUID | None = None,
+    preview_id: UUID,
 ) -> tuple[VideoJob, Order, Quote, bool]:
     # 同一账号的资金变化和幂等判断都在锁住钱包后完成。
     wallet = lock_wallet(database, owner_id)
@@ -124,8 +124,8 @@ def queue_generation(
         raise ApiError(409, "VIDEO_PRICE_CHANGED", "售价已调整，请重新确认报价。")
     if missing_model_keys(config["keys"]):
         raise ApiError(503, "MODEL_KEY_MISSING", "生成服务尚未配置模型密钥，请联系管理员。未冻结余额。")
-    preview = database.get(DirectorPreview, preview_id) if preview_id else None
-    if preview_id and (not preview or preview.project_id != quote.project_id or preview.inputs != preview_inputs(
+    preview = database.get(DirectorPreview, preview_id)
+    if (not preview or preview.project_id != quote.project_id or preview.inputs != preview_inputs(
         asset_ids, quote.market, quote.language, quote.resolution, quote.ratio, quote.brief, config,
     )):
         raise ApiError(409, "DIRECTOR_PREVIEW_CHANGED", "素材、生成参数或导演设置已改变，请重新预览。")
@@ -138,9 +138,8 @@ def queue_generation(
         message="排队中", created_at=now,
     )
     database.add(job)
-    if preview:
-        database.flush()
-        attach_plan(database, job, preview.plan)
+    database.flush()
+    attach_plan(database, job, preview.plan)
     if not DEVELOPMENT:
         wallet.available_fen -= quote.total_fen
         wallet.frozen_fen += quote.total_fen

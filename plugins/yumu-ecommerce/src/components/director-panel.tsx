@@ -193,7 +193,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
             }
             if (action === "next") {
                 const next = { context, messages: [], brief: "" };
-                await save<GeneratorData>(ctx, { director: next, brief: "", approvedPreviewId: null, automaticStoryboard: false }, signal);
+                await save<GeneratorData>(ctx, { director: next, brief: "" }, signal);
                 setDraft(next);
                 setText("");
                 setAnswers({});
@@ -232,7 +232,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
             if (directorContext(generationInput(ctx)) !== context) throw new Error("素材或参数已变化，本次结果未写入画布。");
             const latest = read<GeneratorData>(ctx.getNode(ctx.node.id));
             if (JSON.stringify(latest.director) !== JSON.stringify(data.director) || latest.pendingKey || latest.jobId !== data.jobId) throw new Error("节点已提交生成，本次导演结果未写入画布。");
-            await save<GeneratorData>(ctx, { director: next, approvedPreviewId: null, automaticStoryboard: false }, signal);
+            await save<GeneratorData>(ctx, { director: next }, signal);
             if (signal.aborted) return;
             setDraft(next);
             if (action === "chat") {

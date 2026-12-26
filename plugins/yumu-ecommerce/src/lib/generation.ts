@@ -65,15 +65,6 @@ export function withImageNotes({ imageNotes, ...input }: ReturnType<typeof gener
     return imageNotes ? { ...input, brief: [input.brief, `辅助图用途：${imageNotes}。`].filter(Boolean).join("\n") } : input;
 }
 
-export function fetchQuote(ctx: CanvasNodeContext, generatorId = ctx.node.id): Promise<VideoQuote> {
-    return api.quoteVideo(withImageNotes(generationInput(ctx, generatorId)));
-}
-
-// 导演草稿可能尚未通过校验。只有用户明确恢复自动分镜，才允许绕过已有草稿。
-export function needsDirectorConfirmation(data: Partial<GeneratorData>) {
-    return !!data.director && !data.automaticStoryboard && !data.approvedPreviewId;
-}
-
 const submissions = new Map<string, Promise<VideoJob>>();
 
 export function addResult(ctx: CanvasNodeContext, source: ReadonlyCanvasNode, metadata: { yumu: ResultData }): CanvasDocumentOp[] {
@@ -105,35 +96,21 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
     let quoteId = pending.pendingQuoteId;
     let previewId = pending.pendingPreviewId;
     if (!key || !quoteId) {
-        // 按最新节点核对定稿：报价等待期间素材、参数或采用状态都可能变化，拿到报价后必须再核对一次。
-        const verify = (selected?: VideoQuote) => {
-            const current = read<GeneratorData>(ctx.getNode(nodeId));
-            if (!director) {
-                throw new Error("请在审核节点确认提示词。");
-            }
-            const plan = director ?? current.director;
-            const approved = director ? director.preview?.preview_id : current.approvedPreviewId;
-            const input = generationInput(ctx, nodeId);
-            if ((director && (!approved || !quote || current.director?.preview?.preview_id !== approved
-                || current.submittedPreviewId === approved)) || (approved && (!plan || plan.context !== directorContext(input)
-                || (!director && plan.brief !== input.brief) || plan.preview?.preview_id !== approved))) {
-                throw new Error("素材或参数已变化，请打开导演对话重新确认。");
-            }
-            if (approved && selected && (selected.video_mode !== plan?.preview?.video_mode
-                || selected.model_id !== plan?.preview?.segments[0]?.parameters.model)) {
-                throw new Error("视频模型已变化，请重新预览后再生成。");
-            }
-            return approved ?? null;
-        };
-        previewId = verify(quote);
-        const selected = quote ?? await fetchQuote(ctx, nodeId);
-        if (!selected.can_generate) throw new ApiError(422, "余额不足，请先充值");
-        // 期间换了方案或恢复自动分镜时不再提交，不沿用点击时的旧定稿。
-        if (!quote && verify(selected) !== previewId) throw new Error("素材或参数已变化，请打开导演对话重新确认。");
+        const approved = director?.preview?.preview_id;
+        if (!director || !approved || !quote || director.edits || pending.director?.edits
+            || pending.director?.preview?.preview_id !== approved || pending.submittedPreviewId === approved
+            || director.context !== directorContext(generationInput(ctx, nodeId))) {
+            throw new Error("请在审核节点重新预览并确认提示词。");
+        }
+        if (quote.video_mode !== director.preview?.video_mode || quote.model_id !== director.preview.segments[0].parameters.model
+            || quote.total_fen !== director.preview.estimated_fen) throw new Error("模型或报价已变化，请重新预览。");
+        if (!quote.can_generate) throw new ApiError(422, "余额不足，请先充值");
+        previewId = approved;
         key = nanoid();
-        quoteId = selected.quote_id;
+        quoteId = quote.quote_id;
         await saveNode<GeneratorData>(ctx, nodeId, { pendingKey: key, pendingQuoteId: quoteId, pendingPreviewId: previewId });
     }
+    if (!previewId) throw new Error("缺少审核编号，请重新确认。");
     // 先确认云端画布保存成功，响应丢失时才能用原报价和原提交编号续查。
     await ctx.plugin.canvas().flush();
     const clear = { pendingKey: null, pendingQuoteId: null, pendingPreviewId: null };
@@ -147,7 +124,7 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
         throw error;
     }
     watchJob(job);
-    if (previewId) {
+    {
         const source = ctx.getNode(nodeId);
         if (!source) throw new Error("任务已提交，节点已移除，请在历史作品中查看。");
         const targets = new Set(ctx.getConnections().filter((c) => c.fromNodeId === nodeId).map((c) => c.toNodeId));
@@ -159,12 +136,10 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
         const output = { yumu: { directJobId: job.job_id } };
         await ctx.transact([
             { type: "update_node", id: nodeId, metadata: write<GeneratorData>(source, {
-                ...clear, jobId: null, approvedPreviewId: null, submittedPreviewId: previewId, automaticStoryboard: false,
+                ...clear, jobId: null, submittedPreviewId: previewId,
             }) },
             ...(blank ? [{ type: "update_node" as const, id: blank.id, metadata: output }] : addResult(ctx, source, output)),
         ]);
-    } else {
-        await saveNode<GeneratorData>(ctx, nodeId, { jobId: job.job_id, ...clear });
     }
     void useWalletStore.getState().refresh();
     return job;

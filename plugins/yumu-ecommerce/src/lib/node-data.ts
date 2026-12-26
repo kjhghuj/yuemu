@@ -40,8 +40,6 @@ export type GeneratorData = {
     ratio: string;
     brief: string;
     director?: DirectorSession;
-    approvedPreviewId?: string | null;
-    automaticStoryboard?: boolean;
     /** 进行中或最近一次任务的编号，刷新后据此继续查询任务状态。 */
     jobId?: string | null;
     /** 提交中保留的幂等键：网络异常后重试不会重复建立任务、重复扣费。 */

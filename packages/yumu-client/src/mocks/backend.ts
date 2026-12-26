@@ -258,9 +258,19 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
                 priced_resolutions: state.prices.filter((p) => p.model_id === model).map((p) => p.resolution),
                 markets: VIDEO_MARKETS, languages: VIDEO_LANGUAGES, resolutions: VIDEO_RESOLUTIONS, ratios: VIDEO_RATIOS };
         },
-        async directorChat() { throw new ApiError(503, "演示模式没有接入 AI 导演。"); },
+        async directorChat(body) {
+            return { reply: "演示模式已记录要求，请重新预览。", brief: [body.brief, body.messages.at(-1)?.text].join("\n"), questions: [] };
+        },
         async revisePreview() { return { preview_id: crypto.randomUUID() }; },
-        async directorPreview() { throw new ApiError(503, "演示模式没有接入 AI 导演。"); },
+        async directorPreview(body) {
+            const quote = await this.quoteVideo(body);
+            return { video_mode: quote.video_mode, estimated_fen: quote.total_fen, preview_id: nanoid(),
+                warnings: ["演示预览，未调用真实导演模型。"], segments: [{
+                    ordinal: 1, start_ms: 0, end_ms: quote.duration_ms, issue: null,
+                    prompt: "0.000s–" + (quote.duration_ms / 1000).toFixed(3) + "s 展示商品外观\n" + body.brief,
+                    parameters: { model: quote.model_id, seconds: quote.billable_seconds, resolution: body.resolution, aspect_ratio: body.ratio },
+                }] };
+        },
         async quoteVideo(request) {
             await ready;
             const user = await currentUser();
@@ -282,7 +292,8 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             save();
             return quote;
         },
-        async createJob(quoteId, idempotencyKey) {
+        async createJob(quoteId, idempotencyKey, previewId) {
+            if (!previewId) fail(422, "请先审核提示词");
             await ready;
             const user = await currentUser();
             const existing = Object.values(state.jobs).find((item) => item.userId === user.id && item.idempotencyKey === idempotencyKey);

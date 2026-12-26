@@ -5,14 +5,14 @@ from uuid import uuid4
 import httpx
 from fastapi import APIRouter
 from pydantic import BaseModel, Field, SecretStr
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.admin.access import Admin, audit
 from app.api.errors import ApiError
 from app.auth.session import CurrentUser
 from app.config import DEVELOPMENT
-from app.database.models import SystemSetting
+from app.database.models import DirectorCall, SystemSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import model_cipher, read_setting
 from app.jobs.settings import ModelRequestSettings
@@ -101,6 +101,15 @@ def credentials(code, body, saved):
     if endpoint != saved.get("endpoint") and saved.get("encrypted_key"):
         raise ApiError(422, "RELAY_KEY", "更换服务地址需重新输入密钥。")
     return endpoint, saved.get("encrypted_key")
+
+
+@router.get("/admin/relays/director-usage")
+def director_usage(database: DatabaseSession, admin: Admin):
+    return database.execute(select(
+        DirectorCall.model, func.count().label("calls"),
+        func.sum(DirectorCall.estimated_fen).label("estimate"),
+        func.count().filter(DirectorCall.estimated_fen.is_(None)).label("unknown"),
+    ).group_by(DirectorCall.model).order_by(DirectorCall.model)).mappings().all()
 
 
 @router.get("/admin/relays/savorheart/pricing")

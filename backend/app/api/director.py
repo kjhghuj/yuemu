@@ -17,13 +17,13 @@ from app.api.errors import ApiError
 from app.api.videos import VideoQuoteInput
 from app.auth.session import CurrentUser
 from app.billing.generation import generation_inputs, preview_inputs, video_price
-from app.database.models import DirectorPreview, Project
+from app.database.models import DirectorCall, DirectorPreview, Project
 from app.database.session import DatabaseSession
 from app.director.drafts import PRODUCT_DIRECTION, DirectorSettings
 from app.director.instructions import preserve_voice_request
 from app.director.outline import SYSTEM_PROMPT
 from app.jobs.generate import DirectorServices, prepare_plan_media, publish_proxy
-from app.jobs.policy import missing_model_keys
+from app.jobs.policy import GLM_MODEL, missing_model_keys
 from app.jobs.queue import JOB_LIFETIME
 from app.jobs.segments import plan_data
 from app.jobs.settings import WorkerSettings
@@ -83,6 +83,16 @@ class Preview(BaseModel):
     warnings: list[str]
 
 
+def record_usage(database, project_id, config, calls):
+    for call in calls:
+        database.add(DirectorCall(
+            project_id=project_id, model=config.get("director_channel", {}).get("model", GLM_MODEL),
+            stage=call["stage"], request_id=call["request_id"], tokens=call["tokens"],
+            estimated_fen=config.get("director_cost"),
+        ))
+    database.commit()
+
+
 def director_inputs(body: VideoQuoteInput, database: DatabaseSession, owner_id: UUID):
     ids = [body.video_asset_id, *body.image_asset_ids]
     config, assets = generation_inputs(
@@ -135,7 +145,7 @@ def chat(body: ChatInput, database: DatabaseSession, user: CurrentUser, storage:
 
     def stream():
         try:
-            for event in chat_events(body, storage, inputs):
+            for event in chat_events(body, storage, inputs, database):
                 yield json.dumps(event, ensure_ascii=False) + "\n"
         except ApiError as error:
             yield json.dumps({"type": "error", "status": error.status_code, **error.detail.model_dump()}, ensure_ascii=False) + "\n"
@@ -144,7 +154,7 @@ def chat(body: ChatInput, database: DatabaseSession, user: CurrentUser, storage:
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
-def chat_events(body: ChatInput, storage: OssStorage, inputs):
+def chat_events(body: ChatInput, storage: OssStorage, inputs, database):
     with director_session(body, storage, inputs) as (services, assets, folder, prefix, deadline, config):
         yield {"type": "status", "text": "正在准备参考视频和商品图…"}
         video = assets[0]
@@ -181,6 +191,9 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs):
             if isinstance(result, str):
                 yield {"type": "delta", "text": result}
                 continue
+            record_usage(database, body.project_id, config, [
+                {"stage": "chat", "request_id": result.request_id, "tokens": result.usage},
+            ])
             try:
                 answer = Reply.model_validate(result.document)
             except ValidationError:
@@ -200,6 +213,7 @@ def preview(body: VideoQuoteInput, database: DatabaseSession, user: CurrentUser,
                                     instruction=config["instruction"], video_mode=config["video_mode"])
         plan, references = prepare_plan_media(services, settings, assets, folder, prefix, deadline)
     data = plan_data(plan, references)
+    record_usage(database, body.project_id, config, [*data["outline"]["usage"], *data["outline"]["draft_usage"]])
     model = config["display"]
     segments = [
         PreviewSegment(

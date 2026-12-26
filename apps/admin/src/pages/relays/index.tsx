@@ -14,6 +14,7 @@ const newModel = (model: string): RelayModel => ({
 
 export default function RelaysPage() {
     const [rows, setRows] = useState<Relay[]>([]);
+    const [usage, setUsage] = useState<{ model: string; calls: number; estimate: number | null; unknown: number }[]>([]);
     const [routing, setRouting] = useState<RelayRouting>();
     const [index, setIndex] = useState(0);
     const [busy, setBusy] = useState(false);
@@ -49,6 +50,13 @@ export default function RelaysPage() {
                 <h1 className="text-xl font-semibold">模型中转站</h1>
                 <p className="mt-1 text-sm text-muted-foreground">分别配置渠道密钥与模型。开发环境可以试用已分类的模型，测试和生产只提供已发布模型。</p>
             </div>
+            <details className="text-sm" onToggle={e => {
+                if (e.currentTarget.open) void run(async () => setUsage(await relayRequest<typeof usage>("/admin/relays/director-usage")));
+            }}>
+                <summary className="cursor-pointer">导演调用成本（含未下单，按采购价估算，不计入用户账单）</summary>
+                {!usage.length && !busy && <p>暂无调用记录</p>}
+                {usage.map(item => <p key={item.model}>{item.model} · {item.calls} 次 · 已知成本 {item.estimate ?? 0} 分 · {item.unknown} 次待核对</p>)}
+            </details>
             {routing && <fieldset disabled={busy} className="space-y-2">
                 <legend className="text-sm font-medium">电商导演与视频生成</legend>
                 <p className="text-xs text-muted-foreground">先保存渠道，再选择支持视频理解的文本模型和支持参考视频的生成模型。测试与生产仅列出已验证导演能力的文本模型。选择中转站后使用对应渠道的模型售价，每张电商订单按次或按原片秒数结算。</p>

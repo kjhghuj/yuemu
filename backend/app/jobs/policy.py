@@ -147,6 +147,7 @@ def apply_model_channel(snapshot: dict, name: str, row: dict) -> None:
             snapshot["wan_channel"]["provider"] = row["provider"]
             snapshot["sale"] = {"unit": row["unit"], "price": row["price"], "cost": row["cost"]}
     elif row.get("group") or endpoint != ENDPOINTS[name] or model != MODELS[name][1]:
+        snapshot["director_cost"] = row.get("cost")
         snapshot["director_channel"] = {"endpoint": endpoint, "model": model}
         if DEVELOPMENT and row.get("director_upload"):
             snapshot["director_upload"] = row["provider"]

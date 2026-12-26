@@ -26,32 +26,20 @@ test("结果节点等待报价时，旧定稿失效不得写入待提交状态�
         transact, plugin: { canvas: () => ({ flush: async () => {} }) },
     } as unknown as CanvasNodeContext;
     const preview = { preview_id: "p", video_mode: "happywan", segments: [{ parameters: { model: "happywan" } }] };
-    const director = { context: directorContext(generationInput(ctx, "g")), brief: "原稿", preview };
-    const adopted = { director, approvedPreviewId: "p", brief: director.brief };
-    for (const change of [
-        () => ({ ...quote, model_id: "other" }),
-        () => ({ ...quote, video_mode: "wan3" }),
-        () => { generator.metadata.yumu = { ...adopted, ratio: "1:1" }; return quote; },
-        () => { generator.metadata.yumu = { ...adopted, approvedPreviewId: null }; return quote; },
-        () => { generator.metadata.yumu = { ...adopted, approvedPreviewId: null, automaticStoryboard: true }; return quote; },
-        () => {
-            const next = { ...director, preview: { ...preview, preview_id: "new" } };
-            generator.metadata.yumu = { ...adopted, director: next, approvedPreviewId: "new" };
-            return quote;
-        },
-        () => { video.metadata.yumu.assetId = "other"; return quote; },
-    ]) {
-        generator.metadata.yumu = adopted;
-        api.quoteVideo.mock.mockImplementation(async () => change() as VideoQuote);
-        await assert.rejects(startJob(ctx, "g"), /确认|重新预览/);
-        assert.equal(transact.mock.callCount(), 0);
-        assert.equal(api.createJob.mock.callCount(), 0);
+    const director = { context: directorContext(generationInput(ctx, "g")), messages: [], brief: "原稿", preview } as unknown as import("../src/lib/node-data").DirectorSession;
+    generator.metadata.yumu = { director };
+    await assert.rejects(startJob(ctx, "g"), /确认/);
+    for (const changed of [{ ...quote, model_id: "other" }, { ...quote, video_mode: "wan3" }]) {
+        await assert.rejects(startJob(ctx, "g", changed as VideoQuote, director), /重新预览/);
     }
+    video.metadata.yumu.assetId = "other";
+    await assert.rejects(startJob(ctx, "g", quote as VideoQuote, director), /确认/);
     video.metadata.yumu.assetId = "video";
-    await assert.rejects(startJob(ctx, "g", { ...quote, model_id: "other" } as VideoQuote), /重新预览/);
+    generator.metadata.yumu = { director: { ...director, edits: ["修改"] } };
+    await assert.rejects(startJob(ctx, "g", quote as VideoQuote, director), /确认/);
     assert.equal(transact.mock.callCount(), 0);
-    api.quoteVideo.mock.mockImplementation(async () => quote as VideoQuote);
-    await assert.rejects(startJob(ctx, "g"), /模拟提交/);
+    generator.metadata.yumu = { director };
+    await assert.rejects(startJob(ctx, "g", quote as VideoQuote, director), /模拟提交/);
     assert.equal(api.createJob.mock.calls[0].arguments[2], "p");
     // 响应丢失后的重试必须使用原提交编号，即使当前画布已变化。
     generator.metadata.yumu = { pendingQuoteId: "q0", pendingKey: "key", pendingPreviewId: "p0" };
