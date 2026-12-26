@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ArrowDownWideNarrow, Check, EllipsisVertical, Grid3X3, Images, List, LoaderCircle, Minus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useAsset, usablePreviewUrl } from "canvas-plugin-yumu-ecommerce/lib/assets";
@@ -8,10 +8,9 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { formatTime } from "@infinite-canvas/yumu-client";
-import { useCanvasProjectActions } from "@workbench/hooks/use-canvas-project-actions";
+import { useVideoProjects } from "../../hooks/use-video-projects";
 import { useCanvasStore, type CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
 import { TYPES } from "canvas-plugin-yumu-ecommerce/lib/types";
-import { MARGIN, buildWorkflow, openViewport } from "canvas-plugin-yumu-ecommerce/workflow";
 import { ErrorView, LoadingView, StateView } from "../../components/state-views";
 
 type ProjectCardProps = {
@@ -97,23 +96,14 @@ function ProjectCard({ project, onRename, onDelete, list }: ProjectCardProps) {
 }
 
 export default function ProjectsPage() {
-    const navigate = useNavigate();
     const hydrated = useCanvasStore((state) => state.hydrated);
     const loadError = useCanvasStore((state) => state.loadError);
     const load = useCanvasStore((state) => state.load);
     const projects = useCanvasStore((state) => state.projects);
-    const { createProject, renameProject, deleteProjects, creating } = useCanvasProjectActions("projects");
+    const { create, renameProject, deleteProjects, creating } = useVideoProjects();
     const [removing, setRemoving] = useState<CanvasProject | null>(null);
     const busy = useRef(false);
 
-    // 新建的项目自带一组已连接的电商视频节点，并按窗口大小留出完整视野。
-    const create = async () => {
-        const id = await createProject(`电商视频项目 ${projects.length + 1}`);
-        if (!id) return;
-        const workflow = buildWorkflow({ x: MARGIN, y: MARGIN });
-        useCanvasStore.getState().updateProject(id, { ...workflow, viewport: openViewport(workflow.nodes, { width: innerWidth, height: innerHeight }) });
-        navigate(`/canvas/${encodeURIComponent(id)}`);
-    };
     const remove = async () => {
         if (!removing || busy.current) return;
         busy.current = true;

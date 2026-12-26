@@ -11,7 +11,7 @@ export default function AppLayout() {
     const home = useLocation().pathname === "/";
     const announcement = useSiteStore((state) => state.settings?.announcement);
     return (
-        <div className="flex h-dvh flex-col bg-background text-foreground">
+        <div className={home ? "h-dvh overflow-y-auto bg-background text-foreground" : "flex h-dvh flex-col bg-background text-foreground"}>
             <header className={home && !mockMode && !announcement
                 ? "relative z-10 -mb-16 grid h-16 shrink-0 grid-cols-[auto_auto_1fr] items-center gap-2 bg-gradient-to-b from-black/60 to-transparent px-3 text-white sm:px-6 md:grid-cols-[1fr_auto_1fr] [&_button]:text-white"
                 : "grid h-14 shrink-0 grid-cols-[auto_auto_1fr] items-center gap-2 px-3 sm:px-6 md:grid-cols-[1fr_auto_1fr]"}>
@@ -34,7 +34,7 @@ export default function AppLayout() {
             {announcement ? (
                 <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">{announcement}</p>
             ) : null}
-            <main className="min-h-0 flex-1 overflow-y-auto"><Outlet /></main>
+            <main className={home ? undefined : "min-h-0 flex-1 overflow-y-auto"}><Outlet /></main>
         </div>
     );
 }

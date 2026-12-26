@@ -1,4 +1,8 @@
-import { ArrowRight, Images, Play, Shirt, SlidersHorizontal, Smartphone, Sofa, Sparkles, Upload } from "lucide-react";
+import { Clapperboard, Film, FolderClosed, Images, Plus, ReceiptText, Shirt, SlidersHorizontal, Smartphone, Sofa, Sparkles, Upload } from "lucide-react";
+import { useAuthStore } from "@infinite-canvas/yumu-client";
+import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
+import { useVideoProjects } from "../../hooks/use-video-projects";
+import dusk from "./dusk.svg?url";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -18,54 +22,12 @@ const scenes = [
 
 const quote = [["视频时长", "20 秒"], ["生成单价", "¥0.20 / 秒"]] as const;
 
-/** 首页里示意画布上的创作组：参考视频与商品图片汇入 创作设置，产出成片。 */
-function FlowPreview() {
-    const card = "rounded-xl border border-border bg-background p-4";
-    return (
-        <div aria-hidden className="grid gap-3 rounded-2xl border border-border bg-card p-5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-2">
-            <div className="grid gap-3">
-                <div className={card}>
-                    <p className="text-sm font-medium">参考视频</p>
-                    <p className="mt-1 text-xs text-muted-foreground">20.0 秒 · 1080P</p>
-                    <div className="mt-3 flex aspect-video items-center justify-center rounded-lg bg-muted">
-                        <span className="grid size-9 place-items-center rounded-full bg-primary text-primary-foreground"><Play className="size-4 fill-current" /></span>
-                    </div>
-                </div>
-                <div className={card}>
-                    <p className="text-sm font-medium">商品图片</p>
-                    <div className="mt-3 flex gap-2">
-                        {[0, 1, 2].map((index) => <span key={index} className="grid aspect-square flex-1 place-items-center rounded-lg bg-muted text-muted-foreground"><Images className="size-4" /></span>)}
-                    </div>
-                </div>
-            </div>
-            <ArrowRight className="mx-auto hidden size-5 text-muted-foreground sm:block" />
-            <div className={`${card} border-brand/50`}>
-                <p className="text-sm font-medium">创作设置</p>
-                <dl className="mt-3 grid gap-1.5 text-xs text-muted-foreground">
-                    {[["市场", "菲律宾"], ["语言", "英语"], ["清晰度", "720P"], ["画幅", "9:16"]].map(([label, value]) => (
-                        <div key={label} className="flex justify-between gap-4"><dt>{label}</dt><dd className="text-foreground">{value}</dd></div>
-                    ))}
-                </dl>
-                <span className="mt-3 flex h-9 items-center justify-center rounded-md bg-brand text-sm font-medium text-on-brand">生成提示词</span>
-            </div>
-            <ArrowRight className="mx-auto hidden size-5 text-muted-foreground sm:block" />
-            <div className={card}>
-                <p className="text-sm font-medium">提示词审核</p>
-                <p className="mt-2 text-xs text-muted-foreground">逐镜编辑 · 与导演对话</p>
-                <p className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs"><span className="text-muted-foreground">预计费用</span><span className="text-sm font-semibold tabular-nums text-foreground">¥4.00</span></p>
-                <span className="mt-3 flex h-9 items-center justify-center gap-2 rounded-md bg-brand text-sm font-medium text-on-brand">确认生成</span>
-            </div>
-            <ArrowRight className="mx-auto hidden size-5 text-muted-foreground sm:block" />
-            <div className={`${card} flex flex-col items-center justify-center gap-3 text-center`}>
-                <span className="grid size-12 place-items-center rounded-full border border-border bg-muted">
-                    <span className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground"><Play className="size-3.5 fill-current" /></span>
-                </span>
-                <p className="text-sm font-medium">视频生成</p>
-                <p className="text-xs text-muted-foreground">预览 · 原片 · 去重下载</p>
-            </div>
-        </div>
-    );
-}
+const shortcuts = [
+    { to: "/canvas", title: "我的项目", icon: FolderClosed, color: "from-amber-100 to-orange-400" },
+    { to: "/assets", title: "我的素材", icon: Images, color: "from-sky-100 to-indigo-400" },
+    { to: "/history", title: "历史作品", icon: Film, color: "from-pink-100 to-rose-400" },
+    { to: "#price", title: "查看价格", icon: ReceiptText, color: "from-teal-100 to-teal-500" },
+];
 
 function Section({ id, title, description, children }: { id?: string; title: string; description: string; children: ReactNode }) {
     return (
@@ -78,34 +40,55 @@ function Section({ id, title, description, children }: { id?: string; title: str
 }
 
 export default function HomePage() {
+    const user = useAuthStore((state) => state.user);
+    const ready = useCanvasStore((state) => state.hydrated);
+    const error = useCanvasStore((state) => state.loadError);
+    const { create, creating } = useVideoProjects();
+    const tile = "group flex items-center rounded-2xl border border-white/20 bg-black/45 backdrop-blur-lg transition hover:border-white/45 hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2";
+    const createLabel = <>
+        <span aria-hidden className="flex items-center gap-4">
+            <Images className="size-9! -rotate-12 opacity-40 transition-transform group-hover:-translate-x-2" />
+            <span className="grid h-12 w-20 place-items-center rounded-lg border border-white/35 bg-white/25 shadow-lg"><Plus className="size-6!" /></span>
+            <Clapperboard className="size-9! rotate-12 opacity-40 transition-transform group-hover:translate-x-2" />
+        </span>
+        {creating ? "正在创建…" : "新建项目"}
+    </>;
     return (
-        <div className="mx-auto w-full max-w-6xl px-4 pb-10 sm:px-6">
-            <section className="grid items-center gap-10 py-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:py-20">
-                <div>
-                    <p className="text-sm font-medium text-brand-ink">AI 电商短视频 · 跨境带货</p>
-                    <h1 className="mt-4 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">参考爆款视频，<br />换成你的商品</h1>
-                    <p className="mt-5 max-w-xl text-base leading-7 text-muted-foreground">上传一条参考视频和几张商品图片，悦目助手自动替换画面并配音，几分钟生成一条可投放的电商短视频。</p>
-                    <div className="mt-8 flex flex-wrap gap-3">
-                        <Button asChild size="lg" className="bg-brand text-on-brand shadow-lg shadow-brand/20 hover:bg-brand/90">
-                            <Link to="/canvas"><Sparkles />开始创作</Link>
+        <>
+            <section className="relative isolate bg-[#211b2b] text-white">
+                <img alt="" src={dusk} className="absolute inset-0 -z-20 size-full object-cover" />
+                <div className="absolute inset-0 -z-10 bg-gradient-to-t from-background via-black/25 via-15% to-black/30" />
+                <div className="mx-auto max-w-[1248px] px-4 pb-12 sm:px-6">
+                    <div className="flex h-[320px] flex-col items-center justify-center gap-5 pt-14 text-center drop-shadow-[0_2px_10px_#361728] sm:h-[360px]">
+                        <h1 className="text-[clamp(2rem,5vw,4rem)] font-semibold tracking-wider" style={{ fontFamily: 'STKaiti, KaiTi, "Noto Serif SC", serif' }}>让商品成为主角</h1>
+                        <p className="text-sm tracking-wide text-white/90">上传参考视频和商品图，和 AI 导演一起创作短片</p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        <Button variant="ghost" disabled={(!!user && !ready && !error) || creating}
+                            className={`${tile} col-span-2 h-32 flex-col justify-center gap-3 text-base hover:text-white lg:row-span-2 lg:h-40`}
+                            asChild={!user || !!error} onClick={user && !error ? () => void create() : undefined}>
+                            {!user || error ? <Link to="/canvas">{createLabel}</Link> : createLabel}
                         </Button>
-                        <Button asChild variant="outline" size="lg"><a href="#price">查看价格</a></Button>
+                        {shortcuts.map(({ to, title, icon: Icon, color }) => {
+                            const content = <>{title}<span className={`grid size-9 rotate-6 place-items-center rounded-lg bg-gradient-to-br ${color} text-black/65 shadow-lg transition-transform group-hover:rotate-0 sm:size-11`}><Icon className="size-5 sm:size-6" /></span></>;
+                            const className = `${tile} h-[74px] justify-between px-4 text-sm font-medium sm:px-8`;
+                            return to === "#price" ? <a key={to} href={to} className={className}>{content}</a>
+                                : <Link key={to} to={to} className={className}>{content}</Link>;
+                        })}
                     </div>
                 </div>
-                <FlowPreview />
             </section>
-
-            <Section title="三步生成一条成片" description="不需要剪辑经验，也不用了解模型与工作流，整个过程只围绕素材、参数和成片。">
-                <ol className="grid gap-4 md:grid-cols-3">
+            <div className="mx-auto w-full max-w-[1248px] px-4 pb-10 sm:px-6">
+                <ol aria-label="创作步骤" className="grid gap-3 pb-12 md:grid-cols-3">
                     {steps.map(({ icon: Icon, title, description }, index) => (
-                        <li key={title} className="rounded-2xl border border-border bg-card p-6">
-                            <span aria-hidden className="grid size-10 place-items-center rounded-xl bg-muted text-foreground"><Icon className="size-5" /></span>
-                            <h3 className="mt-4 flex items-center gap-2 font-medium"><span className="text-xs text-muted-foreground">0{index + 1}</span>{title}</h3>
-                            <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
+                        <li key={title} className={`relative isolate overflow-hidden rounded-2xl bg-gradient-to-br p-6 text-white ${["from-[#15443f] to-[#101b29]", "from-[#47336c] to-[#15152e]", "from-[#843836] to-[#281731]"][index]}`}>
+                            <Icon aria-hidden className="absolute -right-4 -bottom-6 -z-10 size-36 -rotate-12 opacity-15" strokeWidth={1} />
+                            <span className="text-xs tracking-widest opacity-70">0{index + 1} / 03</span>
+                            <h2 className="mt-4 text-xl font-semibold">{title}</h2>
+                            <p className="mt-2 max-w-64 text-sm leading-6 text-white/80">{description}</p>
                         </li>
                     ))}
                 </ol>
-            </Section>
 
             <Section id="price" title="按秒计费，生成前先看报价" description="报价由视频时长和清晰度决定，确认费用后才开始生成。以下为 20 秒 720P 的示例，实际以生成时显示的报价为准。">
                 <div className="grid gap-4 md:grid-cols-2">
@@ -143,5 +126,6 @@ export default function HomePage() {
                 </p>
             </footer>
         </div>
+        </>
     );
 }
