@@ -9,7 +9,7 @@ from app.config import DEVELOPMENT, ENVIRONMENT
 
 from app.admin import access, accounts, finance, generation, site, videos
 
-from app.api import inbox
+from app.api import inbox, memberships
 from app.api.canvas_media import router as media_router
 from app.api.canvas_runs import router as runs_router
 from app.api.relays import router as relay_router
@@ -90,6 +90,8 @@ access.router.include_router(finance.router)
 access.router.include_router(generation.router)
 access.router.include_router(videos.router)
 app.include_router(inbox.router, prefix=API_PREFIX)
+app.include_router(memberships.router, prefix=API_PREFIX)
+access.router.include_router(memberships.admin)
 access.router.include_router(inbox.admin)
 access.router.include_router(site.router)
 app.include_router(access.router, prefix=API_PREFIX)

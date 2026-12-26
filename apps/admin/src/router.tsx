@@ -16,6 +16,7 @@ import PricesPage from "./pages/prices";
 import RechargesPage from "./pages/recharges";
 import ReviewsPage from "./pages/reviews";
 import NoticesPage from "./pages/notices";
+import MembershipPage from "./pages/membership";
 import SitePage from "./pages/site";
 import UsersPage from "./pages/users";
 
@@ -60,6 +61,7 @@ export const router = createBrowserRouter(
                 { path: "directors", element: <DirectorsPage /> },
                 { path: "prices", element: <PricesPage /> },
                 { path: "notices", element: <NoticesPage /> },
+                { path: "membership", element: <MembershipPage /> },
                 { path: "site", element: <SitePage /> },
                 { path: "logs", element: <LogsPage /> },
                 { path: "*", element: <Navigate to="overview" replace /> },

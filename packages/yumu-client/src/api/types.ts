@@ -173,3 +173,9 @@ export type RechargeProduct = { id: string; name: string; price_fen: number; pur
 export type RedeemCode = { id: string; code: string; price_fen: number; batch_id: string; status: "active" | "used" | "disabled"; used_by: string | null; used_at: string | null; created_at: string };
 
 export type SiteSettings = { logo_url: string | null; support_contact: string | null };
+
+export type MemberRule = { model: string; spec: string; unit: string; discount: number; price: number | null; exclusive: boolean };
+export type MemberTerms = { name: string; badge: "皇冠" | "星标" | "钻石"; color: string; rank: number;
+    price: number; unit: "天" | "月" | "年"; duration: number; rules: MemberRule[] };
+export type MemberPlan = { id: string; tier: string; package: string; state: string; terms: MemberTerms };
+
