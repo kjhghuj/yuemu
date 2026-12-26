@@ -172,7 +172,10 @@ def overview(database: DatabaseSession) -> Overview:
         WalletTransaction.created_at >= start, WalletTransaction.order_id.is_not(None),
         WalletTransaction.type == "consume",
     )) or 0
-    net -= amounts.get("refund", 0)
+    net -= database.scalar(select(func.sum(WalletTransaction.amount_fen)).where(
+        WalletTransaction.created_at >= start, WalletTransaction.order_id.is_not(None),
+        WalletTransaction.type == "refund",
+    )) or 0
     return Overview(
         budget_reached=budget is not None and model_cost >= budget,
         low_balance_channels=[names[name] for name, item in channels.balances.items() if name in names and item.balance_fen <= item.alert_fen],

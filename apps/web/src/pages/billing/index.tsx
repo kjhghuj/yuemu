@@ -9,11 +9,12 @@ import { ErrorView, LoadingView } from "../../components/state-views";
 import { WalletStats } from "../../components/wallet-stats";
 import { useTransactions } from "../../hooks/use-transactions";
 
-const filters = [{ value: "all", label: "全部" }, { value: "recharge", label: "充值" }, { value: "consume", label: "消费" }, { value: "hold", label: "冻结与退回" }] as const;
+const filters = [{ value: "all", label: "全部" }, { value: "recharge", label: "充值" }, { value: "consume", label: "模型" }, { value: "membership", label: "会员" }, { value: "hold", label: "冻结与退回" }] as const;
 type Filter = (typeof filters)[number]["value"];
 const match: Record<Filter, (type: Transaction["type"]) => boolean> = {
     all: () => true,
     recharge: (type) => type === "recharge",
+    membership: () => true,
     consume: (type) => type === "consume",
     hold: (type) => type === "freeze" || type === "unfreeze" || type === "refund",
 };
@@ -21,7 +22,7 @@ const match: Record<Filter, (type: Transaction["type"]) => boolean> = {
 export default function BillingPage() {
     const { transactions, reload } = useTransactions();
     const [filter, setFilter] = useState<Filter>("all");
-    const list = transactions?.filter((item) => match[filter](item.type)) ?? [];
+    const list = transactions?.filter(item => item.membership_order ? filter === "membership" || filter === "all" : filter !== "membership" && match[filter](item.type)) ?? [];
     // 冻结与解冻只是可用和冻结之间的划转，合计只看真正入账与正式扣款的记录。
     const total = (types: Transaction["type"][]) => list.filter((item) => types.includes(item.type)).reduce((sum, item) => sum + item.amount_fen, 0);
 
@@ -34,12 +35,12 @@ export default function BillingPage() {
                 <WalletStats />
             </section>
             <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)} className="mt-6">
-                <TabsList>
+                <TabsList className="max-w-full overflow-x-auto">
                     {filters.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
                 </TabsList>
             </Tabs>
             <p className="mt-3 text-xs text-muted-foreground tabular-nums">
-                {transactions ? <>共 {list.length} 笔，入账 {formatFen(total(["recharge", "refund", "unfreeze"]))}，消费 {formatFen(total(["consume"]))}</> : null}
+                {transactions ? <>共 {list.length} 笔，入账 {formatFen(total(["recharge", "refund", "unfreeze"]))}，模型消费 {formatFen(list.reduce((sum,t) => sum + (t.type === "consume" && !t.membership_order ? t.amount_fen : 0),0))}，会员消费 {formatFen(list.reduce((sum,t) => sum + (t.type === "consume" && t.membership_order ? t.amount_fen : 0),0))}</> : null}
             </p>
             <div className="mt-3">
                 {!transactions ? (

@@ -161,6 +161,7 @@ export type Wallet = { available_fen: number; frozen_fen: number };
 
 /** amount_fen 为正数：freeze 从可用余额转入冻结，unfreeze 退回可用余额，consume 在生成成功后从冻结金额正式扣款，refund 为结算后的退款入账。 */
 export type Transaction = {
+    membership_order?: string | null;
     id: string;
     type: "recharge" | "consume" | "freeze" | "refund" | "unfreeze";
     amount_fen: number;
