@@ -1,9 +1,10 @@
 import { create } from "zustand";
-import { api, mockMode, type SiteSettings } from "../api";
+import { api, mockMode, type MemberTerms, type SiteSettings } from "../api";
 
 type Item = { key: string; title: string; category: string; body: string; target: string; created: string;
     seen?: boolean; hidden?: boolean; banner: boolean };
 type SiteState = {
+    member: MemberTerms | null;
     settings: SiteSettings | null;
     messages: Item[];
     failed: boolean;
@@ -16,15 +17,18 @@ type SiteState = {
 let owner: string | undefined;
 let version = 0;
 export const useSiteStore = create<SiteState>((set, get) => ({
-    settings: null, messages: [], failed: false,
+    member: null, settings: null, messages: [], failed: false,
     openInbox(id) {
         owner = id;
-        set({ messages: [], failed: false });
+        set({ member: null, messages: [], failed: false });
         void get().refresh();
     },
     async refresh() {
         const current = ++version;
         if (mockMode) return;
+        if (owner) void api.service<MemberTerms | null>("/membership/identity").then(member => {
+            if (current === version) set({ member });
+        }).catch(() => { if (current === version) set({ member: null }); });
         try {
             const messages = await api.service<Item[]>(owner ? "/inbox" : "/announcements");
             if (current === version) set({ messages, failed: false });

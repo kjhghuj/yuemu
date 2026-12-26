@@ -101,7 +101,8 @@ export default function RechargePage() {
                     <h2 className="font-medium">兑换余额</h2>
                     <form onSubmit={redeem} className="mt-4 grid gap-3">
                         <Label htmlFor="redeem-code">兑换码</Label>
-                        <Input id="redeem-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="请粘贴兑换码" autoComplete="off" />
+                        <Link className="text-sm underline" to="/membership">兑换会员码</Link>
+                            <Input id="redeem-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="请粘贴兑换码" autoComplete="off" />
                         <Button type="submit" disabled={busy || !code.trim()}>
                             {busy ? <LoaderCircle className="size-4 animate-spin" /> : null}
                             立即兑换

@@ -78,6 +78,17 @@ def _run_step(database: Session, lease: JobLease, services: GenerationServices) 
         )
 
 
+def _member_reminders(engine: Engine, stopped: Event, settings: WorkerSettings):
+    from app.billing.memberships import reminders
+    while not stopped.is_set():
+        try:
+            with Session(engine) as database, database.begin():
+                reminders(database)
+        except SQLAlchemyError:
+            logger.warning("会员提醒写入失败。")
+        stopped.wait(settings.poll_seconds)
+
+
 def _daily_prices(engine: Engine, stopped: Event) -> None:
     while not stopped.is_set():
         try:
@@ -100,6 +111,8 @@ def main() -> None:
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
     director = Thread(target=run_director_tasks, args=(engine, storage, settings, stopped), name="director")
     prices = Thread(target=_daily_prices, args=(engine, stopped), name="savorheart-prices")
+    messages = Thread(target=_member_reminders, args=(engine, stopped, settings), name="membership")
+    messages.start()
     prices.start()
     if storage:
         director.start()
@@ -116,6 +129,7 @@ def main() -> None:
                 stopped.wait(settings.poll_seconds)
     finally:
         stopped.set()
+        messages.join()
         prices.join()
         if director.is_alive():
             director.join()

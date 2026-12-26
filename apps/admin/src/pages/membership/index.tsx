@@ -13,6 +13,7 @@ const describe = (t: MemberTerms) => t.name + " · " + t.duration + t.unit + " �
 export default function MembershipPage() {
     const { data, failed, reload } = useAdminList(load);
     const { busy, run } = useAdminAction();
+    const [codes, setCodes] = useState<string[]>([]);
     const [terms, set] = useState(blank);
     const [source, setSource] = useState<MemberPlan>();
     const [tier, setTier] = useState<string>();
@@ -31,6 +32,19 @@ export default function MembershipPage() {
     function stop(item: MemberPlan, whole: boolean) {
         if (window.confirm("确认停售" + (whole ? "该等级的全部套餐" : describe(item.terms)) + "？"))
             void run(() => api.service(url + "/" + item.id + "/stop?whole=" + whole, {}), "已停售", reload);
+    }
+    function issue(plan: MemberPlan) {
+        const count = Number(window.prompt("发码数量", "1"));
+        if (!Number.isSafeInteger(count) || count < 1) return;
+        const input = window.prompt("每张折算价值（分），留空按原价，填 0 为赠送");
+        if (input == null) return;
+        const value = input.trim() ? Number(input) : null;
+        if (value != null && (!Number.isSafeInteger(value) || value < 0)) return;
+        if (!window.confirm(describe(plan.terms) + "，共 " + count + " 张，每张折算 " + formatFen(value ?? plan.terms.price) + "，确认发放？")) return;
+        void run(async () => {
+            const result = await api.service<{codes:string[]}>(url.replace("/plans","/codes"), {plan:plan.id, count, value});
+            setCodes(result.codes);
+        }, "会员码已生成，请立即保存");
     }
     return <AdminPage title="会员套餐" description="同一等级可设置多种期限。所有金额以分填写，折扣以万分比填写，9500 表示 95 折。">
         <ListState data={data} failed={failed} onRetry={reload}>
@@ -65,11 +79,23 @@ export default function MembershipPage() {
                     <Button disabled={busy} variant="outline" onClick={() => save(true)}>确认发布</Button>
                     <Button variant="ghost" onClick={() => edit()}>新建等级</Button></div>
             </div>
+            {data && <form className="my-4 flex flex-wrap items-center gap-3" onSubmit={e => {
+                e.preventDefault();
+                const text = String(new FormData(e.currentTarget).get("days")).trim();
+                const days = text ? text.split(/[,，\s]+/).map(Number) : [];
+                void run(() => api.service("/admin/membership/reminders", days), "提醒设置已保存", reload);
+            }}>
+                <label>提前提醒天数（逗号分隔，0 为到期，留空关闭）<Input key={String(data.days)} name="days" defaultValue={data.days.join(",")} /></label>
+                <Button disabled={busy} variant="outline">保存提醒</Button>
+            </form>}
+            {codes.length > 0 && <section className="my-4"><p>会员码仅显示一次，请立即复制保存。</p>
+                <textarea readOnly className="w-full rounded-md border bg-background p-3" value={codes.join("\n")} onFocus={e => e.target.select()} />
+                <Button variant="ghost" onClick={() => setCodes([])}>隐藏</Button></section>}
             {data?.plans.map(item => <div key={item.id} className="flex flex-wrap items-center gap-2 border-b py-3 text-sm">
                 <span className="mr-auto">{describe(item.terms)} · {item.state}</span>
                 <Button variant="outline" onClick={() => edit(item)}>编辑</Button>
                 <Button variant="ghost" onClick={() => edit(item,true)}>新增期限</Button>
-                {item.state === "在售" && <><Button variant="ghost" onClick={() => stop(item,false)}>停售套餐</Button><Button variant="ghost" onClick={() => stop(item,true)}>停售等级</Button></>}
+                {item.state === "在售" && <><Button disabled={busy} variant="outline" onClick={() => issue(item)}>生成会员码</Button><Button variant="ghost" onClick={() => stop(item,false)}>停售套餐</Button><Button variant="ghost" onClick={() => stop(item,true)}>停售等级</Button></>}
             </div>)}
         </ListState>
     </AdminPage>;

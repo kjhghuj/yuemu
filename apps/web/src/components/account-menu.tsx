@@ -1,4 +1,4 @@
-import { ChevronDown, Copy, Gem, Headset, LogOut, ReceiptText, ShieldCheck, User } from "lucide-react";
+import { Crown, Star, ChevronDown, Copy, Gem, Headset, LogOut, ReceiptText, ShieldCheck, User } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { Link } from "react-router-dom";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
@@ -15,6 +15,8 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const logout = useLogout();
     const copy = useCopyText();
+    const member = useSiteStore(state => state.member);
+    const Badge = member?.badge === "皇冠" ? Crown : member?.badge === "星标" ? Star : Gem;
     const support = useSiteStore((state) => state.settings?.support_contact);
     if (!user) return <Button asChild variant="ghost" className="rounded-full px-4 hover:bg-current/10 hover:text-inherit"><Link to="/login">注册 / 登录</Link></Button>;
     const canvas = variant === "canvas";
@@ -36,7 +38,7 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                     )}
                 >
                     {!canvas && <span className="mr-1 hidden items-center gap-1 text-xs font-medium xl:flex">
-                        <Gem className="size-3.5" />{user.is_admin ? "管理员" : "个人账号"}
+                        <Badge className="size-3.5" style={{color:member?.color}} />{member?.name ?? (user.is_admin ? "管理员" : "个人账号")}
                     </span>}
                     {user.avatar_url
                         ? <img src={user.avatar_url} alt="" className={canvas ? "size-full object-cover" : "size-5 rounded-full object-cover"} />
@@ -56,6 +58,9 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                         <p className="truncate text-sm font-medium">{user.nickname || user.email}</p>
                         <p className="truncate text-xs opacity-60">{user.email}</p>
                     </div>
+                    <DropdownMenu.Item asChild className={itemClassName}>
+                        <Link to="/membership" target={canvas ? "_blank" : undefined} rel="noopener"><Badge style={{color:member?.color}} />{member ? member.name + " · 续费" : "开通会员"}</Link>
+                    </DropdownMenu.Item>
                     {!canvas && <DropdownMenu.Item className={itemClassName} onSelect={() => void copy(user.id, "账号 ID 已复制")}>
                         <Copy /><span className="truncate" title={user.id}>ID {user.id}</span>
                     </DropdownMenu.Item>}

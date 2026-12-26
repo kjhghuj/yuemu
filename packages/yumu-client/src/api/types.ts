@@ -179,3 +179,12 @@ export type MemberTerms = { name: string; badge: "皇冠" | "星标" | "钻石";
     price: number; unit: "天" | "月" | "年"; duration: number; rules: MemberRule[] };
 export type MemberPlan = { id: string; tier: string; package: string; state: string; terms: MemberTerms };
 
+
+export type MemberPart = { id: string; basis: number; amount: number; start: string; end: string; remaining: number };
+export type MemberReceipt = { plan: string; source: string; operation: string; previous: string | null; basis: number;
+    cash: number; used: number; before: number; offset: number; after: number; wallet: number };
+export type MemberOrder = { id: string; owner: string; email: string; terms: MemberTerms; starts: string; ends: string;
+    state: string; receipt: MemberReceipt & { parts: MemberPart[] }; batch?: string; residual: number; saved: number;
+    pending: number; refund?: { status: string; reason: string; decision?: string; cash?: number; special?: number } };
+export type MemberEntry = { purchase: string; movement?: string; kind: string; delta: number; balance: number; created: string };
+

@@ -1,0 +1,128 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { Crown, Gem, Star } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
+import { api, ApiError, formatFen, useAuthStore, useWalletStore, useSiteStore, type MemberOrder, type MemberPart,
+    type MemberEntry, type MemberPlan, type MemberTerms, type MemberReceipt } from "@infinite-canvas/yumu-client";
+
+type Account = { current?: MemberTerms; ends?: string; credit: number; plans: MemberPlan[]; orders: MemberOrder[]; entries: MemberEntry[] };
+type Intent = { plan?: string; code?: string };
+type Preview = { terms: MemberTerms; start: string; end: string; parts: MemberPart[]; receipt: MemberReceipt;
+    intent: Intent; request: string };
+const date = (s: string) => new Date(s).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai"});
+const icons = { 皇冠: Crown, 钻石: Gem, 星标: Star };
+
+function Benefits({ terms }: { terms: MemberTerms }) {
+    const Icon = icons[terms.badge];
+    return <div className="space-y-2">
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><Icon style={{color:terms.color}} className="size-5" />{terms.name}</h2>
+        {terms.rules.map(r => <p key={r.model + r.spec} className="break-words text-sm text-muted-foreground">
+            {r.model} · {r.spec} {r.exclusive && "会员专属"} {r.discount < 10000 && r.discount / 1000 + " 折"}
+            {r.price != null && " 专属价 " + formatFen(r.price) + (r.unit === "second" ? "/秒" : r.unit === "image" ? "/张" : "/次")}
+        </p>)}
+    </div>;
+}
+
+export default function MembershipPage() {
+    const user = useAuthStore(s => s.user);
+    const [account, setAccount] = useState<Account>();
+    const [code, setCode] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [preview, setPreview] = useState<Preview>();
+    const [error, setError] = useState("");
+    const [revision, reload] = useState(0);
+    useEffect(() => {
+        let active = true;
+        setError("");
+        void api.service<Account>("/membership/me").then(value => {
+            if (active) setAccount(value);
+        }, () => { if (active) setError("会员信息读取失败"); });
+        return () => { active = false; };
+    }, [user?.id, revision]);
+    async function run(fn: () => Promise<void>) {
+        setBusy(true);
+        try { await fn(); }
+        catch (e) { toast.error(e instanceof Error ? e.message : "请稍后重试"); }
+        finally { setBusy(false); }
+    }
+    function estimate(intent: Intent) {
+        void run(async () => {
+            const result = await api.service<Preview>("/membership/preview", intent);
+            setPreview({ ...result, intent, request: crypto.randomUUID() });
+            document.getElementById("membership-top")?.scrollIntoView();
+        });
+    }
+    async function confirm(p: Preview) {
+        try {
+            await api.service("/membership/confirm", { ...p.intent, request:p.request, receipt:p.receipt });
+        } catch (e) {
+            if (e instanceof ApiError && e.status < 500) {
+                if (e.status === 409) setPreview(undefined);
+                throw e;
+            }
+            const result = await api.service<{id:string|null}>("/membership/requests/" + p.request);
+            if (!result.id) throw new Error("尚未查到订单，请用当前确认页重试");
+        }
+        setPreview(undefined);
+        setCode("");
+        reload(n => n + 1);
+        void useWalletStore.getState().refresh();
+        void useSiteStore.getState().refresh();
+        toast.success("会员权益已更新");
+    }
+    if (error) return <Button variant="ghost" onClick={() => reload(n => n + 1)}>{error}，点击重试</Button>;
+    if (!account) return <p className="p-6">正在读取会员信息…</p>;
+    const r = preview?.receipt;
+    return <div id="membership-top" className="mx-auto max-w-5xl space-y-6 px-4 py-8 text-sm sm:px-8">
+        <h1 className="text-2xl font-semibold">会员中心</h1>
+        {preview && r && <section className="space-y-3 rounded-xl border border-primary p-5" aria-label="确认会员订单">
+            <h2 className="font-semibold">{r.source}{r.operation} · {user?.email}</h2>
+            <Benefits terms={preview.terms} />
+            <p className="break-all">套餐版本 {r.plan} · {formatFen(preview.terms.price)} / {preview.terms.duration}{preview.terms.unit} · 折算基数 {formatFen(r.basis)}</p>
+            {r.previous && <p>原到期时间 {date(r.previous)}</p>}
+            <p>预计有效期 {date(preview.start)} 至 {date(preview.end)}（北京时间）</p>
+            {preview.parts.map(part => <p key={part.id} className="break-all text-destructive">
+                {part.id} · {date(part.start)} 至 {date(part.end)} · 剩余 {(part.remaining / 3600).toFixed(2)} 小时
+                · 基数 {formatFen(part.basis)} · 抵扣 {formatFen(part.amount)} {!part.basis && "赠送期将失效，抵扣为零"}
+            </p>)}
+            <p>换级结清 {formatFen(r.offset)} · 专用余额 {formatFen(r.before)} · 共抵扣 {formatFen(r.used)} · 专用余额结余 {formatFen(r.after)}</p>
+            <p className="font-medium">钱包支付 {formatFen(r.cash)} · 支付后余额 {formatFen(r.wallet)}</p>
+            {r.wallet < 0 ? <Button asChild><Link to="/recharge">余额不足，去充值</Link></Button> :
+                <Button disabled={busy} onClick={() => void run(() => confirm(preview))}>确认{r.operation}</Button>}
+            <Button variant="ghost" disabled={busy} onClick={() => setPreview(undefined)}>取消</Button>
+        </section>}
+        <section className="space-y-3 rounded-xl bg-muted/60 p-5">
+            {account.current ? <Benefits terms={account.current} /> : <h2>普通用户</h2>}
+            {account.ends && <p>有效期至 {date(account.ends)}（北京时间）</p>}
+            <p>会员专用余额 {formatFen(account.credit)} · 仅抵扣会员费，手动续费</p>
+            <div className="flex flex-wrap gap-2"><Input className="max-w-xs" placeholder="输入会员码" autoComplete="off" value={code} onChange={e => {setCode(e.target.value); setPreview(undefined);}} />
+                <Button disabled={busy || !code.trim()} variant="outline" onClick={() => estimate({code:code.trim()})}>预览兑换</Button>
+                <Button variant="ghost" asChild><Link to="/recharge#redeem-code">兑换充值码</Link></Button></div>
+        </section>
+        <p>电商视频与普通画布共用权益，普通价、折后价和专属价取最低。换级立即生效，原有各期结清，抵扣余款留在会员专用余额。</p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{account.plans.map(plan => <section key={plan.id} className="flex flex-col gap-4 rounded-xl border p-5">
+            <Benefits terms={plan.terms} />
+            <Button disabled={busy} variant="outline" className="mt-auto" onClick={() => estimate({plan:plan.id})}>
+                {formatFen(plan.terms.price)} / {plan.terms.duration}{plan.terms.unit} · 预览
+            </Button>
+        </section>)}</div>
+        {!account.plans.length && <p>暂无在售套餐，已购权益和有效会员码仍可使用。</p>}
+        <h2 className="text-lg font-semibold">会员订单</h2>
+        {account.orders.map(o => <details key={o.id} className="break-words border-b pb-3">
+            <summary className="cursor-pointer">{o.terms.name} · {o.receipt.source}{o.receipt.operation} · {o.state} · 已省 {formatFen(o.saved)} · {date(o.ends)} 到期</summary>
+            <p className="my-2">{o.id} · 钱包支付 {formatFen(o.receipt.cash)} · 抵扣 {formatFen(o.receipt.used)} · {date(o.starts)} 生效</p>
+            <Benefits terms={o.terms} />
+            {o.refund ? <p>{o.refund.status} {o.refund.decision}</p> : <Button variant="ghost" disabled={busy} onClick={() => {
+                const reason = window.prompt("请填写退款或撤销原因，提交后由管理员审核");
+                if (reason?.trim()) void run(async () => {
+                    await api.service("/membership/orders/" + o.id + "/refund", {reason});
+                    reload(n => n + 1);
+                });
+            }}>{o.batch ? "申请撤销" : "申请退款"}</Button>}
+        </details>)}
+        <h2 className="text-lg font-semibold">专用余额流水</h2>
+        {account.entries.map(e => <p key={e.purchase + e.kind}>{date(e.created)} · {e.kind} {formatFen(e.delta)} · 结余 {formatFen(e.balance)}</p>)}
+    </div>;
+}

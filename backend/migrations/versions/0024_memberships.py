@@ -1,5 +1,6 @@
 """公告、收件箱与会员账务。"""
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
 from alembic import op
 
 from app.database.models import Base
@@ -11,7 +12,7 @@ tables = ("announcements", "messages", "message_states", "membership_plans",
 
 
 def upgrade():
-    op.add_column("quotes", sa.Column("pricing", sa.JSON))
+    op.add_column("quotes", sa.Column("pricing", JSONB))
     for name in tables:
         Base.metadata.tables[name].create(op.get_bind())
 

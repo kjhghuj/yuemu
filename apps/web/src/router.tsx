@@ -9,6 +9,7 @@ import BillingPage from "./pages/billing";
 import CanvasEntry from "./pages/canvas/entry";
 import HistoryPage from "./pages/history";
 import HomePage from "./pages/home";
+import MembershipPage from "./pages/membership";
 import LoginPage from "./pages/login";
 import NotFoundPage from "./pages/not-found";
 import ProjectsPage from "./pages/projects";
@@ -60,6 +61,7 @@ export const router = createBrowserRouter([
             { path: "/history", element: <HistoryPage /> },
             { path: "/recharge", element: <RechargePage /> },
             { path: "/billing", element: <BillingPage /> },
+            { path: "/membership", element: <MembershipPage /> },
             { path: "/account", element: <AccountPage /> },
         ],
     },

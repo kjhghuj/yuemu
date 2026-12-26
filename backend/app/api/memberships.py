@@ -1,4 +1,13 @@
+import secrets
 from datetime import UTC, datetime
+from pydantic import SecretStr, NonNegativeInt
+from sqlalchemy import func
+from app.billing.memberships import credit, periods, preview, purchase, residual, fen, movement
+from app.billing.wallets import lock_wallet
+from app.database.models import CanvasRun, Order, Quote, WalletTransaction, User
+from app.database.models import MembershipOrder as Period, MembershipCode as Code, MembershipEntry as Entry
+from app.database.messages import notify
+from app.redemption.codes import _digest, _secret
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -123,3 +132,205 @@ def stop(key: UUID, database: DatabaseSession, user: Admin, whole: bool = False)
                      .values(state="停售"))
     audit(database, user, "停售会员等级" if whole else "停售会员套餐", str(key))
     database.commit()
+
+
+class Batch(BaseModel):
+    plan: UUID
+    count: PositiveInt
+    value: NonNegativeInt | None = None
+
+
+@admin.post("/codes")
+def issue(body: Batch, database: DatabaseSession, user: Admin):
+    lock_catalog(database)
+    plan = database.get(Plan, body.plan)
+    if not plan or plan.state != "在售":
+        raise ApiError(409, "PLAN_CHANGED", "请刷新在售套餐。")
+    batch = uuid4()
+    value = plan.terms["price"] if body.value is None else body.value
+    secret = _secret()
+    codes = ["YM-" + secrets.token_urlsafe(24) for _ in range(body.count)]
+    database.add_all(Code(batch=batch, plan=plan.id, value=value, issuer=user.id,
+                          digest=_digest(secret, code)) for code in codes)
+    audit(database, user, f"发放会员码 {body.count} 张，每张折算 {value} 分", str(batch))
+    database.commit()
+    return dict(batch=batch, codes=codes)
+
+
+class Intent(BaseModel):
+    plan: UUID | None = None
+    code: SecretStr | None = None
+
+
+class Confirm(Intent):
+    request: UUID
+    receipt: dict
+
+
+def checkout(body, db, owner):
+    if bool(body.plan) == bool(body.code):
+        raise ApiError(422, "INVALID_SELECTION", "请选择套餐或输入会员码。")
+    lock_catalog(db)
+    wallet = lock_wallet(db, owner)
+    digest = _digest(_secret(), body.code.get_secret_value().strip()) if body.code else None
+    if isinstance(body, Confirm):
+        prior = db.scalar(select(Period).where(Period.owner == owner, Period.request == body.request))
+        if prior:
+            if (prior.code != digest or (body.plan and prior.plan != body.plan)
+                    or body.receipt != {k: v for k, v in prior.receipt.items() if k != "parts"}):
+                raise ApiError(409, "REQUEST_CONFLICT", "此请求编号已用于其他订单。")
+            return dict(id=prior.id)
+    code = db.get(Code, digest, with_for_update=True) if digest else None
+    if digest and (not code or code.used_by):
+        raise ApiError(409, "INVALID_CODE", "会员码无效或已使用。")
+    plan = db.get(Plan, code.plan if code else body.plan)
+    if not plan or (not code and plan.state != "在售"):
+        raise ApiError(409, "PLAN_CHANGED", "套餐已变更，请重新选择。")
+    now = datetime.now(UTC)
+    if isinstance(body, Confirm):
+        row = purchase(db, wallet, plan, code, body.request, body.receipt, now)
+        result = dict(id=row.id)
+        db.commit()
+        return result
+    receipt, parts, start, end, _, _ = preview(db, wallet, plan, code, now)
+    return dict(receipt=receipt, parts=parts, start=start, end=end, terms=plan.terms)
+
+
+@router.post("/preview")
+def estimate(body: Intent, database: DatabaseSession, user: CurrentUser):
+    return checkout(body, database, user.id)
+
+
+@router.post("/confirm")
+def confirm(body: Confirm, database: DatabaseSession, user: CurrentUser):
+    return checkout(body, database, user.id)
+
+
+@router.get("/requests/{key}")
+def lookup(key: UUID, database: DatabaseSession, user: CurrentUser):
+    return dict(id=database.scalar(select(Period.id).where(Period.owner == user.id, Period.request == key)))
+
+
+@router.get("/identity")
+def identity(database: DatabaseSession, user: CurrentUser):
+    now = datetime.now(UTC)
+    current = database.scalar(select(Plan).join(Period, Period.plan == Plan.id).where(
+        Period.owner == user.id, ~Period.closed, Period.starts <= now, Period.ends > now))
+    return current.terms if current else None
+
+
+@router.get("/me")
+def account(database: DatabaseSession, user: CurrentUser):
+    now = datetime.now(UTC)
+    active = periods(database, user.id, now)
+    current = next((row for row in active if row.starts <= now), None)
+    return dict(credit=credit(database, user.id), current=database.get(Plan, current.plan).terms if current else None,
+                ends=active[-1].ends if active else None, plans=plans(database, True),
+                orders=orders(database, user.id), entries=list(database.scalars(
+                    select(Entry).where(Entry.owner == user.id).order_by(Entry.created.desc()))))
+
+
+
+def usage(db, row):
+    saved = pending = 0
+    for order, pricing in db.execute(select(Order, Quote.pricing).join(Quote, Order.quote_id == Quote.id)
+            .where(Order.owner_id == row.owner, Quote.pricing["period"].astext == str(row.id))):
+        if order.status == "frozen":
+            pending += 1
+        if order.status == "settled" and not db.scalar(select(WalletTransaction.id).where(
+                WalletTransaction.order_id == order.id, WalletTransaction.type == "refund")):
+            saved += pricing["saving"]
+    for status, config in db.execute(select(CanvasRun.status, CanvasRun.config).where(
+            CanvasRun.owner_id == row.owner, CanvasRun.config["pricing"]["period"].astext == str(row.id))):
+        if status == "completed":
+            saved += config["pricing"]["saving"]
+        elif status != "failed":
+            pending += 1
+    return dict(saved=saved, pending=pending)
+
+
+def orders(db, owner=None):
+    now = datetime.now(UTC)
+    query = select(Period, Plan, User.email).join(Plan, Plan.id == Period.plan).join(User, User.id == Period.owner)
+    if owner:
+        query = query.where(Period.owner == owner)
+    results = []
+    for row, plan, email in db.execute(query.order_by(Period.created.desc())):
+        state = "已结清" if row.closed else "已到期" if row.ends <= now else "待生效" if row.starts > now else "生效中"
+        results.append(dict(id=row.id, owner=row.owner, email=email, terms=plan.terms, starts=row.starts,
+                            ends=row.ends, state=state, receipt=row.receipt, refund=row.refund,
+                            batch=db.get(Code, row.code).batch if row.code else None,
+                            residual=0 if row.closed else fen(residual(row, now)), **usage(db, row)))
+    return results
+
+
+@admin.get("/orders")
+def history(database: DatabaseSession):
+    batches = database.execute(select(Code.batch, Code.plan, Code.value, Code.issuer, func.count().label("issued"),
+                                      func.count(Code.used_by).label("used"))
+                               .group_by(Code.batch, Code.plan, Code.value, Code.issuer))
+    return dict(orders=orders(database), batches=[dict(r._mapping) for r in batches],
+                entries=list(database.scalars(select(Entry).order_by(Entry.created.desc()))))
+
+
+class Reason(BaseModel):
+    reason: str = Field(pattern=r"\S")
+
+
+class Review(Reason):
+    approve: bool
+    amount: NonNegativeInt
+    saved: NonNegativeInt
+    pending: NonNegativeInt
+
+
+@router.post("/orders/{key}/refund")
+def apply(key: UUID, body: Reason, database: DatabaseSession, user: CurrentUser):
+    lock_wallet(database, user.id)
+    row = database.get(Period, key, with_for_update=True)
+    if not row or row.owner != user.id or row.refund:
+        raise ApiError(409, "REFUND_INVALID", "订单不存在或申请已提交。")
+    row.refund = dict(status="待审核", reason=body.reason)
+    database.commit()
+
+
+@admin.post("/orders/{key}/review")
+def review(key: UUID, body: Review, database: DatabaseSession, user: Admin):
+    owner = database.scalar(select(Period.owner).where(Period.id == key))
+    if not owner:
+        raise ApiError(404, "ORDER_MISSING", "找不到会员订单。")
+    wallet = lock_wallet(database, owner)
+    row = database.get(Period, key, with_for_update=True)
+    if not row.refund or row.refund["status"] != "待审核":
+        raise ApiError(409, "REVIEW_FINISHED", "申请不存在或已审核。")
+    now = datetime.now(UTC)
+    cash = special = 0
+    status = "已驳回"
+    if body.approve:
+        if usage(database, row) != dict(saved=body.saved, pending=body.pending):
+            raise ApiError(409, "USAGE_CHANGED", "优惠或在途任务已变化，请刷新核对。")
+        receipt = row.receipt
+        paid = receipt["cash"] + receipt["used"]
+        if row.closed or body.amount > paid or (not row.code and not body.amount):
+            raise ApiError(422, "REFUND_INVALID", "已结清权益不可重复补偿，请核对原支付金额。")
+        if not row.code:
+            from decimal import Decimal
+            cash = fen(Decimal(body.amount) * receipt["cash"] / paid)
+            special = body.amount - cash
+            movement(database, wallet, row, "退款", cash, special, now)
+        row.closed = True
+        status = "已撤销" if row.code else "已退款"
+    row.refund = {**row.refund, "status": status, "cash": cash, "special": special, "reviewer": str(user.id),
+                  "decision": body.reason, "at": now.isoformat()}
+    audit(database, user, f"会员审核{status}，钱包 {cash} 分，专用余额 {special} 分", str(key))
+    notify(database, owner, f"refund:{key}", "会员", "会员申请" + status,
+           f"{body.reason}。普通钱包退回 {cash / 100:.2f} 元，会员专用余额退回 {special / 100:.2f} 元。", "/membership")
+    database.commit()
+
+
+@admin.post("/reminders")
+def configure(days: list[NonNegativeInt], database: DatabaseSession, user: Admin):
+    database.merge(SystemSetting(key="membership:reminders", value={"days": sorted(set(days), reverse=True)}))
+    audit(database, user, "调整会员到期提醒", str(days))
+    database.commit()
+
