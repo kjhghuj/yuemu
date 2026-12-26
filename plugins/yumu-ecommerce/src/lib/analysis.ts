@@ -4,13 +4,20 @@ import { api, ApiError, JOB_POLL_MS, useAuthStore, type DirectorInput, type Dire
 import { directorContext, generationInput, withImageNotes } from "./generation";
 import { errorMessage, read, saveNode, type GeneratorData, type ProductImagesData } from "./node-data";
 import { TYPES } from "./types";
+import { enableJobSound, playJobSound } from "./jobs";
 
 type View = { tasks: DirectorTask[]; errors: Record<string, string>; loading: boolean };
-type Entry = { view: View; listeners: Set<() => void>; streams: Map<string, AbortController>; pending?: DirectorInput };
+type Entry = { key: string; view: View; listeners: Set<() => void>; streams: Map<string, AbortController>; pending?: DirectorInput };
 const empty: View = { tasks: [], errors: {}, loading: true };
 const entries = new Map<string, Entry>();
+const requested = new Set<string>();
 const starting = new Map<string, Promise<void>>();
 export const active = (task: DirectorTask) => task.status === "queued" || task.status === "running";
+
+function release(entry: Entry) {
+    if (entry.listeners.size || entry.streams.size) return;
+    if (!starting.has(entry.key) && entries.get(entry.key) === entry) entries.delete(entry.key);
+}
 
 function clear(entry: Entry) {
     for (const stream of entry.streams.values()) stream.abort();
@@ -20,6 +27,7 @@ useAuthStore.subscribe((state, previous) => {
     if (state.user?.id === previous.user?.id) return;
     entries.forEach(clear);
     entries.clear();
+    requested.clear();
     starting.clear();
 });
 
@@ -28,11 +36,15 @@ function update(entry: Entry, patch: Partial<View>) {
     entry.listeners.forEach(notify => notify());
 }
 
-function merge(entry: Entry, tasks: DirectorTask[]) {
+function merge(entry: Entry, tasks: DirectorTask[], submittedId?: string) {
     const all = new Map(entry.view.tasks.map(t => [t.id, t]));
     const errors = { ...entry.view.errors };
     for (const task of tasks) {
-        if ((all.get(task.id)?.version ?? 0) > task.version) continue;
+        const previous = all.get(task.id);
+        if ((previous?.version ?? 0) > task.version) continue;
+        if (task.status === "completed" && task.result?.preview_id && (previous ? active(previous) : task.id === submittedId)) {
+            playJobSound("director");
+        }
         all.set(task.id, task);
         delete errors[task.id];
     }
@@ -40,7 +52,7 @@ function merge(entry: Entry, tasks: DirectorTask[]) {
 }
 
 function watch(entry: Entry, task: DirectorTask) {
-    if (!active(task) || entry.streams.has(task.id) || !entry.listeners.size) return;
+    if (!active(task) || entry.streams.has(task.id)) return;
     const controller = new AbortController();
     const { signal } = controller;
     entry.streams.set(task.id, controller);
@@ -60,6 +72,7 @@ function watch(entry: Entry, task: DirectorTask) {
             }
         }
         if (entry.streams.get(task.id) === controller) entry.streams.delete(task.id);
+        release(entry);
     };
     void connect();
 }
@@ -67,8 +80,11 @@ function watch(entry: Entry, task: DirectorTask) {
 async function load(entry: Entry, project: string, node: string) {
     try {
         const rows = await api.listAnalyses(project, node);
+        if (entries.get(entry.key) !== entry) return;
         merge(entry, rows);
-        update(entry, { loading: false });
+        const errors = { ...entry.view.errors };
+        delete errors.history;
+        update(entry, { loading: false, errors });
         entry.view.tasks.forEach(task => watch(entry, task));
     } catch (error) {
         update(entry, { loading: false, errors: { ...entry.view.errors, history: errorMessage(error) } });
@@ -78,7 +94,7 @@ async function load(entry: Entry, project: string, node: string) {
 function entryFor(key: string) {
     let entry = entries.get(key);
     if (!entry) {
-        entry = { listeners: new Set(), streams: new Map(), view: empty };
+        entry = { key, listeners: new Set(), streams: new Map(), view: empty };
         entries.set(key, entry);
     }
     return entry;
@@ -106,10 +122,7 @@ export function useAnalysis(ctx: CanvasNodeContext, node: string) {
         if (entry.listeners.size === 1) void load(entry, project, node);
         return () => {
             entry.listeners.delete(listener);
-            if (!entry.listeners.size) {
-                clear(entry);
-                if (entries.get(key) === entry) entries.delete(key);
-            }
+            release(entry);
         };
     }, [key, project, node]);
     const snapshot = useCallback(() => entries.get(key)?.view ?? empty, [key]);
@@ -120,18 +133,49 @@ export function useAnalysis(ctx: CanvasNodeContext, node: string) {
         selected.result.preview_id === data.director?.preview?.preview_id &&
         data.director?.context === directorContext(generationInput(ctx, node)))) ? selected : undefined;
     return {
-        ...view, task, running: !!task && active(task),
+        ...view, task, creating: starting.has(key), running: !!task && active(task),
         reload: () => load(entryFor(key), project, node),
         async resume(item: DirectorTask) {
+            enableJobSound();
             const entry = entryFor(key);
             const resumed = await api.resumeAnalysis(item.id, item.version);
+            if (entries.get(key) !== entry) return;
             merge(entry, [resumed]);
             watch(entry, resumed);
         },
     };
 }
 
+// 画布会卸载视野外的节点。先记录本次打开意图，节点进入视野后只消费一次。
+export const consumeReview = (id: string) => requested.delete(id);
+
+export function revealReview(ctx: CanvasNodeContext, nodeId: string) {
+    const rect = typeof document !== "undefined" && document.querySelector("[data-canvas-container]")?.getBoundingClientRect();
+    const node = ctx.getNode(nodeId);
+    if (!rect || !node) return;
+    const canvas = ctx.plugin.canvas();
+    const { x, y, k } = canvas.getSnapshot().viewport;
+    const cx = (node.position.x + node.width / 2) * k;
+    const cy = (node.position.y + node.height / 2) * k;
+    if (cx + x < 0 || cx + x > rect.width || cy + y < 0 || cy + y > rect.height) {
+        canvas.setViewport({ x: rect.width / 2 - cx, y: rect.height / 2 - cy, k });
+    }
+}
+
+export async function openReview(ctx: CanvasNodeContext, nodeId: string, analysisId?: string) {
+    const openReview = crypto.randomUUID();
+    requested.add(openReview);
+    try {
+        await saveNode<GeneratorData>(ctx, nodeId, { openReview, ...(analysisId && { analysisId }) });
+        revealReview(ctx, nodeId);
+    } catch (error) {
+        requested.delete(openReview);
+        throw error;
+    }
+}
+
 export function startAnalysis(ctx: CanvasNodeContext, nodeId: string, brief: string, open: boolean) {
+    enableJobSound();
     const input = generationInput(ctx, nodeId);
     const key = input.project_id + "/" + nodeId;
     const prior = starting.get(key);
@@ -147,7 +191,6 @@ export function startAnalysis(ctx: CanvasNodeContext, nodeId: string, brief: str
     const source = {
         context: directorContext(input), baseline: baseline(data), brief, generator_brief: settings.brief ?? "",
         purposes: images?.filter(i => i.assetId).map(i => i.purpose ?? "") ?? [],
-        voice: !!settings.voice, voice_style: settings.voiceStyle ?? "", custom_voice: settings.customVoice ?? "",
     };
     const request = withImageNotes({ ...input, brief });
     const id = entry.pending && JSON.stringify(entry.pending.source) === JSON.stringify(source)
@@ -155,23 +198,30 @@ export function startAnalysis(ctx: CanvasNodeContext, nodeId: string, brief: str
     const body = { id, request, node_id: nodeId, source };
     entry.pending = body;
     const action = (async () => {
-        await saveNode<GeneratorData>(ctx, nodeId, { analysisId: id, ...(open && { openReview: crypto.randomUUID() }) });
-        await ctx.plugin.canvas().flush();
-        ctx.scope.signal.throwIfAborted();
+        const canvas = ctx.plugin.canvas();
+        if (open) await openReview(ctx, nodeId, id);
+        else await saveNode<GeneratorData>(ctx, nodeId, { analysisId: id });
+        await canvas.flush();
+        canvas.signal.throwIfAborted();
         const task = await api.startAnalysis(body);
         entry.pending = undefined;
         if (entries.get(key) !== entry) return;
         if (task.id !== id && read<GeneratorData>(ctx.getNode(nodeId)).analysisId === id) {
             await saveNode<GeneratorData>(ctx, nodeId, { analysisId: task.id });
         }
-        merge(entry, [task]);
+        merge(entry, [task], id);
         watch(entry, task);
     })().catch(error => {
         if (error instanceof ApiError && error.status >= 400 && error.status < 500) entry.pending = undefined;
         update(entry, { errors: { ...entry.view.errors, [id]: errorMessage(error) } });
         void load(entry, input.project_id, nodeId);
         throw error;
-    }).finally(() => starting.delete(key));
+    }).finally(() => {
+        if (starting.get(key) === action) starting.delete(key);
+        release(entry);
+        if (entry.listeners.size) update(entry, {});
+    });
     starting.set(key, action);
+    update(entry, {});
     return action;
 }

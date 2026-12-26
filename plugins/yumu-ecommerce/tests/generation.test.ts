@@ -16,6 +16,7 @@ test("结果节点等待报价时，旧定稿失效不得写入待提交状态�
     const video = { id: "v", type: TYPES.referenceVideo, metadata: { yumu: { assetId: "video" } } };
     const images = { id: "i", type: TYPES.productImages, metadata: { yumu: { images: [{ assetId: "image" }] } } };
     const generator = { id: "g", type: TYPES.generator, metadata: { yumu: {} } };
+    let changeDuringSave = false;
     const transact = mock.fn();
     const ctx = {
         node: { id: "result", type: TYPES.result },
@@ -23,7 +24,7 @@ test("结果节点等待报价时，旧定稿失效不得写入待提交状态�
         getNodes: () => [video, images, generator],
         getConnections: () => [video, images].map(node => ({ fromNodeId: node.id, toNodeId: "g" })),
         getSnapshot: () => ({ projectId: "project" }),
-        transact, plugin: { canvas: () => ({ flush: async () => {} }) },
+        transact, plugin: { canvas: () => ({ flush: async () => { if (changeDuringSave) video.metadata.yumu.assetId = "other"; } }) },
     } as unknown as CanvasNodeContext;
     const preview = { preview_id: "p", video_mode: "happywan", segments: [{ parameters: { model: "happywan" } }] };
     const director = { context: directorContext(generationInput(ctx, "g")), messages: [], brief: "原稿", preview } as unknown as import("../src/lib/node-data").DirectorSession;
@@ -39,6 +40,11 @@ test("结果节点等待报价时，旧定稿失效不得写入待提交状态�
     await assert.rejects(startJob(ctx, "g", quote as VideoQuote, director), /确认/);
     assert.equal(transact.mock.callCount(), 0);
     generator.metadata.yumu = { director };
+    changeDuringSave = true;
+    await assert.rejects(startJob(ctx, "g", quote as VideoQuote, director), /保存期间/);
+    assert.equal(api.createJob.mock.callCount(), 0);
+    changeDuringSave = false;
+    video.metadata.yumu.assetId = "video";
     await assert.rejects(startJob(ctx, "g", quote as VideoQuote, director), /模拟提交/);
     assert.equal(api.createJob.mock.calls[0].arguments[2], "p");
     // 响应丢失后的重试必须使用原提交编号，即使当前画布已变化。

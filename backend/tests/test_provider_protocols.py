@@ -221,7 +221,7 @@ class GlmProtocolTest(unittest.TestCase):
     def stream_chat(self, chunks, finish="stop", update=None):
         def handle(request):
             self.assertTrue(json.loads(request.content)["stream"])
-            rows = [{"choices": [{"delta": {"reasoning_content": "隐藏思考"}}]}]
+            rows = [{"id": "request-demo", "choices": [{"delta": {"reasoning_content": "隐藏思考"}}]}]
             rows.extend({"choices": [{"delta": {"content": text}}]} for text in chunks)
             if finish:
                 rows.append({"choices": [{"delta": {}, "finish_reason": finish}]})
@@ -242,6 +242,8 @@ class GlmProtocolTest(unittest.TestCase):
         self.assertEqual(updates[0]["shots"][0]["direction"], "镜头")
         self.assertEqual(updates[-1]["shots"], result.document["segments"][0]["shots"])
         self.assertNotIn("隐藏思考", str(updates))
+        self.assertEqual(result.request_id, "request-demo")
+        self.assertEqual(result.usage, {"completion_tokens": 9})
         updates.clear()
         with self.assertRaises(DirectorResponseError):
             list(self.stream_chat(['{"summary":"近景', 'test-', 'key"}'], update=updates.append))

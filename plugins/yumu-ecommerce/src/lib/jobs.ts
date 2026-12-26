@@ -21,10 +21,17 @@ export function enableJobSound() {
     }
 }
 
-function playJobSound() {
+const tones = {
+    completed: [659, 880],
+    failed: [440, 294],
+    director: [1047],
+};
+
+export function playJobSound(event: keyof typeof tones) {
     if (chime?.state !== "running") return;
     const start = chime.currentTime;
-    for (const [offset, frequency] of [[0, 659], [0.16, 880]] as const) {
+    for (const [index, frequency] of tones[event].entries()) {
+        const offset = index * 0.16;
         const tone = chime.createOscillator();
         const gain = chime.createGain();
         tone.frequency.value = frequency;
@@ -59,7 +66,9 @@ async function poll(id: string, entry: Entry) {
                 void useWalletStore.getState().refresh();
                 if (job.status === "completed" && job.output_id) {
                     window.dispatchEvent(new Event("yumu:video-ready"));
-                    playJobSound();
+                    playJobSound("completed");
+                } else if (job.status === "failed") {
+                    playJobSound("failed");
                 }
             }
             if (!entry.listeners.size) entries.delete(id);

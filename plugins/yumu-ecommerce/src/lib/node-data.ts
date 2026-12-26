@@ -32,9 +32,6 @@ export type DirectorSession = {
 export type GeneratorData = {
     directorChoice?: string;
     videoChoice?: string;
-    voice?: boolean;
-    voiceStyle?: string;
-    customVoice?: string;
     openReview?: string;
     analysisId?: string;
     appliedAnalysisId?: string;

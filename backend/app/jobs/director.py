@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.api.director import director_session, save_preview
 from app.api.errors import ApiError
@@ -38,6 +38,8 @@ def changed(db, task):
 
 def finish(task, status, message=None):
     task.status, task.message = status, message
+    if status != "review":
+        task.checkpoints = {}
     task.finished_at = func.clock_timestamp()
     task.lease_token = task.lease_expires_at = None
 
@@ -68,7 +70,7 @@ class AnalysisProgress:
     def heartbeat(self, settings, done):
         while not done.wait(settings.heartbeat_seconds):
             try:
-                with self.locked() as (_, task):
+                with self.locked(lightweight=True) as (_, task):
                     task.lease_expires_at = func.clock_timestamp() + timedelta(seconds=settings.lease_seconds)
             except LeaseLost:
                 return
@@ -76,11 +78,14 @@ class AnalysisProgress:
                 logger.warning("导演任务 %s 心跳写入失败", self.task_id)
 
     @contextmanager
-    def locked(self, *, catalog=False):
+    def locked(self, *, catalog=False, lightweight=False):
         with Session(self.engine, expire_on_commit=False) as db, db.begin():
             if catalog:
                 lock_catalog(db)
-            task = db.scalar(select(DirectorTask).where(
+            query = select(DirectorTask)
+            if lightweight:
+                query = query.options(defer(DirectorTask.checkpoints), defer(DirectorTask.config), defer(DirectorTask.inputs))
+            task = db.scalar(query.where(
                 DirectorTask.id == self.task_id, DirectorTask.lease_token == self.token,
                 DirectorTask.status == "running", DirectorTask.lease_expires_at > func.clock_timestamp(),
             ).with_for_update())
@@ -117,7 +122,7 @@ class AnalysisProgress:
             changed(db, task)
 
         def publish(fields):
-            with self.locked() as (db, current):
+            with self.locked(lightweight=True) as (db, current):
                 current.parts = {**current.parts, slot: {**part, **fields}}
                 changed(db, current)
 
@@ -167,7 +172,6 @@ class AnalysisProgress:
             preview = save_preview(db, owner_id, body, config, plan_data(plan, references),
                                    plan.source.duration_ms, commit=False)
             task.result = preview.model_dump(mode="json")
-            task.checkpoints = {}
             finish(task, "completed" if preview.preview_id else "failed",
                    None if preview.preview_id else next((s.issue for s in preview.segments if s.issue), "分镜校验失败。"))
             changed(db, task)

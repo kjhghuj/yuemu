@@ -82,7 +82,7 @@ export type DirectorInput = {
     request: VideoQuoteRequest;
     source: {
         context: string; baseline: string; brief: string; generator_brief: string;
-        purposes: string[]; voice: boolean; voice_style: string; custom_voice: string;
+        purposes: string[];
     };
 };
 export type DirectorPart = {

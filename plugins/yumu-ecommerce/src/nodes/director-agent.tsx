@@ -2,8 +2,9 @@ import { Bot, MessageSquare, MoveUpRight } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CanvasNodeContentProps, CanvasNodeDefinition, Position } from "@infinite-canvas/plugin-sdk";
 import { AnalysisProgress } from "../components/analysis-progress";
-import { matches, useAnalysis } from "../lib/analysis";
-import { DirectorPopover } from "../components/director-panel";
+import { consumeReview, matches, useAnalysis } from "../lib/analysis";
+import { DirectorConversation, DirectorPopover } from "../components/director-panel";
+import { NodeFrame } from "../components/node-frame";
 import { directorContext, generationInput } from "../lib/generation";
 import { save, errorMessage, read, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
@@ -15,10 +16,8 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
     const request = generationInput(ctx);
     const openPlan = useRef<() => void>(null);
     const command = read<GeneratorData>(node).openReview;
-    const last = useRef(command);
     useEffect(() => {
-        if (command && command !== last.current) openPlan.current?.();
-        last.current = command;
+        if (command && consumeReview(command)) openPlan.current?.();
     }, [command]);
     const { task, running, errors } = useAnalysis(ctx, node.id);
     const [writeError, setWriteError] = useState("");
@@ -39,6 +38,17 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
         });
     }, [task, node.id, ctx]);
     const session = read<GeneratorData>(node).director;
+    if (node.type === TYPES.review) {
+        const context = directorContext(request);
+        return (
+            <NodeFrame ctx={ctx} icon={<Bot className="size-4" />} label={node.title}
+                status={<span>{request.resolution} · {request.ratio}</span>}>
+                {writeError && <p role="alert" className="text-destructive">{writeError}</p>}
+                <DirectorConversation key={context} ctx={ctx} request={request} context={context}
+                    initialTab="plan" openPlan={openPlan} />
+            </NodeFrame>
+        );
+    }
     const current = session?.context === directorContext(request) ? session : undefined;
     const ready = request.video_asset_id && request.image_asset_ids.length;
     return (

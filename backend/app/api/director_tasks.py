@@ -31,9 +31,6 @@ class Source(BaseModel):
     brief: str
     generator_brief: str
     purposes: list[str]
-    voice: bool
-    voice_style: str
-    custom_voice: str
 
 
 class Start(BaseModel):
@@ -76,7 +73,7 @@ def start(body: Start, db: DatabaseSession, user: CurrentUser, storage: Director
         return snapshot(existing)
     active = db.scalar(owned(user.id).where(
         DirectorTask.project_id == request.project_id, DirectorTask.node_id == body.node_id,
-        DirectorTask.status.in_(("queued", "running")), DirectorTask.inputs == inputs,
+        DirectorTask.status.in_(("queued", "running", "review")), DirectorTask.inputs == inputs,
     ).order_by(DirectorTask.created_at.desc()))
     if active:
         return snapshot(active)
@@ -126,7 +123,7 @@ def events(task_id: UUID, request: Request, db: DatabaseSession, user: CurrentUs
 
     def stream():
         # 先监听再读，重连和跳号均发送完整可见快照。监听连接独立于 API 事务池。
-        url = engine.url.translate_connect_args(database="dbname")
+        url = engine.url.translate_connect_args(database="dbname", username="user")
         with psycopg.connect(**url, autocommit=True) as listener:
             listener.execute(psycopg.sql.SQL("LISTEN {}").format(psycopg.sql.Identifier("director_" + task_id.hex)))
             version = 0

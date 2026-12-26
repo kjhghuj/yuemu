@@ -150,7 +150,7 @@ def draft_wan_segment(
     if settings.video_mode == "happywan":
         packet["review_windows"] = [w for w in outline.review_windows if w["readable"]]
         rules = (
-            "为 HappyWan 一次生成全片。只返回一条全片草案，段内时间就是全片时间。复核窗有重叠，按时间去重。"
+            "一次生成全片。只返回一条全片草案，段内时间就是全片时间。复核窗有重叠，按时间去重。"
             "保持人物身份、场景、商品、光影和口播音色连续。按原片顺序精炼为最多 24 个连续镜头组，"
             "相邻短镜头可合写但不遗漏动作和替换范围。"
         ) + rules.replace("不使用原片绝对时间或向上取整后的时间", "不使用向上取整后的时间")

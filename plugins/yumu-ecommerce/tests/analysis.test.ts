@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+import type { CanvasDocumentOp, CanvasNodeContext, CanvasNodeData } from "@infinite-canvas/plugin-sdk";
+import { initializeYumu, type DirectorTask, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
+import { matches, startAnalysis } from "../src/lib/analysis";
+import { directorContext, generationInput } from "../src/lib/generation";
+import { read, type GeneratorData, type ProductImagesData } from "../src/lib/node-data";
+import { restoreAnalysis } from "../src/lib/restore-analysis";
+import { TYPES } from "../src/lib/types";
+
+const steps: string[] = [];
+const start = mock.fn<YumuApi["startAnalysis"]>(async input => {
+    steps.push("start");
+    return { ...input, status: "queued", created_at: new Date().toISOString(), version: 1, parts: {} } as DirectorTask;
+});
+let missing = false;
+initializeYumu({ api: {
+    startAnalysis: start,
+    watchAnalysis: async () => {},
+    listAssets: async () => ["v", "main", "detail"].filter(id => !(missing && id === "main")).map(id => ({
+        id, status: "ready", url: "temporary", expires_at: new Date(Date.now() + 60000).toISOString(),
+    })),
+} as unknown as YumuApi, admin: {} as YumuAdminApi, mock: true });
+
+function canvas() {
+    const nodes = [
+        { id: "v", type: TYPES.referenceVideo, metadata: { yumu: { assetId: "v" } } },
+        { id: "i", type: TYPES.productImages, metadata: { yumu: { images: [{ assetId: "main" }, { assetId: "detail", purpose: "纹理" }] } } },
+        { id: "g", type: TYPES.generator, metadata: { yumu: { brief: "慢推" } } },
+        { id: "r", type: TYPES.review, metadata: { yumu: {} } },
+    ].map(n => ({ ...n, position: { x: 50, y: 40 }, width: 300 })) as CanvasNodeData[];
+    const edges = ["v", "i", "g"].map(fromNodeId => ({ fromNodeId, toNodeId: fromNodeId === "g" ? "r" : "g" }));
+    const getNode = (id: string) => nodes.find(n => n.id === id)!;
+    const transact = mock.fn(async (ops: CanvasDocumentOp[]) => {
+        steps.push("write");
+        for (const op of ops) {
+            if (op.type === "update_node") getNode(op.id).metadata = op.metadata;
+            if (op.type === "add_node") nodes.push(op.node);
+            if (op.type === "connect_nodes") edges.push(op.connection);
+        }
+    });
+    const host = {
+        signal: new AbortController().signal, transact, getSnapshot: () => ({ projectId: "demo", nodes, viewport: { x: 0, y: 0, k: 1 } }),
+        flush: async () => { steps.push("flush"); },
+    };
+    const ctx = { ...host, node: nodes[2], getNode, getNodes: () => nodes, getConnections: () => edges,
+        scope: new AbortController(), plugin: { canvas: () => host } } as unknown as CanvasNodeContext;
+    return { ctx, nodes, edges, transact };
+}
+
+test("重复点击只创建一次，先展开审核并保存编号，迟到的分析不能覆盖新版本或手改稿", async () => {
+    const { ctx, nodes } = canvas();
+    await Promise.all([startAnalysis(ctx, "r", "慢推", true), startAnalysis(ctx, "r", "慢推", true)]);
+    assert.deepEqual(steps, ["write", "flush", "start"]);
+    const task = await start.mock.calls[0].result!;
+    const data = read<GeneratorData>(nodes[3]);
+    assert.ok(data.openReview);
+    assert.equal(matches(ctx, task), true);
+    data.analysisId = "another";
+    assert.equal(matches(ctx, task), false);
+    data.analysisId = task.id;
+    read<GeneratorData>(nodes[2]).brief = "改为横移";
+    assert.equal(matches(ctx, task), false);
+    read<GeneratorData>(nodes[2]).brief = "慢推";
+    data.director = { context: task.source.context, messages: [], brief: "手稿" };
+    assert.equal(matches(ctx, task), false);
+});
+
+test("恢复新组保留顺序、用途和原稿，缺失主图时不提交辅图", async t => {
+    const { ctx, nodes, edges, transact } = canvas();
+    await startAnalysis(ctx, "r", "慢推", true);
+    const task = await start.mock.calls.at(-1)!.result!;
+    task.status = "completed";
+    task.result = { preview_id: "old", estimated_fen: 500, segments: [{ prompt: "分镜" }] } as DirectorTask["result"];
+    Object.defineProperty(globalThis, "document", { configurable: true, value: { querySelector: () => null } });
+    t.after(() => Reflect.deleteProperty(globalThis, "document"));
+    for (missing of [false, true]) {
+        const n = nodes.length;
+        const e = edges.length;
+        await restoreAnalysis(ctx, task);
+        assert.equal(transact.mock.calls.at(-1)!.arguments[0].length, 9);
+        assert.equal(nodes.length, n + 5);
+        assert.equal(edges.length, e + 4);
+        assert.equal(new Set(nodes.map(node => node.id)).size, nodes.length);
+        const group = nodes.slice(n);
+        assert.ok(group[0].position.x > 350);
+        const data = read<GeneratorData>(group[3]);
+        assert.equal(data.director?.preview?.estimated_fen, null);
+        assert.deepEqual(data.director?.edits, ["分镜"]);
+        assert.equal(read<ProductImagesData>(group[1]).images?.[1].purpose, "纹理");
+        assert.doesNotMatch(JSON.stringify(group), /temporary|analysisId|pendingKey|submittedPreviewId|outputId/);
+        const input = generationInput(ctx, group[3].id);
+        assert.deepEqual(input.image_asset_ids, missing ? [] : ["main", "detail"]);
+        if (!missing) assert.equal(data.director?.context, directorContext(input));
+    }
+});

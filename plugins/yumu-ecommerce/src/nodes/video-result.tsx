@@ -6,7 +6,8 @@ import type { CanvasNodeContentProps, CanvasNodeDefinition } from "@infinite-can
 import { formatFen, JOB_ACTIVE } from "@infinite-canvas/yumu-client";
 import { formatDuration } from "../lib/media";
 import { useJob } from "../lib/jobs";
-import { errorMessage, read, save, saveNode, type GeneratorData, type ResultData } from "../lib/node-data";
+import { openReview } from "../lib/analysis";
+import { errorMessage, read, save, type GeneratorData, type ResultData } from "../lib/node-data";
 import { downloadOutput, expiryOf, useOutput, useOutputUrl } from "../lib/outputs";
 import { TYPES } from "../lib/types";
 import { Spinner } from "../components/asset-picker";
@@ -28,7 +29,7 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
     const { job, error: pollError } = useJob(data.directJobId ?? sourceData.jobId);
     const outputId = data.directJobId ? job?.output_id : data.outputId ?? history.at(-1)?.outputId;
     const running = Boolean(job && JOB_ACTIVE.includes(job.status));
-    const output = useOutput(outputId);
+    const output = useOutput(running ? null : outputId);
     const expiry = output ? expiryOf(output) : null;
     const url = useOutputUrl(expiry?.expired ? null : output?.output_id);
     const [busy, setBusy] = useState<"download" | "variant" | "generate" | null>(null);
@@ -39,7 +40,7 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
         setError("");
         try {
             if (action !== "generate" && output) await downloadOutput(output, action === "variant");
-            if (action === "generate" && source) await saveNode<GeneratorData>(ctx, source.id, { openReview: crypto.randomUUID() });
+            if (action === "generate" && source) await openReview(ctx, source.id);
         } catch (error: unknown) {
             setError(errorMessage(error));
         } finally {
@@ -81,7 +82,7 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
                         title="随机删除 5～7 帧，提速并放大 5%，保留原片" onClick={() => void perform("variant")}>
                         {busy === "variant" ? <Spinner /> : <Download />}去重下载
                     </Button>
-                    {source && <Button type="button" size="sm" variant="ghost" disabled={running || !!busy || !!sourceData.pendingKey} onClick={() => void perform("generate")}>
+                    {source && <Button type="button" size="sm" variant="ghost" disabled={!!busy} onClick={() => void perform("generate")}>
                         {busy === "generate" ? <Spinner /> : <RefreshCw />}
                         返回审核
                     </Button>}

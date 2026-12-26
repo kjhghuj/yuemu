@@ -12,7 +12,7 @@ import { errorMessage, read, save, type DirectorSession, type GeneratorData } fr
 import { TYPES } from "../lib/types";
 import { PromptEditor } from "./prompt-editor";
 import { Spinner } from "./asset-picker";
-import { startAnalysis, useAnalysis } from "../lib/analysis";
+import { revealReview, startAnalysis, useAnalysis } from "../lib/analysis";
 import { AnalysisHistory } from "./analysis-history";
 import { AnalysisDetail } from "./analysis-progress";
 import { DirectorSettings } from "./director-settings";
@@ -26,10 +26,16 @@ export function DirectorPopover({ ctx, children, jobActive = false, openPlan }: 
 }) {
     const [open, setOpen] = useState<"chat" | "plan" | null>(null);
     useImperativeHandle(openPlan, () => () => setOpen("plan"), []);
+    useEffect(() => {
+        if (!open) return;
+        const resize = () => revealReview(ctx, ctx.node.id);
+        window.addEventListener("resize", resize);
+        return () => window.removeEventListener("resize", resize);
+    }, [ctx, open]);
     const request = open ? generationInput(ctx) : null;
     const context = request ? directorContext(request) : "";
     return (
-        <Popover open={!!open} onOpenChange={(value) => setOpen(value ? (ctx.node.type === TYPES.review ? "plan" : "chat") : null)}>
+        <Popover open={!!open} onOpenChange={(value) => setOpen(value ? "chat" : null)}>
             <PopoverTrigger asChild>{children}</PopoverTrigger>
             {/* 锚点在触发器之后挂载，避免 Radix 首次渲染时用临时按钮锚点覆盖节点位置。 */}
             <PopoverAnchor className="pointer-events-none absolute inset-0" />
@@ -54,18 +60,23 @@ function ChatProgress({ status }: { status: string }) {
     );
 }
 
-function DirectorConversation({ ctx, onClose, request, context, jobActive, initialTab }: {
+export function DirectorConversation({ ctx, openPlan, onClose, request, context, jobActive, initialTab }: {
     initialTab: "chat" | "plan";
     ctx: CanvasNodeContext;
     request: VideoQuoteRequest;
     context: string;
-    jobActive: boolean;
-    onClose: () => void;
+    jobActive?: boolean;
+    onClose?: () => void;
+    openPlan?: Ref<() => void>;
 }) {
+    const inline = ctx.node.type === TYPES.review;
     const data = read<GeneratorData>(ctx.node);
     const [draft, setDraft] = useState<DirectorSession>(() => data.director?.context === context
         ? data.director : { context, messages: [], brief: request.brief });
     const analysis = useAnalysis(ctx, ctx.node.id);
+    const creativeBrief = inline && !draft.messages.length
+        ? read<GeneratorData>(ctx.getUpstream().find(node => node.type === TYPES.generator)).brief?.trim() ?? ""
+        : draft.brief;
     const applied = useRef(data.appliedAnalysisId);
     const [editing, setEditing] = useState(false);
     useEffect(() => {
@@ -77,8 +88,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
             setEditing(false);
         }
     }, [data.appliedAnalysisId, data.director, context]);
-    const [full, setFull] = useState(false);
+    const [full, setFull] = useState(inline);
     const [tab, setTab] = useState<string>(initialTab);
+    useImperativeHandle(openPlan, () => () => setTab("plan"), []);
     const [savingSettings, setSavingSettings] = useState(false);
     const [model, setModel] = useState("");
     const [text, setText] = useState("");
@@ -98,17 +110,25 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     const settingsVersion = useRef(0);
     const assetReady = !!request.video_asset_id && request.image_asset_ids.length > 0;
     const retry = !!data.pendingPreviewId && !!data.pendingKey && !!data.pendingQuoteId;
-    const locked = !!busy || jobActive || retry || !assetReady;
-    const [video, setVideo] = useState<Pick<VideoOptions, "video_mode" | "model_id">>(() => draft.preview && ({
+    const locked = analysis.creating || !!busy || jobActive || retry || !assetReady;
+    const [video, setVideo] = useState<Pick<VideoOptions, "video_mode" | "model_id"> | undefined>(() => draft.preview && ({
         video_mode: draft.preview.video_mode, model_id: draft.preview.segments[0].parameters.model,
     }));
     useEffect(() => {
         let current = true;
         void api.getVideoOptions().then((options) => {
-            if (current) setVideo((previous) => previous ?? options);
+            if (!current) return;
+            const chosen = options.videos?.find(v => v.value === (request.video_choice || options.default_video));
+            if (chosen?.model_id && chosen.video_mode) {
+                setVideo({ model_id: chosen.model_id, video_mode: chosen.video_mode });
+            } else if (!request.video_choice) {
+                setVideo(options);
+            } else {
+                setVideo(undefined);
+            }
         }).catch(() => undefined);
         return () => { current = false; };
-    }, []);
+    }, [request.video_choice]);
     const preview = video && draft.preview?.video_mode === video.video_mode
         && draft.preview.segments.every((s) => s.parameters?.model === video.model_id) ? draft.preview : undefined;
     const prompts = draft.edits ?? preview?.segments.map(s => s.prompt ?? "") ?? [];
@@ -152,7 +172,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     useEffect(() => {
         let active = true;
         const version = settingsVersion.current;
-        if (development) void loadRouting().then((route) => {
+        if (!inline && development) void loadRouting().then((route) => {
             if (active && version === settingsVersion.current) setModel(route.choices.find((c) => c.id === route.glm)?.label || "");
         }).catch(() => undefined);
         return () => { active = false; };
@@ -221,7 +241,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
             }
             let next: DirectorSession;
             if (action === "chat") {
-                const guidance = preview ? [brief, "当前手动审核稿，请保留未要求修改的内容：", ...prompts].join("\n") : brief;
+                const guidance = [creativeBrief, ...(preview ? prompts : [])].filter(Boolean).join("\n");
                 const messages: DirectorTurn[] = [...draft.messages, { role: "user", text: message }];
                 const result = await api.directorChat({ ...withImageNotes({ ...current, brief: guidance }), messages }, (event) => {
                     if (signal.aborted) return;
@@ -284,51 +304,27 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
         setNotice(changed ? "默认模型已调整，原稿已保留。使用新模型前请重新预览。" : "导演设置已保存。");
     }
 
-    return (
-        <PopoverContent aria-label="导演 Agent 对话" data-canvas-shortcuts-ignore data-canvas-no-zoom
-            side="right" sideOffset={14} collisionPadding={12} sticky="always" updatePositionStrategy="always"
-            className="flex flex-col overflow-hidden rounded-[20px] p-0 shadow-lg data-[side=right]:translate-x-[min(0px,calc(var(--radix-popover-content-available-width)-100%))] data-[side=left]:translate-x-[max(0px,calc(100%-var(--radix-popover-content-available-width)))]"
-            style={{
-                width: "min(664px, 100vw - 24px, max(352px, var(--radix-popover-content-available-width, 352px)))",
-                height: "min(790px, 100dvh - 24px)", background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text,
-            }}
-            onOpenAutoFocus={(event) => {
-                if (initialTab === "plan") return;
-                event.preventDefault();
-                (questionTitle.current ?? input.current)?.focus({ preventScroll: true });
-            }}
-            onEscapeKeyDown={(event) => { if (savingSettings || busy === "submit" || event.isComposing) event.preventDefault(); }}
-            onInteractOutside={(event) => {
-                const target = event.target;
-                if (savingSettings || busy === "chat" || busy === "submit" || (target instanceof Element && target.closest("[data-node-id]")?.getAttribute("data-node-id") === ctx.node.id)) event.preventDefault();
-            }}
-            onKeyDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}
-            onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
-            onContextMenu={(event) => event.stopPropagation()}>
-            <div className="flex min-h-0 flex-1 flex-col gap-2 p-4 text-xs">
-                <header className="flex items-center gap-2">
+    const content = (
+        <>
+                {!inline && <header className="flex items-center gap-2">
                     <Bot className="size-4 shrink-0" />
                     <h2 className="truncate text-sm font-medium">{ctx.node.title}</h2>
                     <span className="ml-auto truncate" style={{ color: theme.node.muted }}>{request.director_choice || model || "平台默认"}</span>
                     <Button type="button" size="icon-sm" variant="ghost" title="关闭对话（Esc）" aria-label="关闭导演对话" disabled={savingSettings || busy === "submit"} onClick={onClose}><X /></Button>
-                </header>
+                </header>}
                 <Tabs data-canvas-no-zoom value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0 overflow-y-auto overscroll-contain select-text">
                     <TabsList variant="line" aria-label="导演工作区" className="w-full shrink-0 justify-start overflow-x-auto border-b [&>button]:flex-none [&>button]:px-2" style={{ borderColor: theme.node.stroke }}>
+                        {inline && <TabsTrigger value="plan"><ListVideo />正文</TabsTrigger>}
                         <TabsTrigger value="chat" disabled={savingSettings}><MessageSquare />对话</TabsTrigger>
+                        {!inline && <TabsTrigger value="plan" disabled={savingSettings}><ListVideo />{whole ? "全片提示词" : "分镜"}</TabsTrigger>}
                         <TabsTrigger value="history" disabled={savingSettings}><History />历史</TabsTrigger>
-                        <TabsTrigger value="plan" disabled={savingSettings}><ListVideo />{whole ? "全片提示词" : "分镜"}</TabsTrigger>
-                        {development && <TabsTrigger value="settings" disabled={!!busy}><Settings2 />设置</TabsTrigger>}
+                        {!inline && development && <TabsTrigger value="settings" disabled={!!busy}><Settings2 />设置</TabsTrigger>}
                     </TabsList>
                     <TabsContent value="chat" className="min-h-48 data-[state=active]:flex flex-col">
                         <div ref={history} role="log" aria-label="导演对话" className="thin-scrollbar min-h-20 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 py-4 text-sm leading-relaxed">
-                            {!draft.messages.length && !sent && <div className="space-y-2.5">
-                                <p className="font-medium">这条视频，你想保留什么、改变什么？</p>
-                                <p style={{ color: theme.node.muted }}>我会结合无声原片和商品图规划镜头，第一张图作为主图。你可以随时追问或逐镜修改。</p>
-                                <Button type="button" size="xs" variant="ghost" disabled={locked} onClick={() => {
-                                    setText("请按原片镜头顺序梳理动作，说明商品替换范围、手部遮挡、材质和光影，列出需要我确认的细节。");
-                                    input.current?.focus({ preventScroll: true });
-                                }}><ListVideo />填入镜头分析和商品替换要求</Button>
-                            </div>}
+                            {inline && !draft.messages.length && !sent && creativeBrief && (
+                                <p className="whitespace-pre-wrap break-words" style={{ color: theme.node.muted }}>{creativeBrief}</p>
+                            )}
                             {draft.messages.concat(sent ? [{ role: "user", text: sent }] : []).map((turn, index) => (
                                 <div key={index} className={turn.role === "user" ? "ml-auto w-fit max-w-[90%] rounded-xl rounded-tr-sm px-3 py-2" : "pr-2"} style={turn.role === "user" ? { background: theme.node.fill } : undefined}>
                                     <p className="mb-1 text-xs font-medium" style={{ color: theme.node.muted }}>{turn.role === "user" ? "我" : "导演"}</p>
@@ -341,16 +337,16 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                 </div>
                                 <p className="whitespace-pre-wrap break-words">{partial}</p>
                             </div>}
-                            {!sent && !currentQuestion && draft.brief.trim() && <div className="flex flex-wrap items-center gap-2">
+                            {!sent && !currentQuestion && (preview || creativeBrief.trim()) && <div className="flex flex-wrap items-center gap-2">
                                 <Button type="button" variant="ghost" size="sm" className="border"
                                     style={{ borderColor: theme.node.stroke }} disabled={!!busy || (!preview && (locked || !!message))}
                                     onClick={() => {
                                         setTab("plan");
                                         if (!preview && !analysis.running) void run("preview");
                                     }}>
-                                    <ListVideo />{preview ? `查看 ${target} 提示词和参数` : `输出 ${target} 提示词`}
+                                    <ListVideo />{inline ? (preview ? "返回正文" : "按对话生成提示词") : preview ? `查看 ${target} 提示词和参数` : `输出 ${target} 提示词`}
                                 </Button>
-                                {!preview && <span className="text-xs" style={{ color: theme.node.muted }}>
+                                {!inline && !preview && <span className="text-xs" style={{ color: theme.node.muted }}>
                                     {message ? "请先发送本轮修改" : whole ? "全片一次生成，可复制完整时间轴和参数" : "可复制分镜正文和建议参数"}
                                 </span>}
                             </div>}
@@ -416,7 +412,8 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                         </div>}
                     </TabsContent>
                     <TabsContent value="plan" className="min-h-40 data-[state=active]:flex flex-col">
-                        {analysis.task && analysis.running && !editing ? <>
+                        {analysis.creating && !analysis.running ? <div role="status" className="flex items-center gap-2 py-4"><Spinner />正在保存画布并提交导演分析…</div> :
+                        analysis.task && analysis.running && !editing ? <>
                             <AnalysisDetail task={analysis.task} theme={theme} error={analysis.errors[analysis.task.id]} />
                             <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setEditing(true)}>修改要求，保留本次分析</Button>
                         </> : <>
@@ -429,6 +426,12 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                 <summary className="cursor-pointer">素材失效或设置已变更，请补齐后重新分镜。查看恢复原稿</summary>
                                 <p className="whitespace-pre-wrap break-words">{data.director.edits?.join("\n")}</p>
                             </details>}
+                            {inline ? <>
+                                {!preview && <p className="whitespace-pre-wrap break-words leading-5" style={{ color: theme.node.muted }}>
+                                    {!assetReady ? "请先连接创作设置、参考视频和商品图。" : creativeBrief || "请在创作设置中填写要求，或与导演对话。"}
+                                </p>}
+                                {!!message && <p>请先发送或清空对话草稿。</p>}
+                            </> : <>
                             <label className="block space-y-1.5 text-sm font-medium">
                                 <span>创作要求</span>
                                 <Textarea className="max-h-44 min-h-24 overflow-y-auto text-sm leading-relaxed" readOnly={locked || !!draft.edits}
@@ -459,6 +462,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                 {whole ? "全片一次生成，@视频1 为完整无声参考视频，@图1 为商品主图。" : "每段单独使用。视频 1 为对应的无声片段，图片 1 为商品主图，段内时间从零开始。"}
                                 {draft.restored ? "历史方案需重新预览并核对最新报价。" : preview.estimated_fen == null ? "预览时未定价，可在后台「价格管理」设置后获取报价。" : `预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
                             </p>}
+                            </>}
                             {preview?.preview_id && <details className="break-all text-xs" style={{ color: theme.node.muted }}>
                                 <summary className="cursor-pointer">核对素材与参数 · 主图及辅图 {request.image_asset_ids.length} 张</summary>
                                 <p>预览编号 {preview.preview_id}</p>
@@ -472,7 +476,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                 <Button type="button" size="sm" variant="ghost" disabled={locked || !!message} onClick={() => void run("preview", true)}>
                                     明确不生成口播并重新预览
                                 </Button>}
-                            {preview?.preview_id && <div className="flex items-center gap-2">
+                            {!inline && preview?.preview_id && <div className="flex items-center gap-2">
                                 <Button size="xs" variant="ghost" aria-pressed={!full} onClick={() => setFull(false)}>分镜模式</Button>
                                 <Button size="xs" variant="ghost" aria-pressed={full} onClick={() => setFull(true)}>完整提示词</Button>
                                 {draft.edits && <span role="status">已修改，请重新预览</span>}
@@ -480,7 +484,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                             {preview?.segments.map((segment, index) => (
                                 <article key={segment.ordinal} className="space-y-2 border-t pt-3 text-sm" style={{ borderColor: theme.node.stroke }}>
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <h4 className="font-medium">{whole ? "全片" : `第 ${segment.ordinal} 段`}</h4>
+                                        <h4 className="font-medium">{inline && whole ? target : whole ? "全片" : `第 ${segment.ordinal} 段`}</h4>
                                         <span className="mr-auto text-xs tabular-nums" style={{ color: theme.node.muted }}>
                                             原片 {(segment.start_ms / 1000).toFixed(3)} – {(segment.end_ms / 1000).toFixed(3)} 秒
                                         </span>
@@ -509,6 +513,11 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                             ))}
                         </div>
                         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
+                            {inline && !retry && (!preview?.preview_id || draft.edits || submitted) ?
+                                <Button size="sm" className="w-full" disabled={locked || analysis.running || !!message || (!preview && !creativeBrief.trim())} onClick={() => void run("preview")}>
+                                    {busy === "preview" && <Spinner />}
+                                    {draft.edits ? "保存修改并重新核价" : submitted ? "已提交 · 重新核价" : "生成提示词"}
+                                </Button> : <>
                             {(draft.edits || submitted) && !retry && <Button size="sm" disabled={locked || !!message} onClick={() => void run("preview")}>重新预览并核对</Button>}
                             {submitted ? <Button type="button" size="sm" disabled={locked} onClick={() => void run("next")}>新对话，制作下一条</Button> :
                                 <Button type="button" size="sm" className={primaryAction} onClick={() => void run("submit")}
@@ -517,24 +526,56 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                     {busy === "submit" ? "正在提交…" : retry ? "重试上次提交" : preview?.preview_id && preview.estimated_fen == null ? "获取最新报价"
                                         : `确认并生成视频${preview?.estimated_fen != null ? " · " + formatFen(preview.estimated_fen) : ""}`}
                                 </Button>}
+                            </>}
                         </footer>
                         </>}
                     </TabsContent>
                     <TabsContent value="history" className="min-h-48 flex-col gap-2 py-3 text-xs data-[state=active]:flex">
-                        <AnalysisHistory ctx={ctx} analysis={analysis} onClose={onClose} />
+                        <AnalysisHistory ctx={ctx} analysis={analysis} onClose={onClose ?? (() => setTab("plan"))} />
                     </TabsContent>
-                    <TabsContent value="settings" className="thin-scrollbar min-h-40 overflow-y-auto overscroll-contain px-1 py-3">
+                    {!inline && <TabsContent value="settings" className="thin-scrollbar min-h-40 overflow-y-auto overscroll-contain px-1 py-3">
                         <DirectorSettings saving={savingSettings} setSaving={setSavingSettings} onSaved={updateModel} onBack={() => {
                             setTab("chat");
                             requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
                         }} />
-                    </TabsContent>
+                    </TabsContent>}
                 </Tabs>
                 <div data-canvas-no-zoom className="max-h-24 shrink-0 space-y-1 overflow-y-auto overscroll-contain text-[11px]" style={{ color: theme.node.muted }}>
                     {error && <p role="alert" className="break-words text-destructive">{error}</p>}
                     {notice && <p role="status">{notice}</p>}
-                    <p>{analysis.running && tab === "plan" ? "分析已交给后台，可随时关闭面板或离开项目。" : busy === "chat" ? "视频分析可能需要几分钟。关闭对话会中断接收，已提交的分析可能仍在运行。" : retry ? "正在确认上次提交，请到提示词页重试，不会重复扣费。" : submitted ? "保持网页打开，成片就绪时会播放提示音。" : "导演对话和预览免费，确认生成后将提交提示词、参考视频和全部商品图。"}</p>
+                    {!inline && <p>{analysis.running && tab === "plan" ? "分析已交给后台，可随时关闭面板或离开项目。" : busy === "chat" ? "视频分析可能需要几分钟。关闭对话会中断接收，已提交的分析可能仍在运行。" : retry ? "正在确认上次提交，请到提示词页重试，不会重复扣费。" : submitted ? "保持网页打开，成片就绪时会播放提示音。" : "导演对话和预览免费，确认生成后将提交提示词、参考视频和全部商品图。"}</p>}
                 </div>
+        </>
+    );
+    if (inline) return (
+        <div data-canvas-shortcuts-ignore data-canvas-no-zoom className="flex min-h-0 flex-1 flex-col gap-1"
+            onKeyDown={event => event.stopPropagation()}>
+            {content}
+        </div>
+    );
+    return (
+        <PopoverContent aria-label="导演 Agent 对话" data-canvas-shortcuts-ignore data-canvas-no-zoom
+            side="right" sideOffset={14} collisionPadding={12} sticky="always" updatePositionStrategy="always"
+            className="flex flex-col overflow-hidden rounded-[20px] p-0 shadow-lg data-[side=right]:translate-x-[min(0px,calc(var(--radix-popover-content-available-width)-100%))] data-[side=left]:translate-x-[max(0px,calc(100%-var(--radix-popover-content-available-width)))]"
+            style={{
+                width: "min(664px, 100vw - 24px, max(352px, var(--radix-popover-content-available-width, 352px)))",
+                height: "min(790px, 100dvh - 24px)", background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text,
+            }}
+            onOpenAutoFocus={(event) => {
+                if (initialTab === "plan") return;
+                event.preventDefault();
+                (questionTitle.current ?? input.current)?.focus({ preventScroll: true });
+            }}
+            onEscapeKeyDown={(event) => { if (savingSettings || busy === "submit" || event.isComposing) event.preventDefault(); }}
+            onInteractOutside={(event) => {
+                const target = event.target;
+                if (savingSettings || busy === "chat" || busy === "submit" || (target instanceof Element && target.closest("[data-node-id]")?.getAttribute("data-node-id") === ctx.node.id)) event.preventDefault();
+            }}
+            onKeyDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
+            onContextMenu={(event) => event.stopPropagation()}>
+            <div className="flex min-h-0 flex-1 flex-col gap-2 p-4 text-xs">
+                {content}
             </div>
         </PopoverContent>
     );

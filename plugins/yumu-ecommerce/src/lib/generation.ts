@@ -58,12 +58,10 @@ export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.i
 }
 
 export function generationSettings(settings: Partial<GeneratorData>, review: boolean) {
-    const style = settings.voiceStyle === "自定义" ? settings.customVoice : settings.voiceStyle;
-    const voice = settings.voice ? "需要口播，声音风格：" + (style || "智能匹配") : "不生成口播，保留环境音。";
     return {
         director_choice: settings.directorChoice ?? "",
         video_choice: settings.videoChoice ?? "",
-        brief: [settings.brief?.trim(), review ? voice : ""].filter(Boolean).join("\n"),
+        brief: [settings.brief?.trim(), review ? "不生成口播，保留环境音。" : ""].filter(Boolean).join("\n"),
     };
 }
 
@@ -126,6 +124,14 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
     // 先确认云端画布保存成功，响应丢失时才能用原报价和原提交编号续查。
     await ctx.plugin.canvas().flush();
     const clear = { pendingKey: null, pendingQuoteId: null, pendingPreviewId: null };
+    if (!pending.pendingKey && director) {
+        const latest = read<GeneratorData>(ctx.getNode(nodeId));
+        if (latest.director?.preview?.preview_id !== previewId || latest.director.edits
+            || director.context !== directorContext(generationInput(ctx, nodeId))) {
+            if (latest.pendingKey === key) await saveNode<GeneratorData>(ctx, nodeId, clear);
+            throw new Error("保存期间素材、参数或定稿已变化，请重新确认。");
+        }
+    }
     let job: VideoJob;
     try {
         job = await api.createJob(quoteId, key, previewId);

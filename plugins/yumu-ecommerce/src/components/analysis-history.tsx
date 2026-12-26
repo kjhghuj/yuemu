@@ -13,7 +13,7 @@ export function AnalysisHistory({ ctx, analysis, onClose }: {
     ctx: CanvasNodeContext; analysis: ReturnType<typeof useAnalysis>; onClose: () => void;
 }) {
     const [selection, select] = useState("");
-    const [confirm, setConfirm] = useState(false);
+    const [confirm, setConfirm] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const { tasks, errors } = analysis;
@@ -33,7 +33,7 @@ export function AnalysisHistory({ ctx, analysis, onClose }: {
             setError(errorMessage(e));
             void analysis.reload();
         } finally {
-            setConfirm(false);
+            setConfirm("");
             setBusy(false);
         }
     }
@@ -42,7 +42,7 @@ export function AnalysisHistory({ ctx, analysis, onClose }: {
         {!task ? <p className="py-4">{analysis.loading ? "正在读取分析记录…" : "暂无分析记录"}</p> : <>
             <select aria-label="选择分析版本" className="w-full shrink-0 rounded-md border p-2 text-sm" value={task.id} disabled={busy}
                 style={{ background: theme.node.panel, borderColor: theme.node.stroke }}
-                onChange={e => { select(e.target.value); setConfirm(false); setError(""); }}>
+                onChange={e => { select(e.target.value); setConfirm(""); setError(""); }}>
                 {tasks.map((item, i) => <option key={item.id} value={item.id}>
                     第 {tasks.length - i} 版 · {new Date(item.created_at).toLocaleString()} · {labels[item.status]}
                 </option>)}
@@ -59,13 +59,13 @@ export function AnalysisHistory({ ctx, analysis, onClose }: {
                 <p style={{ color: theme.node.muted }}>保留当前画布。新组需核对素材、重新预览并确认最新报价。</p>
                 <Button size="sm" disabled={busy} onClick={() => void run(true)}><Layers />恢复为新节点组</Button>
             </> : <AnalysisDetail key={task.id} task={task} theme={theme} error={errors[task.id]} />}
-            {task.status === "review" && (confirm ? <>
+            {task.status === "review" && (confirm === task.id ? <>
                 <p>上次请求可能已被渠道受理，重做可能再次产生渠道成本。请先核对渠道记录。</p>
                 <div className="flex justify-end gap-2">
-                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>取消</Button>
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm("")}>取消</Button>
                     <Button size="sm" disabled={busy} onClick={() => void run(false)}>已核对，确认重做</Button>
                 </div>
-            </> : <Button size="sm" variant="ghost" onClick={() => setConfirm(true)}><RotateCw />重做回执不明的步骤</Button>)}
+            </> : <Button size="sm" variant="ghost" onClick={() => setConfirm(task.id)}><RotateCw />重做回执不明的步骤</Button>)}
             {error && <p role="alert" className="text-destructive">{error}</p>}
         </>}
     </>;

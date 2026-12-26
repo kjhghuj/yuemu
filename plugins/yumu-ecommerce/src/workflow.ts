@@ -1,4 +1,4 @@
-import type { CanvasConnection, CanvasNodeData, Position, ViewportTransform } from "@infinite-canvas/plugin-sdk";
+import type { CanvasConnection, ReadonlyCanvasNode, Position, ViewportTransform } from "@infinite-canvas/plugin-sdk";
 import { generator, review, productImages, referenceVideo, result } from "./nodes";
 import { buildNode, connect } from "./lib/node-build";
 
@@ -30,19 +30,19 @@ export const WORKFLOW_SIZE = {
 
 /** 自动布局时左列的上下顺序。 */
 const inputOrder = [referenceVideo.type, productImages.type];
-const inputRank = (node: CanvasNodeData) => {
+const inputRank = (node: ReadonlyCanvasNode) => {
     const index = inputOrder.indexOf(node.type);
     return index === -1 ? inputOrder.length : index;
 };
 
 /** 自动布局：创作设置的输入排在左列、自己在中间、生成结果在右列，创作组从左到右依次排开；没连进创作组的节点保持不动。 */
-export function layoutWorkflow(nodes: readonly CanvasNodeData[], connections: readonly CanvasConnection[]) {
+export function layoutWorkflow(nodes: readonly ReadonlyCanvasNode[], connections: readonly CanvasConnection[]) {
     const placed = new Set<string>();
     const items: Array<{ id: string; x: number; y: number }> = [];
     let left = Math.round(Math.min(...nodes.map((node) => node.position.x)));
     const top = Math.round(Math.min(...nodes.map((node) => node.position.y)));
     /** 从 (x, y) 起自上而下排成一列，返回这一列的宽度。 */
-    const column = (members: CanvasNodeData[], x: number, y: number) => {
+    const column = (members: ReadonlyCanvasNode[], x: number, y: number) => {
         for (const node of members) {
             placed.add(node.id);
             items.push({ id: node.id, x, y });
@@ -51,10 +51,10 @@ export function layoutWorkflow(nodes: readonly CanvasNodeData[], connections: re
         return Math.max(0, ...members.map((node) => node.width));
     };
     /** 与 video 相连、且还没排进前面创作组的节点；输入固定参考视频在上、商品图片在下，其余相连节点按类型排在后面。 */
-    const linked = (video: CanvasNodeData, side: "inputs" | "outputs") => connections
+    const linked = (video: ReadonlyCanvasNode, side: "inputs" | "outputs") => connections
         .filter((connection) => (side === "inputs" ? connection.toNodeId : connection.fromNodeId) === video.id)
         .map((connection) => nodes.find((node) => node.id === (side === "inputs" ? connection.fromNodeId : connection.toNodeId)))
-        .filter((node): node is CanvasNodeData => Boolean(node) && !placed.has(node.id))
+        .filter((node): node is ReadonlyCanvasNode => node !== undefined && !placed.has(node.id))
         .sort((a, b) => (side === "inputs" ? inputRank(a) - inputRank(b) : 0) || a.position.y - b.position.y);
     for (const video of nodes.filter((node) => node.type === generator.type).sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y)) {
         const inputWidth = column(linked(video, "inputs"), left, top);
@@ -77,7 +77,7 @@ const PHONE_WIDTH = 640;
 const OPEN_ZOOM = 0.75;
 
 /** 让全部节点完整出现在给定大小的视野内并居中，缩放不超过 100%。 */
-export function fitViewport(nodes: readonly Pick<CanvasNodeData, "position" | "width" | "height">[], size: { width: number; height: number }): ViewportTransform {
+export function fitViewport(nodes: readonly Pick<ReadonlyCanvasNode, "position" | "width" | "height">[], size: { width: number; height: number }): ViewportTransform {
     const left = Math.min(...nodes.map((node) => node.position.x));
     const top = Math.min(...nodes.map((node) => node.position.y));
     const right = Math.max(...nodes.map((node) => node.position.x + node.width));
@@ -87,7 +87,7 @@ export function fitViewport(nodes: readonly Pick<CanvasNodeData, "position" | "w
 }
 
 /** 首次进入画布的视野：整组放得下就居中显示；手机窄屏放不下时保持可读的缩放，从左上角开始看。 */
-export function openViewport(nodes: readonly Pick<CanvasNodeData, "position" | "width" | "height">[], size: { width: number; height: number }): ViewportTransform {
+export function openViewport(nodes: readonly Pick<ReadonlyCanvasNode, "position" | "width" | "height">[], size: { width: number; height: number }): ViewportTransform {
     const fitted = fitViewport(nodes, size);
     if (size.width >= PHONE_WIDTH || fitted.k >= OPEN_ZOOM) return fitted;
     const left = Math.min(...nodes.map((node) => node.position.x));

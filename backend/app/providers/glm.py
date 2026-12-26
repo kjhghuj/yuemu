@@ -44,6 +44,8 @@ def request_director_json(
     def send(channel, update=None):
         result = next(director_events(client, channel, stream=stream, emit_reply=False, update=update, **inputs))
         assert isinstance(result, DirectorResponse)
+        if stage and re.search(r"https?://|data:", json.dumps(result.document, ensure_ascii=False), re.I):
+            raise DirectorResponseError("导演方案包含临时链接或数据地址，请重新生成。")
         return result
 
     if stage and isinstance(api_key, DirectorChannel) and api_key.progress:
@@ -141,6 +143,7 @@ def director_events(
             if stream and "text/event-stream" in response.headers.get("content-type", ""):
                 answer, shown, finish, body = "", "", None, {}
                 last = None
+                stream_id = stream_usage = None
                 for event in EventSource(response).iter_sse():
                     if event.data.strip() == "[DONE]":
                         break
@@ -149,6 +152,8 @@ def director_events(
                     body = event.json()
                     if not isinstance(body, dict) or "error" in body:
                         raise DirectorTransportError(f"{provider}对话流异常中断。")
+                    stream_id = body.get("request_id") or body.get("id") or stream_id
+                    stream_usage = body.get("usage") or stream_usage
                     if not body.get("choices"):
                         continue
                     choice = body["choices"][0]
@@ -171,6 +176,7 @@ def director_events(
                 if not finish:
                     raise DirectorTransportError(f"{provider}未返回完整的导演方案。")
                 _check_finish(finish, body, provider)
+                body = {"request_id": stream_id, "usage": stream_usage}
             else:
                 response.read()
                 body = response.json()

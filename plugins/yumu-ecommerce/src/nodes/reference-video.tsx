@@ -134,7 +134,7 @@ function ReferenceVideoContent({ ctx }: CanvasNodeContentProps) {
                     >
                         <Upload className="size-6" style={muted} />
                         <span>拖拽视频到此处，或点击上传</span>
-                        <span className="text-[11px]" style={muted}>MP4 / MOV · 不超过 512 MB<br />HappyWan 2～45 秒 · Wan3 2 秒至不足 45 秒</span>
+                        <span className="text-[11px]" style={muted}>MP4 / MOV · 不超过 512 MB<br />2～45 秒 · 具体时长以所选模型为准</span>
                     </button>
                 )}
                 {problem ? <p role="alert" className="text-destructive">{problem}</p> : null}

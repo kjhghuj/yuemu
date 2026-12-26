@@ -160,7 +160,7 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database):
         source = folder / "source"
         storage.download_object(video.object_key, source, video.size)
         mode = config["video_mode"]
-        target = "HappyWan" if mode == "happywan" else "Wan3"
+        target = config["display"]
         layout = "全片时间轴" if mode == "happywan" else "分段五层要求"
         proxy = prepare_director_proxy(source, validate_source_video(source, mode), 0, video.duration_ms, folder / "window-1.mp4")
         packet = body.model_dump(exclude={"video_asset_id", "image_asset_ids", "project_id"})
@@ -215,7 +215,7 @@ def save_preview(database, owner_id, body, config, data, duration_ms, *, commit=
         for segment, issue in zip(data["segments"], data["outline"]["review_messages"], strict=True)
     ]
     estimate = video_price(database, config, body.resolution)
-    if estimate and config.get("sale", {}).get("unit") != "call":
+    if estimate and config["sale"]["unit"] == "second":
         estimate *= (duration_ms + 999) // 1000
     result = Preview(preview_id=None, segments=segments, warnings=data["outline"]["warnings"],
                      video_mode=config["video_mode"], estimated_fen=estimate)
@@ -265,6 +265,6 @@ def revise_preview(preview_id: UUID, body: Revision, database: DatabaseSession, 
             raise ApiError(422, "PREVIEW_STRUCTURE", "请保留镜头时间、素材编号和提示词正文。")
         voice = re.search(r'只逐字朗读："(.+?)"', prompt)
         if bool(segment["voiceover"]) != bool(voice):
-            raise ApiError(422, "PREVIEW_VOICE", "请保留口播标记，切换口播请回到创作设置。")
+            raise ApiError(422, "PREVIEW_VOICE", "请保留口播标记，如需切换口播，请在导演对话中说明并重新分镜。")
         revised.append({**segment, "prompt": prompt, "voiceover": voice[1] if voice else None})
     return save_preview(database, user.id, body, config, {**original.plan, "segments": revised}, assets[0].duration_ms)

@@ -24,7 +24,6 @@ export async function restoreAnalysis(ctx: CanvasNodeContext, task: DirectorTask
     const settings = {
         market, language, resolution, ratio, brief: source.generator_brief,
         directorChoice: request.director_choice, videoChoice: request.video_choice,
-        voice: source.voice, voiceStyle: source.voice_style, customVoice: source.custom_voice,
     };
     const context = directorContext({ ...request, ...generationSettings(settings, true), imageNotes: imageNotes(images) });
     await insertGroup(canvas, signal, undefined, ([reference, products, generator, review]) => {
