@@ -9,6 +9,7 @@ import { api, development, loadRouting, formatFen, type DirectorTurn, type Video
 import { directorContext, generationInput, startJob, withImageNotes } from "../lib/generation";
 import { enableJobSound } from "../lib/jobs";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
+import { PromptEditor } from "./prompt-editor";
 import { Spinner } from "./asset-picker";
 import { DirectorSettings } from "./director-settings";
 import { primaryAction } from "./node-frame";
@@ -60,6 +61,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     const data = read<GeneratorData>(ctx.node);
     const [draft, setDraft] = useState<DirectorSession>(() => data.director?.context === context
         ? data.director : { context, messages: [], brief: request.brief });
+    const [full, setFull] = useState(false);
     const [tab, setTab] = useState<string>(initialTab);
     const [savingSettings, setSavingSettings] = useState(false);
     const [model, setModel] = useState("");
@@ -93,6 +95,13 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     }, []);
     const preview = video && draft.preview?.video_mode === video.video_mode
         && draft.preview.segments.every((s) => s.parameters?.model === video.model_id) ? draft.preview : undefined;
+    const prompts = draft.edits ?? preview?.segments.map(s => s.prompt ?? "") ?? [];
+    function editPrompt(index: number, value: string) {
+        const next = { ...draft, edits: prompts.map((text, i) => i === index ? value : text) };
+        setDraft(next);
+        setNotice("");
+        void save<GeneratorData>(ctx, { director: next }).catch(e => setError(errorMessage(e)));
+    }
     const whole = video?.video_mode === "happywan";
     const target = video?.model_id ?? "视频";
     const submitted = !!preview?.preview_id && data.submittedPreviewId === preview.preview_id;
@@ -140,7 +149,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
         if (action === "chat" && (!message || (currentQuestion && (!lastQuestion || replies.includes(""))))) return;
         if (action === "preview" && (!draft.brief.trim() || message)) return;
         if (action === "submit") {
-            if (!retry && (!preview?.preview_id || message || submitted)) return;
+            if (!retry && (draft.edits || !preview?.preview_id || message || submitted)) return;
             enableJobSound();
         }
         if (action === "chat") {
@@ -195,8 +204,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
             }
             let next: DirectorSession;
             if (action === "chat") {
+                const guidance = preview ? [brief, "当前手动审核稿，请保留未要求修改的内容：", ...prompts].join("\n") : brief;
                 const messages: DirectorTurn[] = [...draft.messages, { role: "user", text: message }];
-                const result = await api.directorChat({ ...withImageNotes({ ...current, brief }), messages }, (event) => {
+                const result = await api.directorChat({ ...withImageNotes({ ...current, brief: guidance }), messages }, (event) => {
                     if (signal.aborted) return;
                     if (event.type === "status") setStatus(event.text);
                     else {
@@ -210,15 +220,18 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                 const reply: DirectorTurn = { role: "assistant", text: result.reply, questions: result.questions };
                 next = { context, messages: [...messages, reply], brief: result.brief.trim() };
             } else {
-                const plan = await api.directorPreview(withImageNotes({ ...current, brief }), signal);
+                const plan = preview?.preview_id && (draft.edits || submitted) && !withoutVoice
+                    ? { ...preview, ...await api.revisePreview(preview.preview_id, prompts, signal),
+                        segments: preview.segments.map((segment, i) => ({ ...segment, prompt: prompts[i] })) }
+                    : await api.directorPreview(withImageNotes({ ...current, brief }), signal);
                 signal.throwIfAborted();
                 setVideo({ video_mode: plan.video_mode, model_id: plan.segments[0].parameters.model });
-                next = { ...draft, brief, preview: plan };
+                next = { ...draft, brief, edits: undefined, preview: plan };
             }
             signal.throwIfAborted();
             if (directorContext(generationInput(ctx)) !== context) throw new Error("素材或参数已变化，本次结果未写入画布。");
             const latest = read<GeneratorData>(ctx.getNode(ctx.node.id));
-            if (latest.pendingKey || latest.jobId !== data.jobId) throw new Error("节点已提交生成，本次导演结果未写入画布。");
+            if (JSON.stringify(latest.director) !== JSON.stringify(data.director) || latest.pendingKey || latest.jobId !== data.jobId) throw new Error("节点已提交生成，本次导演结果未写入画布。");
             await save<GeneratorData>(ctx, { director: next, approvedPreviewId: null, automaticStoryboard: false }, signal);
             if (signal.aborted) return;
             setDraft(next);
@@ -395,12 +408,12 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                 <span>创作要求</span>
                                 <Textarea className="max-h-44 min-h-24 overflow-y-auto text-sm leading-relaxed" readOnly={locked}
                                     value={draft.brief} placeholder="对话后会整理到这里，也可直接填写。"
-                                    onChange={(event) => { setDraft({ ...draft, brief: event.target.value, preview: undefined }); setNotice(""); }} />
+                                    onChange={(event) => { setDraft({ ...draft, brief: event.target.value, edits: undefined, preview: undefined }); setNotice(""); }} />
                             </label>
                             <div className="flex flex-wrap items-center gap-2">
                                 <h3 className="mr-auto text-sm font-medium">{target} {whole ? "全片" : "分镜"}提示词</h3>
                                 {preview?.preview_id && <Button type="button" size="xs" variant="ghost" disabled={!!busy} onClick={() => void copy(
-                                    preview.segments.map((s) => `${whole ? "全片" : `第 ${s.ordinal} 段`}\n\n${s.prompt}\n\n建议参数\n${JSON.stringify(s.parameters, null, 2)}`).join("\n\n"),
+                                    preview.segments.map((s, i) => `${whole ? "全片" : `第 ${s.ordinal} 段`}\n\n${prompts[i]}\n\n建议参数\n${JSON.stringify(s.parameters, null, 2)}`).join("\n\n"),
                                     "全部提示词和参数",
                                 )}><Copy />复制全部</Button>}
                                 <Button type="button" size="xs" variant="ghost" disabled={locked || !draft.brief.trim() || !!message} onClick={() => void run("preview")}>
@@ -420,7 +433,12 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                 <Button type="button" size="sm" variant="ghost" disabled={locked || !!message} onClick={() => void run("preview", true)}>
                                     明确不生成口播并重新预览
                                 </Button>}
-                            {preview?.segments.map((segment) => (
+                            {preview?.preview_id && <div className="flex items-center gap-2">
+                                <Button size="xs" variant="ghost" aria-pressed={!full} onClick={() => setFull(false)}>分镜模式</Button>
+                                <Button size="xs" variant="ghost" aria-pressed={full} onClick={() => setFull(true)}>完整提示词</Button>
+                                {draft.edits && <span role="status">已修改，请重新预览</span>}
+                            </div>}
+                            {preview?.segments.map((segment, index) => (
                                 <article key={segment.ordinal} className="space-y-2 border-t pt-3 text-sm" style={{ borderColor: theme.node.stroke }}>
                                     <div className="flex flex-wrap items-center gap-2">
                                         <h4 className="font-medium">{whole ? "全片" : `第 ${segment.ordinal} 段`}</h4>
@@ -428,11 +446,11 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                             原片 {(segment.start_ms / 1000).toFixed(3)} – {(segment.end_ms / 1000).toFixed(3)} 秒
                                         </span>
                                         {segment.prompt && <Button type="button" size="sm" variant="ghost" disabled={!!busy}
-                                            onClick={() => void copy(segment.prompt!, whole ? "全片提示词" : `第 ${segment.ordinal} 段提示词`)}><Copy />复制提示词</Button>}
+                                            onClick={() => void copy(prompts[index], whole ? "全片提示词" : `第 ${segment.ordinal} 段提示词`)}><Copy />复制提示词</Button>}
                                     </div>
                                     {segment.issue && <p className="text-destructive">{segment.issue}</p>}
                                     {segment.prompt && <>
-                                        <div className="rounded-xl px-3 py-2 text-xs" style={{ background: theme.canvas.background }}>
+                                        {!full && <div className="rounded-xl px-3 py-2 text-xs" style={{ background: theme.canvas.background }}>
                                             <div className="flex items-center justify-between gap-2">
                                                 <span className="font-medium">建议参数</span>
                                                 <Button type="button" size="xs" variant="ghost" disabled={!!busy} title="复制 JSON 参数"
@@ -444,16 +462,18 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                                 <span>有效 {((segment.end_ms - segment.start_ms) / 1000).toFixed(3)} 秒</span>
                                                 <span>请求 {segment.parameters.seconds} 秒</span>
                                             </div>
-                                        </div>
-                                        <p className="whitespace-pre-wrap break-words leading-relaxed">{segment.prompt}</p>
+                                        </div>}
+                                        {preview.preview_id ? <PromptEditor value={prompts[index]} full={full} disabled={locked}
+                                            onChange={value => editPrompt(index, value)} /> : <p>{segment.prompt}</p>}
                                     </>}
                                 </article>
                             ))}
                         </div>
                         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
+                            {(draft.edits || submitted) && !retry && <Button size="sm" disabled={locked || !!message} onClick={() => void run("preview")}>重新预览并核对</Button>}
                             {submitted ? <Button type="button" size="sm" disabled={locked} onClick={() => void run("next")}>新对话，制作下一条</Button> :
                                 <Button type="button" size="sm" className={primaryAction} onClick={() => void run("submit")}
-                                    disabled={!!busy || (!retry && (locked || !!message || !preview?.preview_id))}>
+                                    disabled={!!busy || (!retry && (!!draft.edits || locked || !!message || !preview?.preview_id))}>
                                     {busy === "submit" ? <Spinner /> : <Sparkles />}
                                     {busy === "submit" ? "正在提交…" : retry ? "重试上次提交" : preview?.preview_id && preview.estimated_fen == null ? "获取最新报价"
                                         : `确认并生成视频${preview?.estimated_fen != null ? " · " + formatFen(preview.estimated_fen) : ""}`}

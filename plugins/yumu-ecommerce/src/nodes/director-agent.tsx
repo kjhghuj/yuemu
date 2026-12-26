@@ -36,9 +36,9 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
                     <Bot className="size-4 shrink-0" /><span className="truncate">{node.title}</span>
                     <MoveUpRight className="ml-auto size-4 shrink-0 opacity-60 group-hover/agent:opacity-100" />
                 </span>
-                <span className="flex min-h-0 w-full flex-1 items-center gap-2 rounded-xl px-3" style={{ background: theme.node.panel }}>
+                <span className="flex min-h-0 w-full flex-1 overflow-y-auto gap-2 rounded-xl px-3" style={{ background: theme.node.panel }}>
                     <MessageSquare className="size-4 shrink-0" />
-                    <span className="line-clamp-2 break-all leading-5">{current?.messages.at(-1)?.text || "点击与导演对话"}</span>
+                    <span className="whitespace-pre-wrap break-all leading-5">{current?.edits?.join("\\n") || current?.preview?.segments.map(s => s.prompt || s.issue).join("\\n") || current?.messages.at(-1)?.text || "点击与导演对话或审核提示词"}</span>
                 </span>
                 <span className="truncate" style={{ color: theme.node.muted }}>
                     {current?.preview?.video_mode === "happywan" ? "已预览 HappyWan 全片方案" : current?.preview ? `已预览 ${current.preview.segments.length} 段分镜` : ready ? `参考视频 · ${request.image_asset_ids.length} 张商品图` : "请连接参考视频和商品图"}

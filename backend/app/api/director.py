@@ -1,4 +1,5 @@
 import json
+import re
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -225,3 +226,34 @@ def preview(body: VideoQuoteInput, database: DatabaseSession, user: CurrentUser,
         ))
         database.commit()
     return result
+
+
+class Revision(BaseModel):
+    prompts: list[str]
+
+
+@router.post("/preview/{preview_id}/revision")
+def revise_preview(preview_id: UUID, body: Revision, database: DatabaseSession, user: CurrentUser):
+    original = database.scalar(select(DirectorPreview).join(Project).where(
+        DirectorPreview.id == preview_id, Project.owner_id == user.id,
+    ))
+    if not original:
+        raise ApiError(404, "PREVIEW_MISSING", "预览已失效，请重新生成提示词。")
+    segments = original.plan["segments"]
+    if len(segments) != len(body.prompts):
+        raise ApiError(422, "PREVIEW_STRUCTURE", "不能改变分段数量。")
+    revised = []
+    for segment, prompt in zip(segments, body.prompts, strict=True):
+        tokens = r"\d+\.\d{3}s|(?:@图|@视频|<图片|<视频)\d+>?"
+        if (not prompt.strip() or "\x00" in prompt
+                or re.findall(tokens, prompt) != re.findall(tokens, segment["prompt"])):
+            raise ApiError(422, "PREVIEW_STRUCTURE", "请保留镜头时间、素材编号和提示词正文。")
+        voice = re.search(r'只逐字朗读："(.+?)"', prompt)
+        if bool(segment["voiceover"]) != bool(voice):
+            raise ApiError(422, "PREVIEW_VOICE", "请保留口播标记，切换口播请回到创作设置。")
+        revised.append({**segment, "prompt": prompt, "voiceover": voice[1] if voice else None})
+    revision = uuid4()
+    database.add(DirectorPreview(id=revision, project_id=original.project_id, inputs=original.inputs,
+                                 plan={**original.plan, "segments": revised}))
+    database.commit()
+    return {"preview_id": revision}
