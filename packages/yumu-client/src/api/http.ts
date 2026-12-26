@@ -52,6 +52,7 @@ async function readChat(response: Response, update: (event: ChatUpdate) => void)
 }
 
 export type YumuApi = {
+    service<T>(path: string, body?: unknown): Promise<T>;
     sendCode(email: string): Promise<void>;
     login(email: string, code: string): Promise<{ token: string; user: User }>;
     me(): Promise<User>;
@@ -142,6 +143,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
     const param = (value: string) => encodeURIComponent(value);
 
     const api: YumuApi = {
+        service: (path, body) => request(body === undefined ? "GET" : "POST", path, body),
         sendCode: (email) => request("POST", "/auth/send-code", { email }),
         login: (email, code) => request("POST", "/auth/login", { email, code }),
         me: () => request("GET", "/auth/me"),

@@ -195,6 +195,7 @@ class Quote(Base):
     resolution: Mapped[str] = mapped_column(Text)
     ratio: Mapped[str] = mapped_column(Text)
     brief: Mapped[str] = mapped_column(Text)
+    pricing: Mapped[dict | None] = mapped_column(JSONB)
     routing: Mapped[dict] = mapped_column(JSONB)
     duration_ms: Mapped[int]
     unit_price_fen: Mapped[int] = mapped_column(BigInteger)
@@ -491,3 +492,83 @@ class DirectorCall(Base):
     tokens: Mapped[dict | None] = mapped_column(JSONB)
     estimated_fen: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Announcement(Base):
+    __tablename__ = "announcements"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    content: Mapped[dict] = mapped_column(JSONB)
+    published: Mapped[bool]
+    withdrawn: Mapped[bool] = mapped_column(default=False)
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    owner: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(primary_key=True)
+    category: Mapped[str]
+    title: Mapped[str]
+    body: Mapped[str]
+    target: Mapped[str]
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MessageState(Base):
+    __tablename__ = "message_states"
+    owner: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(primary_key=True)
+    seen: Mapped[bool] = mapped_column(default=False)
+    hidden: Mapped[bool] = mapped_column(default=False)
+
+
+class MembershipPlan(Base):
+    __tablename__ = "membership_plans"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tier: Mapped[UUID] = mapped_column(index=True)
+    package: Mapped[UUID] = mapped_column(index=True)
+    terms: Mapped[dict] = mapped_column(JSONB)
+    state: Mapped[str]
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MembershipCode(Base):
+    __tablename__ = "membership_codes"
+    digest: Mapped[str] = mapped_column(primary_key=True)
+    batch: Mapped[UUID] = mapped_column(index=True)
+    plan: Mapped[UUID] = mapped_column(ForeignKey("membership_plans.id"))
+    value: Mapped[int] = mapped_column(BigInteger)
+    used_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    issuer: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MembershipOrder(Base):
+    __tablename__ = "membership_orders"
+    __table_args__ = (UniqueConstraint("owner", "request"), Index("ix_period", "owner", "ends"))
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    request: Mapped[UUID]
+    owner: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    plan: Mapped[UUID] = mapped_column(ForeignKey("membership_plans.id"))
+    code: Mapped[str | None] = mapped_column(ForeignKey("membership_codes.digest"), unique=True)
+    starts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    anchor: Mapped[int]
+    receipt: Mapped[dict] = mapped_column(JSONB)
+    closed: Mapped[bool] = mapped_column(default=False)
+    refund: Mapped[dict | None] = mapped_column(JSONB)
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MembershipEntry(Base):
+    __tablename__ = "membership_entries"
+    __table_args__ = (UniqueConstraint("purchase", "kind"), CheckConstraint("balance >= 0"))
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    purchase: Mapped[UUID] = mapped_column(ForeignKey("membership_orders.id"))
+    movement: Mapped[UUID | None] = mapped_column(ForeignKey("wallet_transactions.id"), unique=True)
+    kind: Mapped[str]
+    delta: Mapped[int] = mapped_column(BigInteger)
+    balance: Mapped[int] = mapped_column(BigInteger)
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+

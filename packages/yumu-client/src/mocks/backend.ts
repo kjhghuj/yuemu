@@ -177,6 +177,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
     }
     const analyses = new Map<string, DirectorTask>();
     const api: YumuApi = {
+        async service() { throw new ApiError(503, "请连接后端使用此功能"); },
         async sendCode(email) {
             await ready;
             state.codes[email] = "123456";
