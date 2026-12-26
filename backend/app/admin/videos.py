@@ -158,7 +158,7 @@ def resolve_review(job_id: UUID, body: ReviewDecision, database: DatabaseSession
     if job is None or job.status != "review" or (body.action != "release" and job.created_at + JOB_LIFETIME <= now):
         raise ApiError(409, "JOB_NOT_IN_REVIEW", "该任务当前无法核查。")
     if body.action == "release":
-        release_order(database, job, now, status="failed", message="人工核查未通过，已全额解冻。")
+        release_order(database, job, now, status="failed", message="人工核查未通过，已全额解冻。", reviewed=True)
     else:
         row = database.execute(
             select(VideoSegment, ProviderAttempt).join(ProviderAttempt)

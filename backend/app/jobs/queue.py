@@ -157,9 +157,6 @@ def retry_job(
         job, now = lock_leased_job(database, lease)
         job.step_failures += 1
         if job.step_failures >= max_attempts:
-            if database.scalar(select(VideoJob.id).where(VideoJob.id == job.id, unresolved_attempts())):
-                mark_review(job, "渠道任务或部分成片待核查，已暂停处理，未解冻。")
-                return
             release_order(database, job, now, status="failed", message=message)
         else:
             job.available_at = now + delay
@@ -179,9 +176,6 @@ def close_overdue_job(database: Session) -> UUID | None:
         )
         if job is None:
             return None
-        if database.scalar(select(VideoJob.id).where(VideoJob.id == job.id, unresolved_attempts())):
-            mark_review(job, "生成超时，渠道任务或部分成片待人工核账，未解冻。")
-            return job.id
         release_order(database, job, now, status="closed", message="生成超时，已全额解冻。")
         return job.id
 
@@ -199,7 +193,13 @@ def lock_leased_job(database: Session, lease: JobLease) -> tuple[VideoJob, datet
 
 def release_order(
     database: Session, job: VideoJob, now: datetime, *, status: Literal["failed", "closed"], message: str,
+    reviewed: bool = False,
 ) -> None:
+    # 在扣减冻结余额前统一核对，包含本次事务内刚被拒绝的分段。
+    if not reviewed and database.scalar(select(VideoJob.id).where(VideoJob.id == job.id, unresolved_attempts())):
+        reason = "生成超时" if status == "closed" else "生成中断"
+        mark_review(job, f"{reason}，渠道任务或部分成片待人工核账，未解冻。")
+        return
     order = database.get(Order, job.order_id)
     if order.status != "frozen":
         raise RuntimeError("任务对应的订单已结束。")
