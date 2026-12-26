@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import and_, select
 
 from app.config import DEVELOPMENT
+from app.api.relays import offerings
 from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
 from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
@@ -28,7 +29,30 @@ class VideoOption(BaseModel):
     label: str
 
 
+class ModelChoice(VideoOption):
+    resolutions: list[str]
+    ratios: list[str]
+
+
+def available_models(database):
+    for group, channel, item in offerings(database):
+        if item["capability"] == "video":
+            role = "wan"
+        elif item["capability"] == "text" and (DEVELOPMENT or item["director_verified"]):
+            role = "glm"
+        else:
+            continue
+        route = group + "::" + item["model"]
+        yield role, route, ModelChoice(
+            value=route if DEVELOPMENT else item["name"],
+            label=channel["name"] + " · " + item["model"] if DEVELOPMENT else item["name"],
+            resolutions=item.get("resolutions", []), ratios=item.get("ratios", []),
+        )
+
+
 class VideoOptions(BaseModel):
+    directors: list[ModelChoice]
+    videos: list[ModelChoice]
     video_mode: str
     model_id: str
     min_duration_ms: int
@@ -41,6 +65,23 @@ class VideoOptions(BaseModel):
 
 
 class VideoQuoteInput(BaseModel):
+    director_choice: str = ""
+    video_choice: str = ""
+
+    def selection(self, database):
+        requested = {"glm": self.director_choice, "wan": self.video_choice}
+        routes = {}
+        for role, route, option in available_models(database):
+            if requested[role] != option.value:
+                continue
+            if role == "wan" and ((option.resolutions and self.resolution not in option.resolutions)
+                                  or (option.ratios and self.ratio not in option.ratios)):
+                raise ApiError(422, "VIDEO_OPTIONS", "请重新选择模型支持的分辨率和画幅。")
+            routes[role] = route
+        if any(value and role not in routes for role, value in requested.items()):
+            raise ApiError(409, "MODEL_UNAVAILABLE", "模型已下架，请重新选择。")
+        return routes
+
     project_id: UUID
     video_asset_id: UUID
     image_asset_ids: list[UUID] = Field(min_length=1, max_length=MAX_PRODUCT_IMAGES)
@@ -124,7 +165,10 @@ def get_video_options(database: DatabaseSession) -> VideoOptions:
     managed = "group" in models["wan"]
     if managed and not DEVELOPMENT:
         model = models["wan"]["name"]
+    choices = list(available_models(database))
     return VideoOptions(
+        directors=[item for role, _, item in choices if role == "glm"],
+        videos=[item for role, _, item in choices if role == "wan"],
         video_mode=mode, model_id=model, min_duration_ms=2000, max_duration_ms=45000 if mode == "happywan" else 44997,
         priced_resolutions=resolutions if managed else list(database.scalars(select(PriceRule.resolution).where(PriceRule.model_id == model))),
         markets=[VideoOption(value=value, label=label) for value, label in MARKETS.items()
@@ -142,7 +186,7 @@ def get_video_options(database: DatabaseSession) -> VideoOptions:
 def quote_video(body: VideoQuoteInput, database: DatabaseSession, user: CurrentUser) -> VideoQuoteResponse:
     quote, balance = create_quote(
         database, owner_id=user.id, project_id=body.project_id, asset_ids=[body.video_asset_id, *body.image_asset_ids],
-        market=body.market, language=body.language, resolution=body.resolution, ratio=body.ratio, brief=body.brief,
+        market=body.market, language=body.language, resolution=body.resolution, ratio=body.ratio, brief=body.brief, selection=body.selection(database),
     )
     result = VideoQuoteResponse(
         model_id=quote.model_id, video_mode=quote.video_mode,

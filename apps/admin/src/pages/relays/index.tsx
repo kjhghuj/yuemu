@@ -133,6 +133,21 @@ export default function RelaysPage() {
                                     const capability = e.target.value as RelayModel["capability"];
                                     change(m, { capability, unit: capability === "image" ? "image" : capability === "video" ? "second" : "call", published: false });
                                 }}>{Object.entries(types).map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select>
+                                    {m.capability === "video" && <details className="text-xs">
+                                        <summary>电商视频参数</summary>
+                                        <select aria-label="生成方式" className="bg-background" value={m.video_mode ?? ""}
+                                            onChange={e => change(m, { video_mode: e.target.value as RelayModel["video_mode"] || null })}>
+                                            <option value="">跟随平台</option><option value="happywan">全片</option><option value="wan3">分段</option>
+                                        </select>
+                                        <p>不勾选时使用平台全部选项</p>
+                                        {(["resolutions", "ratios"] as const).map(key => <div key={key} className="flex max-w-48 flex-wrap gap-1">
+                                            {(key === "resolutions" ? ["480p", "720p", "1080p"] : ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"]).map(value => {
+                                                const active = m[key] ?? [];
+                                                return <label key={value}><input type="checkbox" checked={active.includes(value)}
+                                                    onChange={e => change(m, { [key]: e.target.checked ? [...active, value] : active.filter(x => x !== value) })} />{value}</label>;
+                                            })}
+                                        </div>)}
+                                    </details>}
                                     {m.capability === "text" && <label className="flex items-center gap-1 text-xs">
                                         <Switch checked={!!m.director_verified} onCheckedChange={(director_verified) => change(m, { director_verified })} />
                                         已验证导演能力

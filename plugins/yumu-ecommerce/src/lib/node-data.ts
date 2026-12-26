@@ -27,6 +27,11 @@ export type DirectorSession = {
     preview?: DirectorPreview;
 };
 export type GeneratorData = {
+    directorChoice?: string;
+    videoChoice?: string;
+    voice?: boolean;
+    voiceStyle?: string;
+    customVoice?: string;
     openReview?: string;
     market: string;
     language: string;

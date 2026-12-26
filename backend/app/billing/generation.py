@@ -18,14 +18,14 @@ QUOTE_LIFETIME = timedelta(minutes=10)
 
 
 def generation_inputs(database: Session, owner_id: UUID, project_id: UUID, asset_ids: list[UUID],
-                      resolution: str, market: str, language: str) -> tuple[dict, tuple[Asset, ...]]:
+                      resolution: str, market: str, language: str, selection=None) -> tuple[dict, tuple[Asset, ...]]:
     project = database.scalar(select(Project.id).where(
         Project.id == project_id, Project.owner_id == owner_id,
     ).with_for_update(read=True, key_share=True))
     if project is None:
         raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在或已删除。")
 
-    config = generation_snapshot(database, owner_id, resolution, market, language)
+    config = generation_snapshot(database, owner_id, resolution, market, language, selection)
     assets = _validate_inputs(database, owner_id, asset_ids, config["video_mode"])
     if config["video_mode"] == "happywan":
         check_duration(config["wan_channel"], (assets[0].duration_ms + 999) // 1000)
@@ -40,7 +40,7 @@ def preview_inputs(asset_ids: list[UUID], market: str, language: str, resolution
 
 
 def quote_routing(config):
-    return {key: config.get(key) for key in ("routes", "wan_channel", "director_channel", "sale", "instruction")}
+    return {key: config.get(key) for key in ("selection", "routes", "wan_channel", "director_channel", "sale", "instruction")}
 
 
 def video_price(database, config, resolution):
@@ -52,9 +52,9 @@ def video_price(database, config, resolution):
 
 def create_quote(
     database: Session, *, owner_id: UUID, project_id: UUID, asset_ids: list[UUID], market: str,
-    language: str, resolution: str, ratio: str, brief: str,
+    language: str, resolution: str, ratio: str, brief: str, selection=None,
 ) -> tuple[Quote, int]:
-    config, assets = generation_inputs(database, owner_id, project_id, asset_ids, resolution, market, language)
+    config, assets = generation_inputs(database, owner_id, project_id, asset_ids, resolution, market, language, selection)
     duration_ms = assets[0].duration_ms
     model = config["display"]
     price = video_price(database, config, resolution)
@@ -116,7 +116,7 @@ def queue_generation(
     if not DEVELOPMENT and wallet.available_fen < quote.total_fen:
         raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
 
-    config = generation_snapshot(database, owner_id, quote.resolution, quote.market, quote.language)
+    config = generation_snapshot(database, owner_id, quote.resolution, quote.market, quote.language, quote.routing.get("selection"))
     if (quote.routing != quote_routing(config)
             or (quote.model_id, quote.video_mode) != (config["display"], config["video_mode"])):
         raise ApiError(409, "VIDEO_MODEL_CHANGED", "视频模型已切换，请重新预览并获取报价。")

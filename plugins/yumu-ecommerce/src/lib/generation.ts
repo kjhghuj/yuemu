@@ -37,6 +37,9 @@ export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.i
     const generator = node?.type === TYPES.review ? (parents.length === 1 ? parents[0] : null) : node;
     const inputs: Inputs = generator ? readInputs(ctx, generator.id) : { imageAssetIds: [] };
     const { market, language, resolution, ratio } = optionsOf(generator);
+    const settings = read<GeneratorData>(generator);
+    const style = settings.voiceStyle === "自定义" ? settings.customVoice : settings.voiceStyle;
+    const voice = settings.voice ? "需要口播，声音风格：" + (style || "智能匹配") : "不生成口播，保留环境音。";
     return {
         project_id: ctx.getSnapshot().projectId,
         video_asset_id: inputs.videoAssetId ?? "",
@@ -46,12 +49,14 @@ export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.i
         language,
         resolution,
         ratio,
-        brief: (read<GeneratorData>(generator).brief ?? "").trim(),
+        director_choice: settings.directorChoice ?? "",
+        video_choice: settings.videoChoice ?? "",
+        brief: [settings.brief?.trim(), node?.type === TYPES.review ? voice : ""].filter(Boolean).join("\n"),
     };
 }
 
 export function directorContext(input: ReturnType<typeof generationInput>) {
-    const context = [input.project_id, input.video_asset_id, input.image_asset_ids, input.market, input.language, input.resolution, input.ratio];
+    const context = [input.project_id, input.video_asset_id, input.image_asset_ids, input.market, input.language, input.resolution, input.ratio, input.director_choice, input.video_choice, input.brief];
     if (input.imageNotes) context.push(input.imageNotes);
     return JSON.stringify(context);
 }

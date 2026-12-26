@@ -6,6 +6,9 @@ export type RelayModel = {
     model: string;
     name: string;
     capability: "text" | "image" | "video" | "audio" | "other" | "3d" | "search" | "upscale" | "asr" | "separation" | "extension";
+    video_mode?: "happywan" | "wan3" | null;
+    resolutions?: string[];
+    ratios?: string[];
     director_verified?: boolean;
     director_upload?: boolean;
     unit: "call" | "image" | "second";

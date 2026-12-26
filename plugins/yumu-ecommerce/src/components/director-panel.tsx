@@ -81,7 +81,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     const assetReady = !!request.video_asset_id && request.image_asset_ids.length > 0;
     const retry = !!data.pendingPreviewId && !!data.pendingKey && !!data.pendingQuoteId;
     const locked = !!busy || jobActive || retry || !assetReady;
-    const [video, setVideo] = useState<Pick<VideoOptions, "video_mode" | "model_id">>();
+    const [video, setVideo] = useState<Pick<VideoOptions, "video_mode" | "model_id">>(() => draft.preview && ({
+        video_mode: draft.preview.video_mode, model_id: draft.preview.segments[0].parameters.model,
+    }));
     useEffect(() => {
         let current = true;
         void api.getVideoOptions().then((options) => {
@@ -92,7 +94,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
     const preview = video && draft.preview?.video_mode === video.video_mode
         && draft.preview.segments.every((s) => s.parameters?.model === video.model_id) ? draft.preview : undefined;
     const whole = video?.video_mode === "happywan";
-    const target = !video ? "视频" : whole ? "HappyWan" : "Wan3";
+    const target = video?.model_id ?? "视频";
     const submitted = !!preview?.preview_id && data.submittedPreviewId === preview.preview_id;
     const { theme } = ctx;
     const scope = ctx.scope.signal;
@@ -282,7 +284,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                 <header className="flex items-center gap-2">
                     <Bot className="size-4 shrink-0" />
                     <h2 className="truncate text-sm font-medium">{ctx.node.title}</h2>
-                    <span className="ml-auto truncate" style={{ color: theme.node.muted }}>{model || "平台默认"}</span>
+                    <span className="ml-auto truncate" style={{ color: theme.node.muted }}>{request.director_choice || model || "平台默认"}</span>
                     <Button type="button" size="icon-sm" variant="ghost" title="关闭对话（Esc）" aria-label="关闭导演对话" disabled={savingSettings || busy === "submit"} onClick={onClose}><X /></Button>
                 </header>
                 <Tabs data-canvas-no-zoom value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0 overflow-y-auto overscroll-contain select-text">

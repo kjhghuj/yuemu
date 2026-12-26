@@ -85,7 +85,7 @@ class Preview(BaseModel):
 def director_inputs(body: VideoQuoteInput, database: DatabaseSession, owner_id: UUID):
     ids = [body.video_asset_id, *body.image_asset_ids]
     config, assets = generation_inputs(
-        database, owner_id, body.project_id, ids, body.resolution, body.market, body.language,
+        database, owner_id, body.project_id, ids, body.resolution, body.market, body.language, body.selection(database),
     )
     # 读取素材快照后释放行锁，避免等待模型时阻塞画布保存。
     for asset in assets:

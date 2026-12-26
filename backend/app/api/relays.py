@@ -34,6 +34,9 @@ class Listing(BaseModel):
     model: str = Field(pattern=r"^\S+$")
     name: str = Field(pattern=r"\S")
     capability: Literal["text", "image", "video", "audio", "other", "3d", "search", "upscale", "asr", "separation", "extension"]
+    video_mode: Literal["happywan", "wan3"] | None = None
+    resolutions: list[Literal["480p", "720p", "1080p"]] = []
+    ratios: list[Literal["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"]] = []
     director_verified: bool = False
     director_upload: bool = False
     unit: Literal["call", "image", "second"] = "call"

@@ -26,7 +26,10 @@ export type Asset = {
 };
 
 type VideoOption = { value: string; label: string };
+type ModelChoice = VideoOption & { resolutions: string[]; ratios: string[] };
 export type VideoOptions = {
+    directors?: ModelChoice[];
+    videos?: ModelChoice[];
     video_mode: "wan3" | "happywan";
     model_id: string;
     min_duration_ms: number;
@@ -39,6 +42,8 @@ export type VideoOptions = {
 };
 
 export type VideoQuoteRequest = {
+    director_choice?: string;
+    video_choice?: string;
     project_id: string;
     video_asset_id: string;
     image_asset_ids: string[];

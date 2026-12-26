@@ -22,7 +22,7 @@ export const VIDEO_RESOLUTIONS = [
     { value: "1080p", label: "1080P" },
 ] as const;
 export const VIDEO_RATIOS = ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"] as const;
-export const DEFAULT_VIDEO_OPTIONS = { market: "PH", language: "en", resolution: "720p", ratio: "9:16" } as const;
+export const DEFAULT_VIDEO_OPTIONS = { market: "", language: "en", resolution: "720p", ratio: "9:16" } as const;
 
 /** 参考视频限制来自《后端开发计划》的媒体校验规则，最终以后端校验为准。 */
 export const REFERENCE_VIDEO = { extensions: ["mp4", "mov"], mime: ["video/mp4", "video/quicktime"], minDurationMs: 2000, maxDurationMs: 45_000, maxBytes: 512 * 1024 * 1024 } as const;

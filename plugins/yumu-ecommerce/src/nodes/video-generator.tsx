@@ -1,3 +1,4 @@
+import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import { Sparkles } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -19,6 +20,22 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const [error, setError] = useState("");
     const patch = (values: Partial<GeneratorData>) => void save<GeneratorData>(ctx, values).catch(e => setError(errorMessage(e)));
     useEffect(() => { void api.getVideoOptions().then(setOptions).catch(e => setError(errorMessage(e))); }, []);
+    const selected = options?.videos?.find(item => item.value === data.videoChoice);
+    const resolutions = options?.resolutions.filter(item => !selected?.resolutions.length || selected.resolutions.includes(item.value)) ?? [];
+    const ratios = options?.ratios.filter(item => !selected?.ratios.length || selected.ratios.includes(item)) ?? [];
+    const valid = resolutions.some(r => r.value === resolution) && ratios.includes(ratio)
+        && (!data.videoChoice || selected) && (!data.directorChoice || options?.directors?.some(d => d.value === data.directorChoice));
+    function dropdown(label: string, value: string, items: readonly { value: string; label: string }[], change: (v: string) => void) {
+        return <label className="flex items-center justify-between gap-2">{label}
+            <select className="min-w-0 max-w-52 rounded-md px-2 py-1.5" style={{ background: theme.node.panel, color: theme.node.text }}
+                value={value} onChange={e => change(e.target.value)}>
+                {!items.some(i => i.value === value) && <option value={value} disabled>请重新选择</option>}
+                {items.map(i => <option key={i.value} value={i.value}>{i.label}</option>)}
+            </select>
+        </label>;
+    }
+    const defaults = { value: "", label: "平台默认" };
+    const voices = ["智能匹配", "活力女声", "温柔女声", "知性女声", "阳光男声", "磁性男声", "专业男声", "自定义"];
     async function generate() {
         setError("");
         setBusy(true);
@@ -43,13 +60,20 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     }
     return <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="创作设置">
         <fieldset disabled={busy} className="thin-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto text-xs" data-canvas-no-zoom data-canvas-shortcuts-ignore>
-                <Options theme={theme} label="市场" value={market} options={options?.markets ?? []} columns={3} onChange={(market) => patch({ market })} />
-                <Options theme={theme} label="语言" value={language} options={options?.languages ?? []} columns={5} onChange={(language) => patch({ language })} />
-                <Options theme={theme} label="清晰度" value={resolution} options={options?.resolutions ?? []} columns={3} onChange={(resolution) => patch({ resolution })} />
-                <Options theme={theme} label="画幅" value={ratio} options={(options?.ratios ?? []).map((ratio) => ({ value: ratio, label: ratio }))} columns={3} onChange={(ratio) => patch({ ratio })} />
+            <Options theme={theme} label="分辨率" value={resolution} options={resolutions} columns={3} onChange={resolution => patch({ resolution })} />
+            <Options theme={theme} label="比例" value={ratio} options={ratios.map(value => ({ value, label: value }))} columns={3} onChange={ratio => patch({ ratio })} />
+            {dropdown("目标市场", market, options?.markets ?? [], market => patch({ market }))}
+            {dropdown("语言", language, options?.languages ?? [], language => patch({ language }))}
+            {dropdown("视频模型", data.videoChoice ?? "", [defaults, ...options?.videos ?? []], videoChoice => patch({ videoChoice }))}
+            <label className="flex items-center justify-between">口播<Switch checked={!!data.voice} onCheckedChange={voice => patch({ voice })} /></label>
+            {data.voice && dropdown("声音类型", data.voiceStyle ?? "智能匹配", voices.map(value => ({ value, label: value })), voiceStyle => patch({ voiceStyle }))}
+            {data.voice && data.voiceStyle === "自定义" && <Textarea placeholder="描述音色、情绪和语速" value={data.customVoice ?? ""} onChange={e => patch({ customVoice: e.target.value })} />}
+            {dropdown("导演模型", data.directorChoice ?? "", [defaults, ...options?.directors ?? []], directorChoice => patch({ directorChoice }))}
+            {dropdown("创作预设", "", [{ value: "", label: "选择并填入要求" }, ...["按原片节奏展示商品，保持外观一致", "突出核心卖点与细节特写", "以真实使用场景展示商品"].map(value => ({ value, label: value }))], value => patch({ brief: [data.brief, value].filter(Boolean).join("\n") }))}
+            {options && !valid && <p role="alert">请重新选择可用模型和支持的分辨率、比例。</p>}
             <Textarea aria-label="创作要求" placeholder="输入创作要求" value={data.brief ?? ""} onChange={e => patch({ brief: e.target.value })} />
             {error && <p role="alert" className="text-destructive">{error}</p>}
-            <Button className={primaryAction} disabled={!options} onClick={() => void generate()}>{busy ? "导演分析中…" : "生成提示词 · 免费"}</Button>
+            <Button className={primaryAction} disabled={!valid} onClick={() => void generate()}>{busy ? "导演分析中…" : "生成提示词 · 免费"}</Button>
         </fieldset>
     </NodeFrame>;
 }
@@ -86,7 +110,7 @@ export const generator: CanvasNodeDefinition = {
     title: "创作设置",
     icon: <Sparkles className="size-4" />,
     description: "选择市场、语言、清晰度与画幅，生成导演提示词",
-    defaultSize: { width: 340, height: 600 },
+    defaultSize: { width: 340, height: 680 },
     defaultMetadata: { yumu: { ...DEFAULT_VIDEO_OPTIONS, brief: "", history: [] } },
     minimapColor: "#7c3aed",
     hidePanel: true,

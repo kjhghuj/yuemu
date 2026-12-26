@@ -100,7 +100,7 @@ def today_model_cost(database: Session) -> int:
     )))
 
 
-def generation_options(database: Session) -> tuple[Director, list[str], dict]:
+def generation_options(database: Session, selection=None) -> tuple[Director, list[str], dict]:
     settings = dict(database.execute(
         select(SystemSetting.key, SystemSetting.value)
         .where(SystemSetting.key.in_(["limits", "director", *MODELS]))
@@ -108,7 +108,7 @@ def generation_options(database: Session) -> tuple[Director, list[str], dict]:
     limits = GenerationLimits(**settings.get("limits", {}))
     director = Director(**settings.get("director", {}))
     models = {key: settings.get(key, {}) for key in MODELS}
-    route = read_setting(database, "relay-routing")
+    route = {**read_setting(database, "relay-routing"), **(selection or {})}
     for role, capability in (("glm", "text"), ("wan", "video")):
         if not route.get(role):
             continue
@@ -123,7 +123,7 @@ def generation_options(database: Session) -> tuple[Director, list[str], dict]:
         models[role] = {
             **item, "enabled": True, "group": group, "provider": channel["provider"],
             "endpoint": channel["endpoint"], "encrypted_key": channel["encrypted_key"],
-            "revision": channel["revision"], "video_mode": route["video_mode"],
+            "revision": channel["revision"], "video_mode": item.get("video_mode") or route.get("video_mode", "happywan"),
         }
     enabled = director.enabled and all(model.get("enabled", True) for model in models.values())
     if limits.daily_budget_fen is not None and today_model_cost(database) >= limits.daily_budget_fen:
@@ -152,8 +152,8 @@ def apply_model_channel(snapshot: dict, name: str, row: dict) -> None:
             snapshot["director_upload"] = row["provider"]
 
 
-def generation_snapshot(database: Session, owner_id: UUID, resolution: str, market: str, language: str) -> dict:
-    director, resolutions, models = generation_options(database)
+def generation_snapshot(database: Session, owner_id: UUID, resolution: str, market: str, language: str, selection=None) -> dict:
+    director, resolutions, models = generation_options(database, selection)
     if resolution not in resolutions:
         raise ApiError(409, "GENERATION_PAUSED", "当前清晰度已暂停接单，请稍后再试。")
     if (director.markets and market not in director.markets) or (
@@ -162,7 +162,7 @@ def generation_snapshot(database: Session, owner_id: UUID, resolution: str, mark
         raise ApiError(422, "DIRECTOR_UNAVAILABLE", "当前导演不支持该市场或语言。")
     snapshot = {
         "instruction": "\n".join(filter(None, (director.prompt, director.edit_rules))),
-        "keys": {}, "routes": {},
+        "keys": {}, "routes": {}, "selection": selection or {},
     }
     for name, row in models.items():
         apply_model_channel(snapshot, name, row)
