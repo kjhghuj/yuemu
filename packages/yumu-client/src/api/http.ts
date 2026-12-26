@@ -213,7 +213,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         outputUrl: async (id) => (await request<{ url: string }>("GET", `/admin/videos/outputs/${param(id)}/url`)).url,
         reviewOutput: (id, approved) => request("POST", `/admin/videos/outputs/${param(id)}/review`, { approved }),
         listPrices: () => request("GET", "/admin/prices"),
-        savePrices: (prices) => request("PUT", "/admin/prices", { prices }),
+        savePrices: (prices, unit) => request("PUT", "/admin/prices", { prices, unit }),
         generation: {
             limits: () => request("GET", "/admin/limits"),
             saveLimits: (body) => request("PUT", "/admin/limits", body),

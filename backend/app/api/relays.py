@@ -1,5 +1,3 @@
-import re
-from decimal import Decimal, ROUND_HALF_UP
 """平台渠道目录。仅后台可维护密钥，画布按公开名称选择模型。"""
 from typing import Literal
 from uuid import uuid4
@@ -15,6 +13,7 @@ from app.api.errors import ApiError
 from app.auth.session import CurrentUser
 from app.config import DEVELOPMENT
 from app.billing.prices import price_book, specs
+from app.billing.savorheart import SYNC_KEY, fetch_prices, match_price, options, sync_prices
 from app.database.models import DirectorCall, SystemSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import lock_catalog, model_cipher, read_setting
@@ -23,6 +22,7 @@ from app.jobs.settings import ModelRequestSettings
 from app.providers.director_channel import DEFAULT_ENDPOINT, DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint
 from app.providers.wan3 import BASE_URL
+from app.providers.savor_video import VIDEOS
 
 router = APIRouter()
 Provider = Literal["savorheart", "beeftv", "g7zy", "zhipu"]
@@ -45,7 +45,7 @@ class Listing(BaseModel):
     ratios: list[Literal["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"]] = []
     director_verified: bool = False
     director_upload: bool = False
-    unit: Literal["call", "image", "second"] = "call"
+    unit: Literal["call", "image", "second", "video_call"] = "call"
     audio_mode: Literal["synthesize", "generate"] = "synthesize"
     cost: int | None = Field(default=None, ge=0)
     costs: dict[Literal["480p", "720p", "1080p"], int] = {}
@@ -53,6 +53,7 @@ class Listing(BaseModel):
 
 
 class ChannelInput(BaseModel):
+    cost_version: str | None = None
     name: str = Field(pattern=r"\S")
     endpoint: str
     key: SecretStr | None = None
@@ -120,65 +121,29 @@ def director_usage(database: DatabaseSession, admin: Admin):
 
 @router.get("/admin/relays/savorheart/pricing")
 def savorheart_pricing(admin: Admin):
-    try:
-        response = httpx.get("https://www.savorheart.com/api/pricing",
-                             timeout=ModelRequestSettings().request_timeout_seconds)
-        response.raise_for_status()
-        payload = response.json()
-        if not payload["success"] or not payload["data"]:
-            raise ValueError
-        return [{
-            "model": item["model_name"],
-            "groups": {group: payload["group_ratio"].get(group) for group in item["enable_groups"]},
-            "price": item["model_price"] if item["quota_type"] == 1 else None,
-            "ratio": item["model_ratio"],
-            "completion": item["completion_ratio"],
-            "expression": item.get("billing_expr"),
-            "variants": [{"name": v["plugin_key"], "expression": v.get("billing_expr")}
-                         for v in item.get("billing_plugin_variants", [])],
-        } for item in payload["data"]]
-    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
-        raise ApiError(502, "RELAY_PRICING", "赏心价格获取失败，请稍后重试。") from None
+    return fetch_prices()
 
 
-def tier_rates(expression):
-    tiers = re.findall(r'tier\("(\d+p)", u\("seconds"\) \* (\d+(?:\.\d+)?)\)', expression or "")
-    terms = [f'tier("{size}", u("seconds") * {rate})' for size, rate in tiers]
-    rule = "".join(f'u("resolution") == "{size}" ? {term} : '
-                   for (size, _), term in zip(tiers[:-1], terms[:-1]))
-    if terms and rule + terms[-1] == expression:
-        return {size: Decimal(rate) for size, rate in tiers}
-    return {}
+@router.get("/admin/relays/savorheart/sync")
+def price_status(database: DatabaseSession, admin: Admin):
+    return read_setting(database, SYNC_KEY)
+
+
+@router.post("/admin/relays/savorheart/sync")
+def sync_savorheart(database: DatabaseSession, admin: Admin):
+    report = sync_prices(database)
+    audit(database, admin, "同步赏心采购价和售价", report["at"])
+    database.commit()
+    return report
 
 
 @router.get("/admin/relays/savorheart/suggestions")
 def suggestions(public_id: str, database: DatabaseSession, admin: Admin):
-    sources = {(m["model"], m["unit"]) for channel in catalog(database).values()
+    sources = {(m["model"], m["unit"], tuple(m.get("resolutions", []))) for channel in catalog(database).values()
                if channel["provider"] == "savorheart" for m in channel["models"] if m.get("public_id") == public_id}
     database.rollback()
-    result = []
-    for item in savorheart_pricing(admin):
-        for model, unit in sources:
-            if model != item["model"]:
-                continue
-            variants = item["variants"] or [{"name": model, "expression": item["expression"]}]
-            for variant in variants:
-                rates = {}
-                if unit == "second":
-                    rates = tier_rates(variant["expression"])
-                elif unit == "call" and item["price"] and not variant["expression"]:
-                    rates = {"call": Decimal(str(item["price"]))}
-                if set(rates) != set(specs(unit)):
-                    continue
-                for group, ratio in item["groups"].items():
-                    if not ratio:
-                        continue
-                    prices = {k: int((v * Decimal(str(ratio)) * 120).to_integral_value(rounding=ROUND_HALF_UP))
-                              for k, v in rates.items()}
-                    if min(prices.values()) > 0:
-                        result.append(dict(model=model, variant=variant["name"], group=group, ratio=ratio,
-                                           rates=rates, prices=prices))
-    return result
+    return [choice for item in fetch_prices() for model, unit, resolutions in sources if model == item["model"]
+            for choice in options(item, unit, resolutions)]
 
 
 @router.post("/admin/relays/{code}/discover")
@@ -194,11 +159,32 @@ def discover(code: str, body: ChannelInput, database: DatabaseSession, admin: Ad
         raise ApiError(502, "RELAY_LIST", str(error)) from None
 
 
+@router.post("/admin/relays/{code}/video-presets")
+def video_presets(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
+    if channel_by_id(database, code)["provider"] != "savorheart" or body.endpoint.rstrip("/") != BASE_URL:
+        raise ApiError(422, "RELAY_SOURCE", "请使用赏心官方地址拉取电商视频模型。")
+    available = set(discover(code, body, database, admin))
+    prices = {p["model"]: p for p in fetch_prices()}
+    models = []
+    for model, preset in VIDEOS.items():
+        if model not in available:
+            continue
+        suffix = "（按次）" if preset.unit == "video_call" else ""
+        row = Listing(model=model, public_id=model, name=f"{preset.series} {preset.variant}{suffix}",
+                      capability="video", video_mode="happywan", unit=preset.unit, resolutions=list(preset.sizes))
+        if choice := match_price(prices.get(model), row.model_dump()):
+            row.costs = choice["costs"]
+            models.append(row)
+    return {"total": len(available), "models": models}
+
+
 @router.put("/admin/relays/{code}")
 def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
     database.execute(insert(SystemSetting).values(key="relay:lock", value={}).on_conflict_do_nothing())
     lock_catalog(database, exclusive=True)
     saved = channel_by_id(database, code)
+    if saved.get("cost_version") != body.cost_version:
+        raise ApiError(409, "COST_CHANGED", "渠道采购价已同步，请刷新后再编辑。")
     rows = catalog(database)
     endpoint, token = credentials(code, body, saved)
     if saved["provider"] == "zhipu" and any(m.capability not in ("text", "other") for m in body.models):
@@ -224,8 +210,9 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
             raise ApiError(422, "RELAY_MODEL", "模型 ID 重复或名称无效。")
         seen.add(item.model)
         if (item.unit == "image" and item.capability != "image"
-                or item.unit == "second" and item.capability != "video"):
-            raise ApiError(422, "RELAY_UNIT", "按张仅用于图片，按秒仅用于视频。")
+                or item.unit in ("second", "video_call") and item.capability != "video"
+                or item.unit == "video_call" and item.video_mode == "wan3"):
+            raise ApiError(422, "RELAY_UNIT", "按张仅用于图片，按秒和分辨率按次仅用于视频，分段模式不能按分辨率计次。")
         if item.capability not in CAPABILITIES:
             item.published = False
         if item.capability != "video":

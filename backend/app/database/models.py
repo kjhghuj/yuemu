@@ -163,11 +163,18 @@ class Wallet(Base):
 
 class PriceRule(Base):
     __tablename__ = "price_rules"
-    __table_args__ = (CheckConstraint("unit_price_fen > 0", name="ck_price_rules_unit_price"),)
+    __table_args__ = (
+        CheckConstraint("unit_price_fen > 0", name="ck_price_rules_unit_price"),
+        CheckConstraint(
+            "mode = 'auto' OR (mode = 'manual' AND unit_price_fen IS NOT NULL) "
+            "OR (mode = 'disabled' AND unit_price_fen IS NULL)", name="ck_price_rules_mode",
+        ),
+    )
 
     model_id: Mapped[str] = mapped_column(Text, primary_key=True)
     resolution: Mapped[str] = mapped_column(Text, primary_key=True)
-    unit_price_fen: Mapped[int] = mapped_column(BigInteger)
+    mode: Mapped[str] = mapped_column(Text, server_default="manual")
+    unit_price_fen: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class Quote(Base):

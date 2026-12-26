@@ -70,7 +70,7 @@ function seed(): MockState {
             products: [1000, 5000, 10000].map((price) => ({ id: `product-${price}`, name: `${price / 100} 元兑换码`, price_fen: price, purchase_url: `https://example.com/yumu/buy/${price / 100}` })),
         },
         redeemCodes: [1000, 5000, 10000].flatMap((price) => [0, 1, 2].map(() => newCode(price, batch))),
-        prices: VIDEO_RESOLUTIONS.map(({ value }, i) => ({ model_id: "wan-3.0-value2", resolution: value, unit_price_fen: [16, 20, 22][i] })),
+        prices: VIDEO_RESOLUTIONS.map(({ value }, i) => ({ model_id: "happywan", mode: "manual" as const, resolution: value, unit_price_fen: [16, 20, 22][i] })),
         models: [{ model: "happywan", video_mode: "happywan" }],
         directors: [{ id: "default", name: "通用电商导演", enabled: true, note: "默认导演", prompt: "突出商品卖点，保持参考视频的节奏与动作，画面明亮干净。", languages: ["en", "zh", "th", "vi", "ms"], markets: ["PH", "MY", "TH", "VN", "SG"], edit_rules: "不改变商品外观与颜色；不添加无法核实的价格与促销信息。" }],
     };
@@ -150,13 +150,29 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         for (const entry of Object.values(state.jobs)) await advance(entry);
     }
 
+    async function videoInputs(request: VideoQuoteRequest) {
+        await ready;
+        const user = await currentUser();
+        const asset = (id: string) => state.assets[id]?.owner === user.id ? state.assets[id] : undefined;
+        const video = asset(request.video_asset_id);
+        const images = request.image_asset_ids.map(asset);
+        if (!video || video.kind !== "video" || video.status !== "ready") fail(422, "参考视频不可用，请重新上传");
+        if (!images.length || images.length > 6) fail(422, "请添加 1～6 张商品图片");
+        if (images.some((item) => !item || item.kind !== "image" || item.status !== "ready")) fail(422, "商品图片不可用，请重新上传");
+        const duration = video.duration_ms ?? 30_000;
+        const seconds = Math.ceil(duration / 1000);
+        const { model, video_mode } = state.models[0];
+        const price = state.prices.find((item) => item.model_id === model && item.resolution === request.resolution);
+        return { user, duration, seconds, model, video_mode, price };
+    }
+
     async function mockPreview(body: VideoQuoteRequest) {
-        const quote = await api.quoteVideo(body);
-        return { video_mode: quote.video_mode, estimated_fen: quote.total_fen, preview_id: nanoid(),
+        const { duration, seconds, model, video_mode, price } = await videoInputs(body);
+        return { video_mode, estimated_fen: price?.unit_price_fen ? seconds * price.unit_price_fen : null, preview_id: nanoid(),
             warnings: ["演示预览，未调用真实导演模型。"], segments: [{
-                ordinal: 1, start_ms: 0, end_ms: quote.duration_ms, issue: null,
-                prompt: "0.000s–" + (quote.duration_ms / 1000).toFixed(3) + "s 展示商品外观\n" + body.brief,
-                parameters: { model: quote.model_id, seconds: quote.billable_seconds, resolution: body.resolution, aspect_ratio: body.ratio },
+                ordinal: 1, start_ms: 0, end_ms: duration, issue: null,
+                prompt: "0.000s–" + (duration / 1000).toFixed(3) + "s 展示商品外观\n" + body.brief,
+                parameters: { model, seconds, resolution: body.resolution, aspect_ratio: body.ratio },
             }] };
     }
     const analyses = new Map<string, DirectorTask>();
@@ -261,7 +277,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             const { model, video_mode } = state.models[0];
             return { model_id: model, video_mode: video_mode ?? "happywan", min_duration_ms: 2000,
                 max_duration_ms: video_mode === "wan3" ? 44997 : 45000,
-                priced_resolutions: state.prices.filter((p) => p.model_id === model).map((p) => p.resolution),
+                priced_resolutions: state.prices.filter((p) => p.model_id === model && p.unit_price_fen != null).map((p) => p.resolution),
                 markets: VIDEO_MARKETS, languages: VIDEO_LANGUAGES, resolutions: VIDEO_RESOLUTIONS, ratios: VIDEO_RATIOS };
         },
         async directorChat(body) {
@@ -286,18 +302,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             return { ...plan, segments: plan.segments.map((segment, i) => ({ ...segment, prompt: prompts[i] })) };
         },
         async quoteVideo(request) {
-            await ready;
-            const user = await currentUser();
-            const asset = (id: string) => state.assets[id]?.owner === user.id ? state.assets[id] : undefined;
-            const video = asset(request.video_asset_id);
-            const images = request.image_asset_ids.map(asset);
-            if (!video || video.kind !== "video" || video.status !== "ready") fail(422, "参考视频不可用，请重新上传");
-            if (!images.length || images.length > 6) fail(422, "请添加 1～6 张商品图片");
-            if (images.some((item) => !item || item.kind !== "image" || item.status !== "ready")) fail(422, "商品图片不可用，请重新上传");
-            const duration = video.duration_ms ?? 30_000;
-            const seconds = Math.ceil(duration / 1000);
-            const { model, video_mode } = state.models[0];
-            const price = state.prices.find((item) => item.model_id === model && item.resolution === request.resolution);
+            const { user, duration, seconds, model, video_mode, price } = await videoInputs(request);
             if (!price?.unit_price_fen) fail(422, "该模型当前清晰度尚未定价");
             const wallet = state.wallets[user.id];
             const totalFen = seconds * price.unit_price_fen;
@@ -320,6 +325,8 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             if (wallet.available_fen < entry.quote.total_fen) fail(422, "余额不足，请先充值");
             const durationMs = entry.quote.duration_ms;
             if (entry.quote.model_id !== state.models[0].model) fail(409, "模型已切换，请重新报价");
+            const price = state.prices.find(p => p.model_id === entry.quote.model_id && p.resolution === entry.request.resolution);
+            if (price?.unit_price_fen !== entry.quote.unit_price_fen) fail(409, "售价已调整，请重新确认报价。");
             const segments = entry.quote.video_mode === "happywan" ? 1 : Math.floor(durationMs / 15_000) + 1;
             entry.used = true;
             wallet.available_fen -= entry.quote.total_fen;
@@ -490,7 +497,8 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         async savePrices(prices) {
             await ready;
             const actor = await currentUser(true);
-            state.prices = [...state.prices.filter((item) => item.model_id !== prices[0].model_id), ...prices.filter((item) => item.unit_price_fen !== null)];
+            state.prices = [...state.prices.filter(item => !prices.some(p =>
+                p.model_id === item.model_id && p.resolution === item.resolution)), ...prices];
             addLog(actor, "修改价格");
             save();
             return prices;

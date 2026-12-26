@@ -29,7 +29,7 @@ def generation_inputs(database: Session, owner_id: UUID, project_id: UUID, asset
     config = generation_snapshot(database, owner_id, resolution, market, language, selection)
     assets = _validate_inputs(database, owner_id, asset_ids, config["video_mode"])
     if config["video_mode"] == "happywan":
-        check_duration(config["wan_channel"], (assets[0].duration_ms + 999) // 1000)
+        check_duration(config["wan_channel"], (assets[0].duration_ms + 999) // 1000, resolution)
     return config, assets
 
 
@@ -66,7 +66,7 @@ def create_quote(
         ratio=ratio, brief=brief, duration_ms=duration_ms, unit_price_fen=price,
         created_at=now, expires_at=now + QUOTE_LIFETIME,
     )
-    quote.total_fen = price if config.get("sale", {}).get("unit") == "call" else quote.billable_seconds * price
+    quote.total_fen = price if config["sale"]["unit"] in ("call", "video_call") else quote.billable_seconds * price
     database.add(quote)
     database.flush()
     database.add_all(QuoteAsset(quote_id=quote.id, position=index, asset_id=asset_id)
@@ -117,7 +117,7 @@ def queue_generation(
 
     config = generation_snapshot(database, owner_id, quote.resolution, quote.market, quote.language, quote.routing.get("selection"))
     if config["video_mode"] == "happywan":
-        check_duration(config["wan_channel"], quote.billable_seconds)
+        check_duration(config["wan_channel"], quote.billable_seconds, quote.resolution)
     if (quote.routing != quote_routing(config)
             or (quote.model_id, quote.video_mode) != (config["display"], config["video_mode"])):
         raise ApiError(409, "VIDEO_MODEL_CHANGED", "视频模型已切换，请重新预览并获取报价。")

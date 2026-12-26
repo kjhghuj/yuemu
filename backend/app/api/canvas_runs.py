@@ -104,8 +104,8 @@ def price_for(body, database, user):
             or body.action not in ("video", "image") and body.images):
         raise ApiError(422, "MODEL_INPUT", "请检查生成内容和参考素材。")
     if body.action == "video":
-        check_duration({**item, "provider": channel["provider"]}, quantity)
-    units = 1 if item["unit"] == "call" else quantity
+        check_duration({**item, "provider": channel["provider"]}, quantity, body.options.get("resolution"))
+    units = 1 if item["unit"] in ("call", "video_call") else quantity
     resolution = body.options.get("resolution")
     if body.action == "video" and any(item.get(k) and body.options.get(field) not in item[k]
                                       for k, field in (("resolutions", "resolution"), ("ratios", "ratio"))):

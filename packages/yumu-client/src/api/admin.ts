@@ -72,7 +72,7 @@ export type JobOperations = {
     refund(id: string, reason: string): Promise<OrderReport>;
 };
 export type AdminVideoOutput = VideoOutput & { user_email: string; review: "pending" | "approved" | "rejected" };
-export type Price = { model_id: string; resolution: string; unit_price_fen: number | null };
+export type Price = { mode: "auto" | "manual" | "disabled"; model_id: string; resolution: string; unit_price_fen: number | null };
 export type GenerationLimits = {
     site_concurrency: number;
     user_concurrency: number;
@@ -111,7 +111,7 @@ export type YumuAdminApi = {
     outputUrl(id: string): Promise<string>;
     reviewOutput(id: string, approved: boolean): Promise<void>;
     listPrices(): Promise<Price[]>;
-    savePrices(prices: Price[]): Promise<Price[]>;
+    savePrices(prices: Price[], unit: string): Promise<Price[]>;
     generation?: GenerationSettings;
     listDirectors(): Promise<DirectorInfo[]>;
     saveDirectors(directors: DirectorInfo[]): Promise<DirectorInfo[]>;

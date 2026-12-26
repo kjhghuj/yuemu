@@ -12,7 +12,7 @@ export type RelayModel = {
     ratios?: string[];
     director_verified?: boolean;
     director_upload?: boolean;
-    unit: "call" | "image" | "second";
+    unit: "call" | "image" | "second" | "video_call";
     audio_mode?: "synthesize" | "generate";
     cost: number | null;
     costs?: Record<string, number>;

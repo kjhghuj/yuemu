@@ -1,3 +1,4 @@
+import { SavorSync } from "../../components/savor-sync";
 import { CanvasRuns } from "./components/canvas-runs";
 import { SavorPrices } from "./components/savor-prices";
 import { useEffect, useState } from "react";
@@ -14,6 +15,7 @@ const newModel = (model: string): RelayModel => ({
 
 export default function RelaysPage() {
     const [rows, setRows] = useState<Relay[]>([]);
+    const [savedRows, setSavedRows] = useState<Relay[]>([]);
     const [active, setActive] = useState<string[]>([]);
     const [usage, setUsage] = useState<{ model: string; calls: number; estimate: number | null; unknown: number }[]>([]);
     const [routing, setRouting] = useState<RelayRouting>();
@@ -33,11 +35,20 @@ export default function RelaysPage() {
     useEffect(() => { void run(async () => {
         const rows = await relayRequest<Relay[]>("/admin/relays");
         setRows(rows);
+        setSavedRows(rows);
         setActive(rows.filter(r => r.enabled).map(r => r.id));
         const requested = new URLSearchParams(location.search).get("channel");
         setIndex(Math.max(0, rows.findIndex((item) => item.id === requested)));
         setRouting(await loadRouting());
     }); }, []);
+    const dirty = rows.some((item, i) => item.provider === "savorheart" && item !== savedRows[i]);
+    async function refreshCosts() {
+        const saved = await relayRequest<Relay[]>("/admin/relays");
+        const update = (all: Relay[]) => all.map((item, i) =>
+            item.provider === "savorheart" && item === savedRows[i] ? saved.find(v => v.id === item.id) ?? item : item);
+        setRows(update);
+        setSavedRows(update);
+    }
     const patch = (values: Partial<Relay>) => setRows((all) => all.map((item, i) => i === index ? { ...item, ...values } : item));
     const change = (model: RelayModel, values: Partial<RelayModel>) =>
         patch({ models: row.models.map((item) => item === model ? { ...item, ...values } : item) });
@@ -100,6 +111,7 @@ export default function RelaysPage() {
                     <Button variant="outline" onClick={() => void run(async () => {
                         const created = await relayRequest<Relay>("/admin/relays?provider=" + row.provider, {});
                         setRows([...rows, created]);
+                        setSavedRows([...savedRows, created]);
                         setIndex(rows.length);
                         setFilter("");
                         setModelId("");
@@ -115,12 +127,30 @@ export default function RelaysPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                     <label className="mr-auto flex items-center gap-2 text-sm"><Switch checked={row.enabled} onCheckedChange={(enabled) => patch({ enabled })} />启用渠道</label>
+                    {row.provider === "savorheart" && <Button variant="outline" onClick={() => void run(async () => {
+                        const { total, models } = await relayRequest<{ total: number; models: RelayModel[] }>("/admin/relays/" + row.id + "/video-presets", row);
+                        const pending = new Map(models.map(m => [m.model, m]));
+                        let count = 0;
+                        const merged = row.models.map(item => {
+                            const preset = pending.get(item.model);
+                            pending.delete(item.model);
+                            if (!preset || item.public_id || item.capability !== "other") return item;
+                            count++;
+                            return preset;
+                        });
+                        count += pending.size;
+                        if (count) patch({ models: [...merged, ...pending.values()] });
+                        setFilter("");
+                        setNotice("渠道返回 " + total + " 个模型，适配参考视频及价格 " + models.length + " 个，本次补充 " + count + " 个。" +
+                            (count ? "请核对后保存渠道，再同步赏心价格。已有配置已保留。" : ""));
+                    })}><RefreshCw />拉取电商视频模型</Button>}
                     <Button variant="outline" onClick={() => void run(async () => add(await relayRequest<string[]>("/admin/relays/" + row.id + "/discover", row)))}>
                         <RefreshCw />拉取模型
                     </Button>
                     <Button onClick={() => void run(async () => {
                         if (!row.enabled && active.includes(row.id) && !window.confirm("停用并保存后，未提交的排队订单将终止并全额解冻，已提交的任务继续核查。确认保存？")) return;
                         const saved = await relayRequest<Relay[]>("/admin/relays/" + row.id, row, "PUT");
+                        setSavedRows(all => all.map(item => item.id === row.id ? saved.find(v => v.id === row.id)! : item));
                         setActive(saved.filter(r => r.enabled).map(r => r.id));
                         setRows((all) => all.map((item) => item.id === row.id ? saved.find((v) => v.id === row.id)! : item));
                         setRouting(await loadRouting());
@@ -132,7 +162,11 @@ export default function RelaysPage() {
                     <Input className="max-w-56" placeholder="手动填写模型 ID" value={modelId} onChange={(e) => setModelId(e.target.value)} />
                     <Button variant="outline" disabled={!modelId.trim()} onClick={() => add([modelId.trim()])}><Plus />添加</Button>
                 </div>
-                {row.provider === "savorheart" && <SavorPrices models={row.models} />}
+                {row.provider === "savorheart" && <>
+                    <SavorSync onBusy={setBusy} disabled={dirty} onSync={refreshCosts} />
+                    {dirty && <p className="text-sm">请先保存修改过的赏心渠道，再同步价格。</p>}
+                    <SavorPrices models={row.models} />
+                </>}
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[960px] text-left text-sm">
                         <thead className="text-muted-foreground"><tr>{["上游 ID", "公共 ID", "发布名称", "能力", "单位", "单位采购价（分）", "发布"].map((s) => <th key={s} className="py-3 font-medium">{s}</th>)}</tr></thead>
@@ -175,9 +209,9 @@ export default function RelaysPage() {
                                         </select>}
                                 </td>
                                 <td><select className="bg-background" aria-label="计费单位" value={m.unit} onChange={(e) => change(m, { unit: e.target.value as RelayModel["unit"] })}>
-                                    <option value="call">次</option>{m.capability === "image" && <option value="image">张</option>}{m.capability === "video" && <option value="second">秒</option>}
+                                    <option value="call">次</option>{m.capability === "image" && <option value="image">张</option>}{m.capability === "video" && <><option value="second">秒</option><option value="video_call">次（分辨率）</option></>}
                                 </select></td>
-                                <td>{(m.unit === "second" ? ["480p", "720p", "1080p"] : [""]).map(spec =>
+                                <td>{(m.unit === "second" || m.unit === "video_call" ? ["480p", "720p", "1080p"] : [""]).map(spec =>
                                     <label key={spec} className="flex items-center gap-1 text-xs">{spec}
                                         <Input className="w-24" aria-label={spec + "采购价"} type="number" min="0" placeholder="待核对"
                                             value={(spec ? m.costs?.[spec] : m.cost) ?? ""}

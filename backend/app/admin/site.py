@@ -1,6 +1,8 @@
+from typing import Literal
+
 from fastapi import APIRouter
 from pydantic import AnyHttpUrl, BaseModel, Field, TypeAdapter, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.admin.access import Admin, audit
@@ -49,10 +51,12 @@ class AdminSite(Site):
 class Price(BaseModel):
     model_id: str = Field(pattern=r"^\S+$")
     resolution: str
+    mode: Literal["manual", "auto", "disabled"]
     unit_price_fen: int | None = Field(strict=True, gt=0)
 
 
 class PriceInput(BaseModel):
+    unit: str
     prices: list[Price]
 
 
@@ -98,21 +102,24 @@ def list_prices(database: DatabaseSession) -> list[Price]:
 @router.put("/prices")
 def save_prices(body: PriceInput, database: DatabaseSession, admin: Admin) -> list[Price]:
     lock_catalog(database, exclusive=True)
-    prices = {price.resolution: price.unit_price_fen for price in body.prices}
+    prices = {price.resolution: price for price in body.prices}
     models = {price.model_id for price in body.prices}
     if len(models) != 1:
         raise ApiError(422, "INVALID_PRICES", "请按公共模型分别保存价格。")
     model = models.pop()
     units = {m["unit"] for row in catalog(database).values() for m in row["models"] if m.get("public_id") == model}
-    if len(units) != 1 or len(prices) != len(body.prices) or set(prices) != set(specs(units.pop())):
-        raise ApiError(422, "INVALID_PRICES", "请关联公共模型，并按当前计费单位提交所有规格。")
-    database.execute(delete(PriceRule).where(PriceRule.model_id == model, PriceRule.resolution.not_in(list(prices))))
-    for resolution, price in sorted(prices.items()):
-        if price is None:
-            database.execute(delete(PriceRule).where(PriceRule.model_id == model, PriceRule.resolution == resolution))
-        else:
-            database.execute(insert(PriceRule).values(model_id=model, resolution=resolution, unit_price_fen=price)
-                             .on_conflict_do_update(index_elements=["model_id", "resolution"], set_={"unit_price_fen": price}))
-    audit(database, admin, "修改生成单价", model + " " + ", ".join(f"{k}={v}" for k, v in prices.items()))
+    if units != {body.unit} or len(prices) != len(body.prices) or not prices.keys() <= set(specs(body.unit)):
+        raise ApiError(422, "INVALID_PRICES", "模型或计费规格已变更，请刷新后再保存。")
+    for price in body.prices:
+        if (price.mode == "manual") != (price.unit_price_fen is not None):
+            raise ApiError(422, "INVALID_PRICES", "仅手动定价可填写售价，且金额必须为正数。")
+        values = price.model_dump()
+        database.execute(insert(PriceRule).values(**values).on_conflict_do_update(
+            index_elements=["model_id", "resolution"],
+            set_={"mode": price.mode, "unit_price_fen": price.unit_price_fen},
+        ))
+    audit(database, admin, "修改生成单价", model + " " + ", ".join(
+        f"{k}={v.mode}:{v.unit_price_fen}" for k, v in prices.items()
+    ))
     database.commit()
     return body.prices

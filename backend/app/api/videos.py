@@ -19,6 +19,7 @@ from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, qu
 from app.database.models import Order, Quote, VideoJob, VideoOutput, WalletTransaction
 from app.database.session import DatabaseSession
 from app.providers.relay import duration_range
+from app.providers.savor_video import VIDEOS
 from app.jobs.policy import LANGUAGES, MARKETS, generation_options, read_setting
 from app.jobs.publication import OUTPUT_RETENTION, output_details
 from app.media.delivery import export_variant
@@ -37,6 +38,10 @@ class VideoOption(BaseModel):
 
 
 class ModelChoice(VideoOption):
+    series: str = ""
+    variant: str = ""
+    seconds_by_resolution: dict[str, tuple[int, int]] = {}
+    model_id: str
     prices: dict[str, int]
     seconds: tuple[int, int] | None = None
     video_mode: str | None = None
@@ -54,11 +59,21 @@ def available_models(database):
         else:
             continue
         route = group + "::" + item["model"]
+        preset = VIDEOS.get(item["model"]) if role == "wan" and channel["provider"] == "savorheart" else None
+        limits = {}
+        if preset:
+            for size in preset.sizes:
+                span = duration_range({"provider": channel["provider"], "model": item["model"]}, size)
+                if span != preset.seconds:
+                    limits[size] = span
         yield role, route, ModelChoice(
+            series=preset.series if preset else "", variant=preset.variant if preset else "",
+            seconds_by_resolution=limits,
+            model_id=item["public_id"],
             value=route if DEVELOPMENT else item["public_id"],
             video_mode=item.get("video_mode"),
             seconds=duration_range({"provider": channel["provider"], "model": item["model"]}) if item.get("video_mode") == "happywan" else None,
-            label=channel["name"] + " · " + item["model"] if DEVELOPMENT else item["name"],
+            label=channel["name"] + " · " + item["name"] if DEVELOPMENT else item["name"],
             prices=item["prices"], unit=item["unit"],
             resolutions=item.get("resolutions", []), ratios=item.get("ratios", []),
         )
@@ -218,7 +233,7 @@ def quote_video(body: VideoQuoteInput, database: DatabaseSession, user: CurrentU
     result = VideoQuoteResponse(
         model_id=quote.model_id, video_mode=quote.video_mode,
         quote_id=quote.id, duration_ms=quote.duration_ms, billable_seconds=quote.billable_seconds,
-        billing_unit=(quote.routing.get("sale") or {}).get("unit", "second"),
+        billing_unit="second" if quote.routing["sale"]["unit"] == "second" else "call",
         unit_price_fen=quote.unit_price_fen, total_fen=quote.total_fen, available_balance_fen=balance,
         can_generate=DEVELOPMENT or balance >= quote.total_fen, expires_in=int(QUOTE_LIFETIME.total_seconds()),
     )

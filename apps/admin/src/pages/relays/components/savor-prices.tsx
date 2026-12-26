@@ -16,10 +16,10 @@ type Price = {
 
 function rule(p: Price, expression: string | null) {
     if (expression) {
-        const tiers = [...expression.matchAll(/tier\("(\d+p)", u\("seconds"\) \* ([\d.]+)\)/g)];
+        const tiers = [...expression.matchAll(/tier\("(\d+p)", (u\("seconds"\) \* )?([\d.]+)\)/g)];
         const simple = tiers.map(([term, size], i) => i === tiers.length - 1 ? term : `u("resolution") == "${size}" ? ${term} : `).join("");
         if (simple === expression) {
-            return tiers.map(([, size, rate]) => `${size} $${rate}/秒`).join(" · ");
+            return tiers.map(([, size, seconds, rate]) => `${size} $${rate}/` + (seconds ? "秒" : "次")).join(" · ");
         }
         return expression;
     }
@@ -53,13 +53,13 @@ export function SavorPrices({ models }: { models: RelayModel[] }) {
     return <section className="space-y-2 text-sm">
         <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" disabled={loading} onClick={() => void refresh()}>
-                <RefreshCw />{loading ? "获取中…" : "获取赏心价格"}
+                <RefreshCw />{loading ? "获取中…" : "查看赏心公开价目表"}
             </Button>
             {!!prices.length && <Input className="max-w-xs" placeholder="搜索赏心公开模型 ID" value={search} onChange={(e) => setSearch(e.target.value)} />}
             {error && <span role="alert">{error}</span>}
         </div>
         {!!prices.length && <details open>
-            <summary className="cursor-pointer">赏心公开价（{matches.length}/{prices.length}）· 每美元平台额度按 1 元折算，另乘分组倍率，建议售价在价格管理确认</summary>
+            <summary className="cursor-pointer">赏心公开价（{matches.length}/{prices.length}）· 每美元平台额度按 1 元折算，另乘分组倍率，查看不会写入价格</summary>
             <div className="max-h-72 overflow-auto">
                 {!!missing.length && !search && <p className="break-all py-2 text-muted-foreground">当前渠道未匹配公开价的模型：{missing.join("、")}</p>}
                 {!matches.length && <p className="py-2">未找到对应的公开价格。</p>}

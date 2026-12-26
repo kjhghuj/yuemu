@@ -10,6 +10,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.billing.savorheart import sync_prices
 from app.config import Settings
 from app.database.session import create_database_engine
 from app.jobs.canvas import recover, run_canvas
@@ -77,6 +78,17 @@ def _run_step(database: Session, lease: JobLease, services: GenerationServices) 
         )
 
 
+def _daily_prices(engine: Engine, stopped: Event) -> None:
+    while not stopped.is_set():
+        try:
+            with Session(engine) as database:
+                sync_prices(database, daily=True)
+                database.commit()
+        except Exception as error:
+            logger.warning("赏心价格同步失败，15 分钟后重试，异常类型 %s。", type(error).__name__)
+        stopped.wait(900)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.WARNING)
     settings = WorkerSettings()
@@ -87,6 +99,8 @@ def main() -> None:
     signal.signal(signal.SIGTERM, lambda *_: stopped.set())
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
     director = Thread(target=run_director_tasks, args=(engine, storage, settings, stopped), name="director")
+    prices = Thread(target=_daily_prices, args=(engine, stopped), name="savorheart-prices")
+    prices.start()
     if storage:
         director.start()
     try:
@@ -102,6 +116,7 @@ def main() -> None:
                 stopped.wait(settings.poll_seconds)
     finally:
         stopped.set()
+        prices.join()
         if director.is_alive():
             director.join()
         engine.dispose()
