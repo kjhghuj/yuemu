@@ -29,7 +29,7 @@ def publish_delivery(database: Session, lease: JobLease, storage: OssStorage, pa
         duration, ratio, resolution = quote.duration_ms, quote.ratio, quote.resolution
 
     info = validate_delivery(path, duration_ms=duration, ratio=ratio, resolution=resolution)
-    output = VideoOutput(id=uuid4(), job_id=lease.job_id, duration_ms=info.duration_ms)
+    output = VideoOutput(id=uuid4(), job_id=lease.job_id, duration_ms=info.duration_ms, review="approved")
     with TemporaryDirectory(prefix="yumu-cover-") as temporary:
         cover = Path(temporary) / "cover.jpg"
         _make_cover(path, cover, info.video_index)

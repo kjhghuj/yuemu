@@ -37,7 +37,7 @@ def prepare_wan_reference(source: Path, source_info: VideoInfo, segment: Segment
     maximum = MAX_SOURCE_MS if whole else SEGMENT_LIMIT_MS - 1
     max_bytes = 30_000_000 if whole else MAX_REFERENCE_BYTES
     if whole and (start != 0 or end != source_info.duration_ms):
-        raise MediaValidationError("HappyWan 参考片必须覆盖完整原片。")
+        raise MediaValidationError("全片模式的参考片必须覆盖完整原片。")
     if type(start) is not int or type(end) is not int or not MIN_SEGMENT_MS <= end - start <= maximum:
         raise MediaValidationError(f"参考片时长须在 2 秒至 {maximum / 1000:g} 秒之间。")
     destination = video_artifact_path(destination)

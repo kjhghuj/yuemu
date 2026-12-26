@@ -7,14 +7,13 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
-from app.database.models import Asset, ProviderAttempt, Quote, VideoJob, VideoSegment
-from app.director.delivery_review import audit_delivery_clip
+from app.database.models import Asset, ProviderAttempt, Quote, VideoSegment
 from app.director.drafts import DirectorSettings
 from app.director.workflow import PreparedVideoPlan, prepare_video_plan
 from app.editing.timeline import Segment
-from app.jobs.policy import channel_token, model_key, route_active
+from app.jobs.policy import channel_token, model_key
 from app.jobs.publication import publish_delivery
-from app.jobs.queue import JOB_LIFETIME, allow_submission, lock_leased_job, JobLease, fail_job, hold_for_review, save_checkpoint
+from app.jobs.queue import allow_submission, lock_leased_job, JobLease, fail_job, hold_for_review, save_checkpoint
 from app.jobs.segments import last_attempt, load_generation, record_result, record_submission, reject_attempt, reserve_attempt
 from app.jobs.settings import WorkerSettings
 from app.media.delivery import GeneratedClip, assemble_delivery, review_generated_clip
@@ -54,7 +53,6 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
     config = job.generation_config
     if len(assets) < 2:
         raise MediaValidationError("任务素材不完整。")
-    deadline = job.created_at + JOB_LIFETIME
     prefix = f"job-work/{job.id}/{lease.token}"
     with TemporaryDirectory(prefix="yumu-worker-") as temporary:
         folder = Path(temporary)
@@ -65,13 +63,13 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
         current = next((segment for segment in segments if segment.result_key is None), None)
         if current is not None:
             services = replace(
-                services, channel=config["director_channel"], upload_provider=config.get("director_upload"),
+                services,
                 wan_channel={**config["wan_channel"], "video_mode": quote.video_mode},
             )
             progress = 35 + (current.ordinal - 1) * 50 // len(segments)
             save_checkpoint(database, lease, stage="video_generation", progress=progress,
                             message="正在核对视频渠道任务。", current_segment=current.ordinal)
-            _process_segment(database, lease, services, quote, assets[1:], current, folder, prefix, deadline)
+            _process_segment(database, lease, services, quote, assets[1:], current, folder, prefix)
             return
 
         save_checkpoint(database, lease, stage="compositing", progress=90, message="正在合成并校验成片。")
@@ -109,7 +107,7 @@ def prepare_plan_media(
 
 def _process_segment(
     database: Session, lease: JobLease, services: GenerationServices, quote: Quote, images: tuple[Asset, ...],
-    segment: VideoSegment, folder: Path, prefix: str, deadline: datetime,
+    segment: VideoSegment, folder: Path, prefix: str,
 ) -> None:
     previous = last_attempt(database, lease, segment.id)
     if previous is not None and previous.status == "submitting":
@@ -136,7 +134,7 @@ def _process_segment(
         return
     services = replace(services, keys={"wan": token})
     if polling:
-        _poll_segment(database, lease, services, quote, images, segment, previous, folder, prefix, deadline)
+        _poll_segment(database, lease, services, quote, segment, previous, folder, prefix)
         return
     paths = _download_assets(services.storage, images, folder)
     wan = services.wan
@@ -170,8 +168,8 @@ def _process_segment(
 
 
 def _poll_segment(
-    database: Session, lease: JobLease, services: GenerationServices, quote: Quote, images: tuple[Asset, ...],
-    segment: VideoSegment, attempt: ProviderAttempt, folder: Path, prefix: str, deadline: datetime,
+    database: Session, lease: JobLease, services: GenerationServices, quote: Quote,
+    segment: VideoSegment, attempt: ProviderAttempt, folder: Path, prefix: str,
 ) -> None:
     result = services.wan.get_status(attempt.task_id)
     status = result.status
@@ -200,39 +198,20 @@ def _poll_segment(
         record_result(database, lease, attempt.id, message=str(error), review={"decision": "retry"})
         _schedule_segment(database, lease, services, segment, "分段媒体未通过校验，等待处理。")
         return
-    # 转写、代理片和审核服务故障重试同一任务，避免再次付费生成。
-    duration = technical.info.duration_ms
-    with database.begin():
-        route = database.get(VideoJob, lease.job_id).generation_config["routes"]["glm"]
-        token = channel_token(database, route[0], services.channel["endpoint"]) if route_active(database, route) else None
-    if not token:
-        if technical.blockers:
-            hold_for_review(database, lease, message="导演渠道已变更，成片未通过媒体校验，请核查原任务。")
-            return
-        review = {"decision": "review", "tail_safe": False,
-                  "technical": ["导演渠道已停用或变更，请人工核对成片和剪点。", *technical.warnings]}
-    else:
-        services = replace(services, keys={"glm": token})
-        review = audit_delivery_clip(
-            services.client, services.director_key, clip=clip, review=technical,
-            edit_spec=segment.edit_spec, voiceover=segment.voiceover, language=quote.language,
-            image_urls=_image_urls(services, images, deadline), workdir=folder,
-            publish_proxy=lambda proxy: publish_proxy(services, prefix, proxy, deadline),
-            asr_model_dir=services.settings.asr_model_dir,
-        )
-    if review["decision"] == "retry":
-        record_result(database, lease, attempt.id, duration_ms=duration, review=review)
-        _schedule_segment(database, lease, services, segment, "分段未通过成片审核，等待处理。")
+    if technical.blockers:
+        record_result(database, lease, attempt.id, duration_ms=technical.info.duration_ms,
+                      review={"decision": "retry", "technical": list(technical.blockers)})
+        _schedule_segment(database, lease, services, segment, "分段媒体未通过校验，等待处理。")
         return
 
     key = f"{prefix}/result-{segment.ordinal}.mp4"
     services.storage.store_verified(key, path, "video/mp4")
-    record_result(database, lease, attempt.id, duration_ms=duration, review=review,
+    record_result(database, lease, attempt.id, duration_ms=technical.info.duration_ms,
+                  review={"decision": "pass", "technical": list(technical.warnings)},
                   result_key=key, result_size=path.stat().st_size)
-    if review["decision"] == "pass":
-        save_checkpoint(database, lease, stage="video_generation", progress=35,
-                        message="全片已保存。" if quote.video_mode == "happywan" else f"第 {segment.ordinal} 段已保存。",
-                        next_run_at=datetime.now(UTC))
+    save_checkpoint(database, lease, stage="video_generation", progress=35,
+                    message="全片已保存。" if quote.video_mode == "happywan" else f"第 {segment.ordinal} 段已保存。",
+                    next_run_at=datetime.now(UTC))
 
 
 def _download_candidate(wan: Wan3Client, task_id: str, path: Path) -> None:
@@ -250,7 +229,6 @@ def _download_candidate(wan: Wan3Client, task_id: str, path: Path) -> None:
 def _clip(segment: VideoSegment, path: Path, quote: Quote) -> GeneratedClip:
     return GeneratedClip(
         path, Segment(segment.start_ms, segment.end_ms, quote.video_mode), (segment.edit_spec or {}).get("voice_window"),
-        segment.tail_confirmed,
     )
 
 

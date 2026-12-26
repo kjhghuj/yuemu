@@ -24,7 +24,6 @@ class GeneratedClip:
     path: Path
     segment: Segment
     voice_window: dict[str, int] | None = None
-    tail_confirmed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +32,6 @@ class ClipReview:
     frames: int
     blockers: tuple[str, ...]
     warnings: tuple[str, ...]
-    tail_review_required: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +53,15 @@ def review_generated_clip(clip: GeneratedClip, *, ratio: str, resolution: str) -
     blockers = []
     if info.video_end_ms is None or info.video_end_ms + tolerance < duration or info.video_start_ms > tolerance:
         blockers.append("候选画面未覆盖原片有效时段，请重新生成本段。")
-    if av_end > wanted + tolerance:
+    # A provider may include the endpoint frame. Bound the allowance to one 24 fps frame.
+    try:
+        source_fps = Fraction(info.frame_rate or "0")
+    except (ValueError, ZeroDivisionError):
+        source_fps = FPS
+    end_tolerance = tolerance
+    if source_fps >= 24:
+        end_tolerance = max(tolerance, math.ceil(1_000 / source_fps))
+    if av_end > wanted + end_tolerance:
         blockers.append("候选长于已确认的生成时长，请核对本段时间参数。")
     if not info.has_audio:
         blockers.append("候选缺少音轨，请重新生成本段。")
@@ -70,7 +76,7 @@ def review_generated_clip(clip: GeneratedClip, *, ratio: str, resolution: str) -
     warnings = ()
     if (info.width, info.height) != canvas:
         warnings = ("候选分辨率或画幅与项目设置不符，合片时会等比适配。",)
-    return ClipReview(info, frames, tuple(blockers), warnings, av_end - duration > tolerance)
+    return ClipReview(info, frames, tuple(blockers), warnings)
 
 
 def assemble_delivery(
@@ -94,8 +100,6 @@ def assemble_delivery(
         review = review_generated_clip(clip, ratio=ratio, resolution=resolution)
         if review.blockers:
             raise MediaValidationError(f"第 {index + 1} 段，{review.blockers[0]}")
-        if review.tail_review_required and not clip.tail_confirmed:
-            raise MediaValidationError(f"第 {index + 1} 段需要确认可安全裁掉的尾部。")
         inputs.extend((*MOV_INPUT, "-i", str(clip.path.resolve(strict=True))))
         filters.extend(_clip_filters(index, review, canvas))
 

@@ -176,14 +176,9 @@ def record_result(
         attempt.review = review
         attempt.message = message
         job.step_failures = 0
-        if review is not None and review["decision"] == "review":
+        if result_key and result_size:
             attempt.status = "completed"
             segment.result_key, segment.result_size = result_key, result_size
-            mark_review(job, f"第 {segment.ordinal} 段成片需要人工核对。")
-        elif review is not None and review["decision"] == "pass":
-            attempt.status = "completed"
-            segment.result_key, segment.result_size = result_key, result_size
-            segment.tail_confirmed = review["tail_safe"]
         else:
             attempt.status = "failed"
 
