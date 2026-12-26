@@ -8,8 +8,9 @@ export function PromptEditor({ value, full, disabled, onChange }: {
     return <div className={full ? "space-y-0.5" : "space-y-2"}>
         {lines.map((line, i) => {
             const time = line.match(/^\d+\.\d{3}s–\d+\.\d{3}s /)?.[0] ?? "";
-            if (/^[一二三四五六]、/.test(line) || !line && !lines[i - 1]) {
-                if (line) shot = 0;
+            if (!line && /^[一二三四五六]、/.test(lines[i + 1] ?? "")) return null;
+            if (/^[一二三四五六]、/.test(line)) {
+                shot = 0;
                 return <p key={i} className="font-medium">{line}</p>;
             }
             if (time) shot++;

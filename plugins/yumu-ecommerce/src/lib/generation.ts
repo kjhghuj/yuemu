@@ -97,12 +97,12 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
     let previewId = pending.pendingPreviewId;
     if (!key || !quoteId) {
         const approved = director?.preview?.preview_id;
-        if (!director || !approved || !quote || director.edits || pending.director?.edits
+        if (!director?.preview || !approved || !quote || director.edits || pending.director?.edits
             || pending.director?.preview?.preview_id !== approved || pending.submittedPreviewId === approved
             || director.context !== directorContext(generationInput(ctx, nodeId))) {
             throw new Error("请在审核节点重新预览并确认提示词。");
         }
-        if (quote.video_mode !== director.preview?.video_mode || quote.model_id !== director.preview.segments[0].parameters.model
+        if (quote.video_mode !== director.preview.video_mode || quote.model_id !== director.preview.segments[0].parameters.model
             || quote.total_fen !== director.preview.estimated_fen) throw new Error("模型或报价已变化，请重新预览。");
         if (!quote.can_generate) throw new ApiError(422, "余额不足，请先充值");
         previewId = approved;

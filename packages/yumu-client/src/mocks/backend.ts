@@ -68,7 +68,7 @@ function seed(): MockState {
     return {
         users: [], codes: {}, tokens: {}, projects: {}, assets: {}, quotes: {}, jobs: {}, outputs: {}, wallets: {}, transactions: [], logs: [],
         site: {
-            logo_url: null, announcement: "上传参考视频和商品图片，选择市场、语言、清晰度与画幅，即可一键生成电商短视频。", support_contact: "kefu@example.com",
+            logo_url: null, announcement: "上传参考视频和商品图片，选择市场、语言、清晰度与画幅，审核提示词后生成电商短视频。", support_contact: "kefu@example.com",
             products: [1000, 5000, 10000].map((price) => ({ id: `product-${price}`, name: `${price / 100} 元兑换码`, price_fen: price, purchase_url: `https://example.com/yumu/buy/${price / 100}` })),
         },
         redeemCodes: [1000, 5000, 10000].flatMap((price) => [0, 1, 2].map(() => newCode(price, batch))),
@@ -263,7 +263,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         },
         async revisePreview() { return { preview_id: crypto.randomUUID() }; },
         async directorPreview(body) {
-            const quote = await this.quoteVideo(body);
+            const quote = await api.quoteVideo(body);
             return { video_mode: quote.video_mode, estimated_fen: quote.total_fen, preview_id: nanoid(),
                 warnings: ["演示预览，未调用真实导演模型。"], segments: [{
                     ordinal: 1, start_ms: 0, end_ms: quote.duration_ms, issue: null,
@@ -336,6 +336,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             return owned(state.outputs, userId).filter((item) => item.review !== "rejected")
                 .map(({ owner: _owner, review: _review, ...output }) => output).sort((a, b) => b.created_at.localeCompare(a.created_at));
         },
+        async outputVariant() { throw new ApiError(503, "演示模式不提供视频转码，请下载原视频。"); },
         async outputDownloadUrl(id) {
             await ready;
             const output = owned(state.outputs, (await currentUser()).id).find((item) => item.output_id === id);

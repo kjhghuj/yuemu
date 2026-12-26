@@ -1,4 +1,7 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from subprocess import CalledProcessError
+from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -15,7 +18,8 @@ from app.database.models import Order, PriceRule, Quote, VideoJob, VideoOutput, 
 from app.database.session import DatabaseSession
 from app.jobs.policy import LANGUAGES, MARKETS, VIDEO_DEFAULTS, generation_options, missing_model_keys, read_setting
 from app.jobs.publication import OUTPUT_RETENTION, output_details
-from app.media.intake import MAX_PRODUCT_IMAGES
+from app.media.delivery import export_variant
+from app.media.intake import MAX_PRODUCT_IMAGES, MediaValidationError
 
 from app.providers.wan3 import RATIOS
 from app.storage.oss import AssetStorage
@@ -30,6 +34,8 @@ class VideoOption(BaseModel):
 
 
 class ModelChoice(VideoOption):
+    price: int
+    unit: str
     resolutions: list[str]
     ratios: list[str]
 
@@ -46,11 +52,15 @@ def available_models(database):
         yield role, route, ModelChoice(
             value=route if DEVELOPMENT else item["name"],
             label=channel["name"] + " · " + item["model"] if DEVELOPMENT else item["name"],
+            price=item["price"], unit=item["unit"],
             resolutions=item.get("resolutions", []), ratios=item.get("ratios", []),
         )
 
 
 class VideoOptions(BaseModel):
+    default_video: str
+    default_director: str
+    prices: dict[str, int]
     directors: list[ModelChoice]
     videos: list[ModelChoice]
     video_mode: str
@@ -70,8 +80,11 @@ class VideoQuoteInput(BaseModel):
 
     def selection(self, database):
         requested = {"glm": self.director_choice, "wan": self.video_choice}
+        defaults = read_setting(database, "relay-routing")
         routes = {}
         for role, route, option in available_models(database):
+            if not requested[role] and route == defaults.get(role):
+                requested[role] = option.value
             if requested[role] != option.value:
                 continue
             if role == "wan" and ((option.resolutions and self.resolution not in option.resolutions)
@@ -168,13 +181,19 @@ def get_video_options(database: DatabaseSession) -> VideoOptions:
     if managed and not DEVELOPMENT:
         model = models["wan"]["name"]
     choices = list(available_models(database))
+    defaults = read_setting(database, "relay-routing")
+    selected = {role: choice.value for role, route, choice in choices if defaults.get(role) == route}
+    prices = {} if managed else dict(database.execute(
+        select(PriceRule.resolution, PriceRule.unit_price_fen).where(PriceRule.model_id == model)
+    ).all())
     return VideoOptions(
+        default_director=selected.get("glm", ""), default_video=selected.get("wan", ""), prices=prices,
         directors=[item for role, _, item in choices if role == "glm"],
         videos=[item for role, _, item in choices if role == "wan"],
         video_mode=mode, model_id=model, min_duration_ms=2000, max_duration_ms=45000 if mode == "happywan" else 44997,
-        priced_resolutions=resolutions if managed else list(database.scalars(select(PriceRule.resolution).where(PriceRule.model_id == model))),
+        priced_resolutions=resolutions if managed else list(prices),
         markets=[VideoOption(value=value, label=label) for value, label in MARKETS.items()
-                 if not director.markets or value in director.markets],
+                 if not value or not director.markets or value in director.markets],
         languages=[VideoOption(value=value, label=label) for value, label in LANGUAGES.items()
                    if not director.languages or value in director.languages],
         resolutions=[VideoOption(value=value, label=value.upper()) for value in resolutions],
@@ -257,14 +276,34 @@ def list_video_outputs(
 def get_video_output_download(
     output_id: UUID, response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage,
 ) -> DownloadResponse:
+    output = downloadable_output(database, output_id, user.id)
+    response.headers["Cache-Control"] = "no-store"
+    return DownloadResponse(url=storage.sign_download(output.video_key, output.expires_at))
+
+
+def downloadable_output(database, output_id, owner_id):
     output = database.scalars(output_details().where(
         VideoOutput.id == output_id, VideoOutput.expires_at > datetime.now(UTC), VideoOutput.review != "rejected",
-        Order.owner_id == user.id, Order.status == "settled",
+        Order.owner_id == owner_id, Order.status == "settled",
     )).one_or_none()
     if output is None:
         raise ApiError(404, "VIDEO_OUTPUT_NOT_FOUND", "成片不存在或已过期。")
-    response.headers["Cache-Control"] = "no-store"
-    return DownloadResponse(url=storage.sign_download(output.video_key, output.expires_at))
+    return output
+
+
+@router.post("/outputs/{output_id}/variant", response_class=Response)
+def download_variant(output_id: UUID, database: DatabaseSession, user: CurrentUser, storage: AssetStorage):
+    key = downloadable_output(database, output_id, user.id).video_key
+    database.rollback()
+    try:
+        with TemporaryDirectory(prefix="yumu-export-") as folder:
+            source = Path(folder) / "source.mp4"
+            destination = Path(folder) / "variant.mp4"
+            source.write_bytes(storage.read(key)[0])
+            export_variant(source, destination)
+            return Response(destination.read_bytes(), media_type="video/mp4", headers={"Cache-Control": "no-store"})
+    except (CalledProcessError, MediaValidationError, OSError, ValueError):
+        raise ApiError(422, "EXPORT_FAILED", "处理失败，请重试或下载原视频。") from None
 
 
 def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote: Quote) -> VideoJobResponse:

@@ -13,20 +13,27 @@ export const expiryOf = (output: VideoOutput) => {
 };
 
 /** 先读成文件再触发保存；存储未开放跨域读取时，改为在新标签页打开签名地址。 */
-export async function downloadOutput(output: VideoOutput) {
-    const url = await api.outputDownloadUrl(output.output_id);
-    try {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error("DOWNLOAD_FAILED");
-        const href = URL.createObjectURL(await response.blob());
-        const anchor = document.createElement("a");
-        anchor.href = href;
-        anchor.download = `悦目电商视频-${output.output_id}.mp4`;
-        anchor.click();
-        window.setTimeout(() => URL.revokeObjectURL(href), 10_000);
-    } catch {
-        window.open(url, "_blank", "noopener");
+export async function downloadOutput(output: VideoOutput, variant = false) {
+    let blob: Blob;
+    if (variant) {
+        blob = await api.outputVariant(output.output_id);
+    } else {
+        const url = await api.outputDownloadUrl(output.output_id);
+        try {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error("DOWNLOAD_FAILED");
+            blob = await response.blob();
+        } catch {
+            window.open(url, "_blank", "noopener");
+            return;
+        }
     }
+    const href = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    anchor.download = "悦目电商视频-" + output.output_id + (variant ? "-去重" : "") + ".mp4";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(href), 10_000);
 }
 
 /** undefined 读取中，null 成片不存在或暂时无法读取。 */

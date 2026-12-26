@@ -31,14 +31,14 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
     const output = useOutput(outputId);
     const expiry = output ? expiryOf(output) : null;
     const url = useOutputUrl(expiry?.expired ? null : output?.output_id);
-    const [busy, setBusy] = useState<"download" | "generate" | null>(null);
+    const [busy, setBusy] = useState<"download" | "variant" | "generate" | null>(null);
     const [error, setError] = useState("");
 
-    const perform = async (action: "download" | "generate") => {
+    const perform = async (action: "download" | "variant" | "generate") => {
         setBusy(action);
         setError("");
         try {
-            if (action === "download" && output) await downloadOutput(output);
+            if (action !== "generate" && output) await downloadOutput(output, action === "variant");
             if (action === "generate" && source) await saveNode<GeneratorData>(ctx, source.id, { openReview: crypto.randomUUID() });
         } catch (error: unknown) {
             setError(errorMessage(error));
@@ -72,12 +72,16 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
                     </p>
                 ) : null}
                 {error ? <p role="alert" className="text-destructive">{error}</p> : null}
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                     <Button type="button" size="sm" className={`flex-1 ${primaryAction}`} disabled={!url || !output || !!busy} onClick={() => void perform("download")}>
                         {busy === "download" ? <Spinner /> : <Download />}
-                        下载 MP4
+                        原片下载
                     </Button>
-                    {source && <Button type="button" size="sm" variant="outline" disabled={!source || running || !!busy || !!sourceData.pendingKey} onClick={() => void perform("generate")}>
+                    <Button type="button" size="sm" variant="ghost" disabled={!output || !!busy || !!expiry?.expired}
+                        title="随机删除 5～7 帧，提速并放大 5%，保留原片" onClick={() => void perform("variant")}>
+                        {busy === "variant" ? <Spinner /> : <Download />}去重下载
+                    </Button>
+                    {source && <Button type="button" size="sm" variant="ghost" disabled={running || !!busy || !!sourceData.pendingKey} onClick={() => void perform("generate")}>
                         {busy === "generate" ? <Spinner /> : <RefreshCw />}
                         返回审核
                     </Button>}

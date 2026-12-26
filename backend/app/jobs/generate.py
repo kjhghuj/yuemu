@@ -15,7 +15,7 @@ from app.editing.timeline import Segment
 from app.jobs.policy import model_key
 from app.jobs.publication import publish_delivery
 from app.jobs.queue import JOB_LIFETIME, JobLease, fail_job, hold_for_review, save_checkpoint
-from app.jobs.segments import last_attempt, load_generation, record_result, record_submission, reject_attempt, reserve_attempt, store_plan
+from app.jobs.segments import last_attempt, load_generation, record_result, record_submission, reject_attempt, reserve_attempt
 from app.jobs.settings import WorkerSettings
 from app.media.delivery import GeneratedClip, assemble_delivery, review_generated_clip
 from app.media.intake import MAX_VIDEO_BYTES, MIB, MediaValidationError
@@ -68,13 +68,7 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
     with TemporaryDirectory(prefix="yumu-worker-") as temporary:
         folder = Path(temporary)
         if not segments:
-            save_checkpoint(database, lease, stage="director_analysis", progress=10,
-                            message="正在自动分镜，尚未提交到视频渠道。")
-            try:
-                _prepare_plan(database, lease, services, quote, assets, folder, prefix, deadline,
-                              job.generation_config.get("instruction", ""))
-            except MediaValidationError as error:
-                fail_job(database, lease, message=f"{error} 已全额解冻。")
+            fail_job(database, lease, message="缺少已审核的分镜，请重新预览。已全额解冻。")
             return
 
         current = next((segment for segment in segments if segment.result_key is None), None)
@@ -93,20 +87,6 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
             clips.append(_clip(segment, path, quote))
         output = assemble_delivery(clips, folder / "output.mp4", ratio=quote.ratio, resolution=quote.resolution)
         publish_delivery(database, lease, services.storage, output.path)
-
-
-def _prepare_plan(
-    database: Session, lease: JobLease, services: GenerationServices, quote: Quote, assets: tuple[Asset, ...],
-    folder: Path, prefix: str, deadline: datetime, instruction: str,
-) -> None:
-    plan, references = prepare_plan_media(
-        services, DirectorSettings(quote.market, quote.language, quote.resolution, quote.ratio, quote.brief,
-                                   instruction=instruction, video_mode=quote.video_mode), assets, folder, prefix, deadline,
-    )
-    store_plan(database, lease, plan, references)
-    if all(segment.wan_prompt is not None for segment in plan.segments):
-        save_checkpoint(database, lease, stage="video_generation", progress=35,
-                        message="剪辑方案已保存，等待视频生成。", next_run_at=datetime.now(UTC))
 
 
 def prepare_plan_media(

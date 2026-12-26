@@ -56,7 +56,7 @@ function addGroupItem({ ctx, canvas, target }: PluginMenuProps): PluginMenuItem 
         type: "action",
         title: "添加创作组",
         icon: <Plus />,
-        description: "参考视频、商品图片、SV 电商视频与生成结果",
+        description: "参考视频、商品图片、创作设置、提示词审核与视频生成",
         showLabel: true,
         run: () => ctx.commands.execute(addGroup, { origin: position ? { x: position.x - WORKFLOW_SIZE.width / 2, y: position.y - WORKFLOW_SIZE.height / 2 } : undefined }, { scope: canvas.scope }),
     };

@@ -117,7 +117,7 @@ export default function ProjectsPage() {
                 <StateView>
                     <span className="grid size-12 place-items-center rounded-full bg-muted"><Plus className="size-5" /></span>
                     <p className="text-base font-medium text-foreground">还没有项目</p>
-                    <p>新建项目后会自动生成「参考视频、商品图片、SV 电商视频、生成结果」，上传素材即可开始。</p>
+                    <p>新建项目后会自动生成「参考视频、商品图片、创作设置、提示词审核、视频生成」，上传素材即可开始。</p>
                     <Button className="mt-2" disabled={creating} onClick={() => void create()}><Plus className="size-4" />新建项目</Button>
                 </StateView>
             )}

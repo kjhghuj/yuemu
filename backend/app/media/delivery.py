@@ -1,5 +1,6 @@
 import math
 import os
+import random
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -176,3 +177,24 @@ def _clip_filters(index: int, review: ClipReview, canvas: tuple[int, int]) -> tu
         f"aresample={SAMPLE_RATE}:async=1:first_pts=0,aformat=channel_layouts=stereo,apad,"
         f"atrim=end_sample={samples},asetpts=PTS-STARTPTS[a{index}]",
     )
+
+
+def export_variant(source: Path, destination: Path) -> None:
+    info = validate_encoded_video(source)
+    frames = info.video_frames
+    if not frames:
+        raise MediaValidationError("成片帧数不足。")
+    removed = random.sample(range(1, frames - 1), random.randint(5, 7))
+    select = "+".join(f"eq(n,{n})" for n in removed)
+    filters = (
+        f"select='not({select})',setpts=(PTS-STARTPTS)/1.05,"
+        f"scale=ceil(iw*1.05/2)*2:ceil(ih*1.05/2)*2,crop={info.width}:{info.height},setsar=1"
+    )
+    subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(source),
+        "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-vf", filters,
+        "-fps_mode", "vfr", "-enc_time_base:v", "1:90000", "-c:v", "libx264",
+        "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
+        "-af", "atempo=1.05", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+        str(destination),
+    ], capture_output=True, check=True)

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "悦目电商视频节点：参考视频、商品图片、SV 电商视频与生成结果",
+  "description": "悦目电商视频节点：参考视频、商品图片、创作设置、提示词审核与视频生成",
   "infiniteCanvas": { "id": "yumu-ecommerce", "name": "悦目电商视频", "client": "client.js" },
   "exports": {
     "./*": "./src/*.ts",

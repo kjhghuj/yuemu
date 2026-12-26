@@ -6,7 +6,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 const steps = [
     { icon: Upload, title: "上传素材", description: "拖入一条参考视频和 1～6 张商品图片，第一张作为主图。" },
     { icon: SlidersHorizontal, title: "选择参数", description: "选好市场、语言、清晰度与画幅，可以补充创作要求。" },
-    { icon: Sparkles, title: "一键生成", description: "确认报价后开始生成，进度实时可见，完成即可预览和下载。" },
+    { icon: Sparkles, title: "审核并生成", description: "审核提示词并确认报价后开始生成，进度实时可见，完成即可预览和下载。" },
 ];
 
 const scenes = [
@@ -18,11 +18,11 @@ const scenes = [
 
 const quote = [["视频时长", "20 秒"], ["生成单价", "¥0.20 / 秒"]] as const;
 
-/** 首页里示意画布上的创作组：参考视频与商品图片汇入 SV 电商视频，产出成片。 */
+/** 首页里示意画布上的创作组：参考视频与商品图片汇入 创作设置，产出成片。 */
 function FlowPreview() {
     const card = "rounded-xl border border-border bg-background p-4";
     return (
-        <div aria-hidden className="grid gap-3 rounded-2xl border border-border bg-card p-5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-2">
+        <div aria-hidden className="grid gap-3 rounded-2xl border border-border bg-card p-5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-2">
             <div className="grid gap-3">
                 <div className={card}>
                     <p className="text-sm font-medium">参考视频</p>
@@ -40,22 +40,28 @@ function FlowPreview() {
             </div>
             <ArrowRight className="mx-auto hidden size-5 text-muted-foreground sm:block" />
             <div className={`${card} border-brand/50`}>
-                <p className="text-sm font-medium">SV 电商视频</p>
+                <p className="text-sm font-medium">创作设置</p>
                 <dl className="mt-3 grid gap-1.5 text-xs text-muted-foreground">
                     {[["市场", "菲律宾"], ["语言", "英语"], ["清晰度", "720P"], ["画幅", "9:16"]].map(([label, value]) => (
                         <div key={label} className="flex justify-between gap-4"><dt>{label}</dt><dd className="text-foreground">{value}</dd></div>
                     ))}
                 </dl>
+                <span className="mt-3 flex h-9 items-center justify-center rounded-md bg-brand text-sm font-medium text-on-brand">生成提示词</span>
+            </div>
+            <ArrowRight className="mx-auto hidden size-5 text-muted-foreground sm:block" />
+            <div className={card}>
+                <p className="text-sm font-medium">提示词审核</p>
+                <p className="mt-2 text-xs text-muted-foreground">逐镜编辑 · 与导演对话</p>
                 <p className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs"><span className="text-muted-foreground">预计费用</span><span className="text-sm font-semibold tabular-nums text-foreground">¥4.00</span></p>
-                <span className="mt-3 flex h-9 items-center justify-center gap-2 rounded-md bg-brand text-sm font-medium text-on-brand">一键生成视频</span>
+                <span className="mt-3 flex h-9 items-center justify-center gap-2 rounded-md bg-brand text-sm font-medium text-on-brand">确认生成</span>
             </div>
             <ArrowRight className="mx-auto hidden size-5 text-muted-foreground sm:block" />
             <div className={`${card} flex flex-col items-center justify-center gap-3 text-center`}>
                 <span className="grid size-12 place-items-center rounded-full border border-border bg-muted">
                     <span className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground"><Play className="size-3.5 fill-current" /></span>
                 </span>
-                <p className="text-sm font-medium">生成结果</p>
-                <p className="text-xs text-muted-foreground">预览 · 下载 · 再次生成</p>
+                <p className="text-sm font-medium">视频生成</p>
+                <p className="text-xs text-muted-foreground">预览 · 原片 · 去重下载</p>
             </div>
         </div>
     );

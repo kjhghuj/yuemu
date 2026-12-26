@@ -4,9 +4,9 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import type { CanvasNodeContentProps, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
-import { api, DEFAULT_VIDEO_OPTIONS, type VideoOptions } from "@infinite-canvas/yumu-client";
+import { api, DEFAULT_VIDEO_OPTIONS, formatFen, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput, withImageNotes } from "../lib/generation";
-import { errorMessage, optionsOf, read, save, saveNode, type GeneratorData } from "../lib/node-data";
+import { errorMessage, optionsOf, read, save, saveNode, type GeneratorData, type ReferenceVideoData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { NodeFrame, primaryAction } from "../components/node-frame";
 
@@ -19,8 +19,21 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const patch = (values: Partial<GeneratorData>) => void save<GeneratorData>(ctx, values).catch(e => setError(errorMessage(e)));
-    useEffect(() => { void api.getVideoOptions().then(setOptions).catch(e => setError(errorMessage(e))); }, []);
-    const selected = options?.videos?.find(item => item.value === data.videoChoice);
+    useEffect(() => {
+        let current = true;
+        const refresh = () => void api.getVideoOptions().then(value => {
+            if (current) setOptions(value);
+        }).catch(e => { if (current) setError(errorMessage(e)); });
+        refresh();
+        window.addEventListener("focus", refresh);
+        return () => { current = false; window.removeEventListener("focus", refresh); };
+    }, []);
+    const selected = options?.videos?.find(item => item.value === (data.videoChoice || options?.default_video));
+    const parents = ctx.getConnections().filter(c => c.toNodeId === node.id).map(c => ctx.getNode(c.fromNodeId));
+    const source = parents.find(item => item?.type === TYPES.referenceVideo);
+    const duration = read<ReferenceVideoData>(source).durationMs;
+    const price = selected?.price ?? options?.prices?.[resolution];
+    const amount = price != null && duration ? price * (selected?.unit === "call" ? 1 : Math.ceil(duration / 1000)) : null;
     const resolutions = options?.resolutions.filter(item => !selected?.resolutions.length || selected.resolutions.includes(item.value)) ?? [];
     const ratios = options?.ratios.filter(item => !selected?.ratios.length || selected.ratios.includes(item)) ?? [];
     const valid = resolutions.some(r => r.value === resolution) && ratios.includes(ratio)
@@ -34,7 +47,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             </select>
         </label>;
     }
-    const defaults = { value: "", label: "平台默认" };
+    const defaults = (label?: string) => ({ value: "", label: label ? "默认 · " + label : "平台默认" });
     const voices = ["智能匹配", "活力女声", "温柔女声", "知性女声", "阳光男声", "磁性男声", "专业男声", "自定义"];
     async function generate() {
         setError("");
@@ -48,6 +61,10 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             const input = generationInput(ctx, plan.id);
             if (!input.video_asset_id || !input.image_asset_ids.length) throw new Error("请连接参考视频和商品图，并检查创作设置连线");
             const context = directorContext(input);
+            if (before.director?.edits && before.director.context === context) {
+                await saveNode<GeneratorData>(ctx, plan.id, { openReview: crypto.randomUUID() });
+                throw new Error("有手动修改，请在审核节点重新预览");
+            }
             const preview = await api.directorPreview(withImageNotes(input), ctx.scope.signal);
             const latest = read<GeneratorData>(ctx.getNode(plan.id));
             if (JSON.stringify(input) !== JSON.stringify(generationInput(ctx, plan.id)) || latest.pendingKey ||
@@ -64,15 +81,16 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             <Options theme={theme} label="比例" value={ratio} options={ratios.map(value => ({ value, label: value }))} columns={3} onChange={ratio => patch({ ratio })} />
             {dropdown("目标市场", market, options?.markets ?? [], market => patch({ market }))}
             {dropdown("语言", language, options?.languages ?? [], language => patch({ language }))}
-            {dropdown("视频模型", data.videoChoice ?? "", [defaults, ...options?.videos ?? []], videoChoice => patch({ videoChoice }))}
+            {dropdown("视频模型", data.videoChoice ?? "", [defaults(options?.model_id), ...(options?.videos ?? [])], videoChoice => patch({ videoChoice }))}
             <label className="flex items-center justify-between">口播<Switch checked={!!data.voice} onCheckedChange={voice => patch({ voice })} /></label>
             {data.voice && dropdown("声音类型", data.voiceStyle ?? "智能匹配", voices.map(value => ({ value, label: value })), voiceStyle => patch({ voiceStyle }))}
             {data.voice && data.voiceStyle === "自定义" && <Textarea placeholder="描述音色、情绪和语速" value={data.customVoice ?? ""} onChange={e => patch({ customVoice: e.target.value })} />}
-            {dropdown("导演模型", data.directorChoice ?? "", [defaults, ...options?.directors ?? []], directorChoice => patch({ directorChoice }))}
+            {dropdown("导演模型", data.directorChoice ?? "", [defaults(options?.default_director), ...(options?.directors ?? [])], directorChoice => patch({ directorChoice }))}
             {dropdown("创作预设", "", [{ value: "", label: "选择并填入要求" }, ...["按原片节奏展示商品，保持外观一致", "突出核心卖点与细节特写", "以真实使用场景展示商品"].map(value => ({ value, label: value }))], value => patch({ brief: [data.brief, value].filter(Boolean).join("\n") }))}
             {options && !valid && <p role="alert">请重新选择可用模型和支持的分辨率、比例。</p>}
             <Textarea aria-label="创作要求" placeholder="输入创作要求" value={data.brief ?? ""} onChange={e => patch({ brief: e.target.value })} />
             {error && <p role="alert" className="text-destructive">{error}</p>}
+            {valid && amount != null && <p className="tabular-nums">视频预计费用 {formatFen(amount)} · 以审核报价为准</p>}
             <Button className={primaryAction} disabled={!valid} onClick={() => void generate()}>{busy ? "导演分析中…" : "生成提示词 · 免费"}</Button>
         </fieldset>
     </NodeFrame>;

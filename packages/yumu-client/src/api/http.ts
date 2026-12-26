@@ -64,6 +64,7 @@ export type YumuApi = {
     createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
     listOutputs(): Promise<VideoOutput[]>;
+    outputVariant(id: string): Promise<Blob>;
     outputDownloadUrl(id: string): Promise<string>;
     getWallet(): Promise<Wallet>;
     listTransactions(): Promise<Transaction[]>;
@@ -163,6 +164,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         }),
         getJob: (id) => request("GET", `/videos/jobs/${param(id)}`),
         listOutputs: () => request("GET", "/videos/outputs"),
+        outputVariant: async id => (await requestResponse("POST", "/videos/outputs/" + param(id) + "/variant")).blob(),
         outputDownloadUrl: async (id) => (await request<{ url: string }>("GET", `/videos/outputs/${param(id)}/download`)).url,
         getWallet: () => request("GET", "/wallet"),
         listTransactions: () => request("GET", "/wallet/transactions"),

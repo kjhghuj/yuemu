@@ -157,7 +157,7 @@ def generation_snapshot(database: Session, owner_id: UUID, resolution: str, mark
     director, resolutions, models = generation_options(database, selection)
     if resolution not in resolutions:
         raise ApiError(409, "GENERATION_PAUSED", "当前清晰度已暂停接单，请稍后再试。")
-    if (director.markets and market not in director.markets) or (
+    if (market and director.markets and market not in director.markets) or (
         director.languages and language not in director.languages
     ):
         raise ApiError(422, "DIRECTOR_UNAVAILABLE", "当前导演不支持该市场或语言。")

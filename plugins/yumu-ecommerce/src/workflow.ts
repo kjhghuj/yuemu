@@ -2,10 +2,10 @@ import type { CanvasConnection, CanvasNodeData, Position, ViewportTransform } fr
 import { generator, review, productImages, referenceVideo, result } from "./nodes";
 import { buildNode, connect } from "./lib/node-build";
 
-/** 创作组占位：参考视频与商品图片在左，SV 电商视频居中，生成结果在右，四周留出间距。 */
+/** 创作组占位：参考视频与商品图片在左，创作设置与审核居中，生成结果在右，四周留出间距。 */
 const GAP = 60;
 export const MARGIN = 60;
-/** 生成结果比 SV 电商视频下移一点，连线更顺。 */
+/** 生成结果比 创作设置下移一点，连线更顺。 */
 const OUTPUT_OFFSET = 40;
 /** 创作组之间的间距：「添加创作组」把新组放在已有内容右边，自动布局时各组也按这个间距排开。 */
 export const GROUP_GAP = MARGIN * 2 + 40;
@@ -35,7 +35,7 @@ const inputRank = (node: CanvasNodeData) => {
     return index === -1 ? inputOrder.length : index;
 };
 
-/** 自动布局：SV 电商视频的输入排在左列、自己在中间、生成结果在右列，创作组从左到右依次排开；没连进创作组的节点保持不动。 */
+/** 自动布局：创作设置的输入排在左列、自己在中间、生成结果在右列，创作组从左到右依次排开；没连进创作组的节点保持不动。 */
 export function layoutWorkflow(nodes: readonly CanvasNodeData[], connections: readonly CanvasConnection[]) {
     const placed = new Set<string>();
     const items: Array<{ id: string; x: number; y: number }> = [];

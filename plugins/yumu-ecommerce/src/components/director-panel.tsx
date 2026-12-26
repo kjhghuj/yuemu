@@ -9,6 +9,7 @@ import { api, development, loadRouting, formatFen, type DirectorTurn, type Video
 import { directorContext, generationInput, startJob, withImageNotes } from "../lib/generation";
 import { enableJobSound } from "../lib/jobs";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
+import { TYPES } from "../lib/types";
 import { PromptEditor } from "./prompt-editor";
 import { Spinner } from "./asset-picker";
 import { DirectorSettings } from "./director-settings";
@@ -25,11 +26,11 @@ export function DirectorPopover({ ctx, children, jobActive = false, openPlan }: 
     const request = open ? generationInput(ctx) : null;
     const context = request ? directorContext(request) : "";
     return (
-        <Popover open={!!open} onOpenChange={(value) => setOpen(value ? "chat" : null)}>
+        <Popover open={!!open} onOpenChange={(value) => setOpen(value ? (ctx.node.type === TYPES.review ? "plan" : "chat") : null)}>
             <PopoverTrigger asChild>{children}</PopoverTrigger>
             {/* 锚点在触发器之后挂载，避免 Radix 首次渲染时用临时按钮锚点覆盖节点位置。 */}
             <PopoverAnchor className="pointer-events-none absolute inset-0" />
-            {open && request && <DirectorConversation key={context} ctx={ctx} request={request} context={context}
+            {open && request && <DirectorConversation key={context + (read<GeneratorData>(ctx.node).openReview ?? "")} ctx={ctx} request={request} context={context}
                 initialTab={open} jobActive={jobActive} onClose={() => setOpen(null)} />}
         </Popover>
     );
@@ -178,7 +179,7 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                 const quote = await api.quoteVideo(withImageNotes({ ...current, brief }));
                 signal.throwIfAborted();
                 const latest = read<GeneratorData>(ctx.getNode(ctx.node.id));
-                if (latest.pendingKey || latest.jobId !== data.jobId || latest.director?.preview?.preview_id !== preview.preview_id
+                if (latest.pendingKey || latest.jobId !== data.jobId || latest.director?.edits || latest.director?.preview?.preview_id !== preview.preview_id
                     || directorContext(generationInput(ctx)) !== context || quote.model_id !== preview.segments[0].parameters.model
                     || quote.video_mode !== preview.video_mode) throw new Error("素材、模型或方案有变化，请重新预览。");
                 if (quote.total_fen !== preview.estimated_fen) {
@@ -264,10 +265,9 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
         setError("");
         setNotice("导演设置已保存。");
         if (!changed) return;
-        setDraft((value) => ({ ...value, preview: undefined }));
+        setDraft((value) => ({ ...value, edits: undefined, preview: undefined }));
         const saved = read<GeneratorData>(ctx.getNode(ctx.node.id)).director;
-        // 保留已采用的编号，让生成节点明确要求重新预览，而不是静默改为自动分镜。
-        if (saved?.preview) await save<GeneratorData>(ctx, { director: { ...saved, preview: undefined } }, scope).catch(() => {
+        if (saved?.preview) await save<GeneratorData>(ctx, { director: { ...saved, edits: undefined, preview: undefined } }, scope).catch(() => {
             if (!scope.aborted) setError("未能清除节点的旧预览，请重新预览后再生成。");
         });
     }
@@ -406,9 +406,12 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                         <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1 py-3">
                             <label className="block space-y-1.5 text-sm font-medium">
                                 <span>创作要求</span>
-                                <Textarea className="max-h-44 min-h-24 overflow-y-auto text-sm leading-relaxed" readOnly={locked}
+                                <Textarea className="max-h-44 min-h-24 overflow-y-auto text-sm leading-relaxed" readOnly={locked || !!draft.edits}
                                     value={draft.brief} placeholder="对话后会整理到这里，也可直接填写。"
-                                    onChange={(event) => { setDraft({ ...draft, brief: event.target.value, edits: undefined, preview: undefined }); setNotice(""); }} />
+                                    onChange={(event) => { const next = { ...draft, brief: event.target.value, edits: undefined, preview: undefined };
+                                        setDraft(next);
+                                        void save<GeneratorData>(ctx, { director: next }).catch(e => setError(errorMessage(e)));
+                                        setNotice(""); }} />
                             </label>
                             <div className="flex flex-wrap items-center gap-2">
                                 <h3 className="mr-auto text-sm font-medium">{target} {whole ? "全片" : "分镜"}提示词</h3>
@@ -428,6 +431,14 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
                                 {whole ? "全片一次生成，@视频1 为完整无声参考视频，@图1 为商品主图。" : "每段单独使用。视频 1 为对应的无声片段，图片 1 为商品主图，段内时间从零开始。"}
                                 {preview.estimated_fen == null ? "预览时未定价，可在后台「价格管理」设置后获取报价。" : `预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
                             </p>}
+                            {preview?.preview_id && <details className="break-all text-xs" style={{ color: theme.node.muted }}>
+                                <summary className="cursor-pointer">核对素材与参数 · 主图及辅图 {request.image_asset_ids.length} 张</summary>
+                                <p>预览编号 {preview.preview_id}</p>
+                                <p>参考视频 {request.video_asset_id}</p>
+                                {request.image_asset_ids.map((id, i) => <p key={id}>{i ? "辅图 " + i : "主图"} · {id}</p>)}
+                                <p>{request.market || "未指定市场"} · {request.language} · {request.resolution} · {request.ratio}</p>
+                                <p>导演 {request.director_choice || model || "平台默认"} · 视频 {target}</p>
+                            </details>}
                             {preview?.warnings.map((warning, index) => <p key={index} className="text-xs" style={{ color: theme.node.muted }}>{warning}</p>)}
                             {preview?.segments.some((segment) => segment.issue?.includes("口播")) &&
                                 <Button type="button" size="sm" variant="ghost" disabled={locked || !!message} onClick={() => void run("preview", true)}>
