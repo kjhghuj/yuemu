@@ -25,6 +25,8 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
         canvas ? "data-highlighted:bg-black/5 dark:data-highlighted:bg-white/10" : "data-highlighted:bg-accent",
     );
     return (
+        <>
+            {!canvas && <Link to="/membership" className="hidden max-w-40 items-center gap-1 px-2 text-xs xl:flex"><Badge className="size-3.5" style={{color:member?.color}} /><span className="truncate">{member ? member.name + " · 续费" : "开通会员"}</span></Link>}
         <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
                 <button
@@ -37,9 +39,6 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                         canvas ? !user.avatar_url && "bg-primary text-primary-foreground" : "flex w-auto items-center gap-1 rounded-l-none px-2.5 hover:bg-current/10",
                     )}
                 >
-                    {!canvas && <span className="mr-1 hidden items-center gap-1 text-xs font-medium xl:flex">
-                        <Badge className="size-3.5" style={{color:member?.color}} />{member?.name ?? (user.is_admin ? "管理员" : "个人账号")}
-                    </span>}
                     {user.avatar_url
                         ? <img src={user.avatar_url} alt="" className={canvas ? "size-full object-cover" : "size-5 rounded-full object-cover"} />
                         : canvas ? (user.nickname || user.email).slice(0, 1).toUpperCase() : <User className="size-4" />}
@@ -86,5 +85,6 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                 </DropdownMenu.Content>
             </DropdownMenu.Portal>
         </DropdownMenu.Root>
+        </>
     );
 }

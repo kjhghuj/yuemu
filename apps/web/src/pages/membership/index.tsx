@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Crown, Gem, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -28,6 +28,10 @@ function Benefits({ terms }: { terms: MemberTerms }) {
 export default function MembershipPage() {
     const user = useAuthStore(s => s.user);
     const [account, setAccount] = useState<Account>();
+    const location = useLocation();
+    useEffect(() => {
+        if (account && location.hash === "#redeem-member") document.getElementById("redeem-member")?.focus();
+    }, [account, location]);
     const [code, setCode] = useState("");
     const [busy, setBusy] = useState(false);
     const [preview, setPreview] = useState<Preview>();
@@ -59,7 +63,7 @@ export default function MembershipPage() {
             await api.service("/membership/confirm", { ...p.intent, request:p.request, receipt:p.receipt });
         } catch (e) {
             if (e instanceof ApiError && e.status < 500) {
-                if (e.status === 409) setPreview(undefined);
+                if (e.status === 409) reload(n => n + 1);
                 throw e;
             }
             const result = await api.service<{id:string|null}>("/membership/requests/" + p.request);
@@ -88,16 +92,18 @@ export default function MembershipPage() {
                 · 基数 {formatFen(part.basis)} · 抵扣 {formatFen(part.amount)} {!part.basis && "赠送期将失效，抵扣为零"}
             </p>)}
             <p>换级结清 {formatFen(r.offset)} · 专用余额 {formatFen(r.before)} · 共抵扣 {formatFen(r.used)} · 专用余额结余 {formatFen(r.after)}</p>
+            <p>退款及会员码撤销须提交申请，由管理员审核。已使用的优惠将作为审核参考，退款按原支付比例退回。</p>
             <p className="font-medium">钱包支付 {formatFen(r.cash)} · 支付后余额 {formatFen(r.wallet)}</p>
-            {r.wallet < 0 ? <Button asChild><Link to="/recharge">余额不足，去充值</Link></Button> :
+            {r.wallet < 0 ? <Button asChild><Link to="/recharge" target="_blank" rel="noopener">还差 {formatFen(-r.wallet)}，去充值</Link></Button> :
                 <Button disabled={busy} onClick={() => void run(() => confirm(preview))}>确认{r.operation}</Button>}
+            <Button variant="ghost" disabled={busy} onClick={() => estimate(preview.intent)}>重新试算</Button>
             <Button variant="ghost" disabled={busy} onClick={() => setPreview(undefined)}>取消</Button>
         </section>}
         <section className="space-y-3 rounded-xl bg-muted/60 p-5">
             {account.current ? <Benefits terms={account.current} /> : <h2>普通用户</h2>}
             {account.ends && <p>有效期至 {date(account.ends)}（北京时间）</p>}
             <p>会员专用余额 {formatFen(account.credit)} · 仅抵扣会员费，手动续费</p>
-            <div className="flex flex-wrap gap-2"><Input className="max-w-xs" placeholder="输入会员码" autoComplete="off" value={code} onChange={e => {setCode(e.target.value); setPreview(undefined);}} />
+            <div className="flex flex-wrap gap-2"><Input id="redeem-member" className="max-w-xs" placeholder="输入会员码" autoComplete="off" value={code} onChange={e => {setCode(e.target.value); setPreview(undefined);}} />
                 <Button disabled={busy || !code.trim()} variant="outline" onClick={() => estimate({code:code.trim()})}>预览兑换</Button>
                 <Button variant="ghost" asChild><Link to="/recharge#redeem-code">兑换充值码</Link></Button></div>
         </section>
@@ -114,7 +120,7 @@ export default function MembershipPage() {
             <summary className="cursor-pointer">{o.terms.name} · {o.receipt.source}{o.receipt.operation} · {o.state} · 已省 {formatFen(o.saved)} · {date(o.ends)} 到期</summary>
             <p className="my-2">{o.id} · 钱包支付 {formatFen(o.receipt.cash)} · 抵扣 {formatFen(o.receipt.used)} · {date(o.starts)} 生效</p>
             <Benefits terms={o.terms} />
-            {o.refund ? <p>{o.refund.status} {o.refund.decision}</p> : <Button variant="ghost" disabled={busy} onClick={() => {
+            {o.refund ? <p>{o.refund.status} {o.refund.decision} {o.refund.status === "已退款" && "钱包 " + formatFen(o.refund.cash ?? 0) + " · 专用余额 " + formatFen(o.refund.special ?? 0)}</p> : <Button variant="ghost" disabled={busy} onClick={() => {
                 const reason = window.prompt("请填写退款或撤销原因，提交后由管理员审核");
                 if (reason?.trim()) void run(async () => {
                     await api.service("/membership/orders/" + o.id + "/refund", {reason});

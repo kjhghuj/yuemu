@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Bell, Gift, X } from "lucide-react";
-import { Dialog } from "radix-ui";
+import { Dialog, DropdownMenu } from "radix-ui";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuthStore, useSiteStore } from "@infinite-canvas/yumu-client";
@@ -18,7 +18,15 @@ export function Notifications() {
     const list = messages.filter(row => tab === "全部" || row.category === tab);
     const read = (keys: string[]) => void mark(keys, "seen").catch(() => toast.error("消息已失效或保存失败，请重试"));
     return <>
-        <Link className={iconButton} to="/recharge#redeem-code" title="兑换余额" aria-label="兑换余额"><Gift className="size-4" /></Link>
+        <DropdownMenu.Root>
+            <DropdownMenu.Trigger className={iconButton} title="兑换" aria-label="兑换"><Gift className="size-4" /></DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+                <DropdownMenu.Content className="z-50 rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-lg" sideOffset={8}>
+                    <DropdownMenu.Item asChild><Link className="block rounded px-3 py-2 outline-none data-highlighted:bg-accent" to="/recharge#redeem-code">兑换充值码</Link></DropdownMenu.Item>
+                    <DropdownMenu.Item asChild><Link className="block rounded px-3 py-2 outline-none data-highlighted:bg-accent" to="/membership#redeem-member">兑换会员码</Link></DropdownMenu.Item>
+                </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+        </DropdownMenu.Root>
         <Dialog.Root key={user.id} onOpenChange={open => {
             setDetail("");
             setSnapshot([]);
