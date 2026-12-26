@@ -12,6 +12,7 @@ export function Notifications() {
     const { messages, failed, refresh, mark } = useSiteStore();
     const [tab, setTab] = useState("全部");
     const [detail, setDetail] = useState("");
+    const [snapshot, setSnapshot] = useState<string[]>([]);
     if (!user) return null;
     const unread = messages.filter(row => !row.seen).length;
     const list = messages.filter(row => tab === "全部" || row.category === tab);
@@ -20,7 +21,10 @@ export function Notifications() {
         <Link className={iconButton} to="/recharge#redeem-code" title="兑换余额" aria-label="兑换余额"><Gift className="size-4" /></Link>
         <Dialog.Root key={user.id} onOpenChange={open => {
             setDetail("");
-            if (open) void refresh();
+            setSnapshot([]);
+            if (open) void refresh().then(() => {
+                if (user.id === useAuthStore.getState().user?.id) setSnapshot(useSiteStore.getState().messages.map(m => m.key));
+            });
         }}>
             <Dialog.Trigger className={iconButton} aria-label={`消息通知，${unread} 条未读`}>
                 <Bell className="size-4" />
@@ -31,12 +35,12 @@ export function Notifications() {
                 <Dialog.Content aria-describedby={undefined} className="fixed inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-auto rounded-t-xl border bg-popover p-4 text-sm text-popover-foreground shadow-lg sm:inset-auto sm:right-4 sm:top-16 sm:w-96 sm:rounded-xl">
                     <div className="flex items-center gap-3">
                         <Dialog.Title className="mr-auto font-semibold">消息中心</Dialog.Title>
-                        <button onClick={() => read(list.filter(r => !r.seen).map(r => r.key))}>全部已读</button>
+                        <button disabled={!snapshot.length} onClick={() => read(list.filter(r => !r.seen && snapshot.includes(r.key)).map(r => r.key))}>全部已读</button>
                         <Dialog.Close className={iconButton} aria-label="关闭"><X className="size-4" /></Dialog.Close>
                     </div>
                     <div className="my-3 flex gap-2">{["全部","公告","作品","账户","会员"].map(name =>
                         <button key={name} className="rounded px-2 py-1 hover:bg-accent aria-pressed:bg-accent" aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>
-                    {failed ? <button onClick={() => void refresh()}>读取失败，点击重试</button> : !list.length && <p className="py-8 text-center text-muted-foreground">暂无消息</p>}
+                    {failed ? <button onClick={() => void refresh().then(() => setSnapshot(useSiteStore.getState().messages.map(m => m.key)))}>读取失败，点击重试</button> : !list.length && <p className="py-8 text-center text-muted-foreground">暂无消息</p>}
                     {list.map(row => <section key={row.key} className="border-t py-3">
                         <button className="w-full text-left" aria-expanded={detail === row.key} onClick={() => {
                             setDetail(detail === row.key ? "" : row.key);

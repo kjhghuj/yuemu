@@ -29,6 +29,11 @@ def record_movement(
 
 
 def canvas_movement(database, run, kind):
+    if kind in ("consume", "unfreeze"):
+        from app.database.messages import notify
+        title = "画布生成完成" if kind == "consume" else "画布任务结束，已解冻"
+        notify(database, run.owner_id, f"canvas:{run.id}:{kind}", "作品", title,
+               f"{run.config['display']} · {run.id}", "/canvas")
     if DEVELOPMENT:
         return
     wallet = lock_wallet(database, run.owner_id)

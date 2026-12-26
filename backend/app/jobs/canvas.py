@@ -115,6 +115,12 @@ def execute(run, services, token, confirm_submission):
     return results if kind == "image" else results[0]
 
 
+def review_notice(db, run):
+    from app.database.messages import notify
+    notify(db, run.owner_id, f"canvas:{run.id}:review", "作品", "画布任务待核账",
+           f"任务 {run.id} 正在人工核对，请勿重复提交。", "/canvas")
+
+
 def run_canvas(engine, services):
     with Session(engine, expire_on_commit=False) as db:
         lock_catalog(db)
@@ -133,6 +139,7 @@ def run_canvas(engine, services):
             token = channel_token(db, run.config["group"], run.config["endpoint"])
         except ApiError as error:
             run.status, run.message = "review", error.detail.message
+            review_notice(db, run)
             db.commit()
             return True
         if run.status == "queued":
@@ -165,6 +172,8 @@ def run_canvas(engine, services):
         if row.status not in ("submitting", "waiting"):
             return True
         row.status, row.message, row.result, row.upstream_id = status, message, result, upstream
+        if status == "review":
+            review_notice(db, row)
         if status == "waiting":
             row.available_at = datetime.now(UTC) + timedelta(seconds=services.settings.poll_seconds)
         if status in ("completed", "failed"):

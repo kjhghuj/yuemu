@@ -4,7 +4,8 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
+from app.database.messages import notify
 
 from app.config import DEVELOPMENT
 from app.billing.wallets import canvas_movement, lock_wallet, record_movement
@@ -129,10 +130,6 @@ def hold_for_review(database: Session, lease: JobLease, *, message: str) -> None
     with database.begin():
         job, _ = lock_leased_job(database, lease)
         mark_review(job, message)
-
-
-from sqlalchemy.orm import object_session
-from app.database.messages import notify
 
 
 def mark_review(job: VideoJob, message: str) -> None:
