@@ -4,6 +4,7 @@ node_modules/
 .pnpm-store/
 .env*
 !.env.example
+!backend/.env.production.example
 data/
 *.log
 *.tsbuildinfo
