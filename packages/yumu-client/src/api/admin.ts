@@ -45,13 +45,13 @@ type Attempt = {
     message: string | null;
     estimated_fen: number | null;
     estimated_retry_fen: number | null;
-    review: { decision: string; technical?: string[]; manual_approval?: boolean } | null;
+    review: { decision: string; technical?: string[] } | null;
 };
 export type JobDetails = {
     review_messages: (string | null)[];
-    segments: { id: string; ordinal: number; start_ms: number; end_ms: number; saved: boolean; attempts: Attempt[] }[];
+    segments: { id: string; ordinal: number; start_ms: number; end_ms: number; attempts: Attempt[] }[];
 };
-export type JobDecision = { action: "release" } | { action: "approve_segment"; attempt_id: string }
+export type JobDecision = { action: "release" }
     | { action: "resume_task"; attempt_id: string; task_id: string };
 export type OrderCosts = { director_fen: number; storage_fen: number; platform_fen: number; attempts: Record<string, number> };
 export type OrderReport = {
@@ -66,7 +66,6 @@ export type OrderReport = {
 };
 export type JobOperations = {
     details(id: string): Promise<JobDetails>;
-    segmentUrl(id: string, segment: string): Promise<string>;
     review(id: string, body: JobDecision): Promise<void>;
     order(id: string): Promise<OrderReport>;
     reconcile(id: string, costs: OrderCosts): Promise<OrderReport>;

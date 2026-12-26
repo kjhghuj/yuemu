@@ -204,7 +204,6 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         listJobs: () => request("GET", "/admin/videos/jobs"),
         jobs: {
             details: (id) => request("GET", `/admin/videos/jobs/${param(id)}`),
-            segmentUrl: async (id, segment) => (await request<{ url: string }>("GET", `/admin/videos/jobs/${param(id)}/segments/${param(segment)}/url`)).url,
             review: (id, body) => request("POST", `/admin/videos/jobs/${param(id)}/review`, body),
             order: (id) => request("GET", `/admin/orders/${param(id)}`),
             reconcile: (id, costs) => request("PUT", `/admin/orders/${param(id)}/costs`, costs),

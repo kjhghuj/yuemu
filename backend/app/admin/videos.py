@@ -68,7 +68,6 @@ class SegmentInfo(BaseModel):
     ordinal: int
     start_ms: int
     end_ms: int
-    saved: bool
     attempts: list[Attempt]
 
 
@@ -78,7 +77,7 @@ class JobInfo(BaseModel):
 
 
 class ReviewDecision(BaseModel):
-    action: Literal["release", "approve_segment", "resume_task"]
+    action: Literal["release", "resume_task"]
     attempt_id: UUID | None = None
     task_id: str | None = None
 
@@ -125,7 +124,7 @@ def get_job(job_id: UUID, database: DatabaseSession) -> JobInfo:
         if segment.id not in segments:
             segments[segment.id] = SegmentInfo(
                 id=segment.id, ordinal=segment.ordinal, start_ms=segment.start_ms, end_ms=segment.end_ms,
-                saved=segment.result_key is not None, attempts=[],
+                attempts=[],
             )
         if attempt:
             info = Attempt.model_validate(attempt, from_attributes=True)
@@ -134,21 +133,6 @@ def get_job(job_id: UUID, database: DatabaseSession) -> JobInfo:
             segments[segment.id].attempts.append(info)
     return JobInfo(review_messages=plan.outline.get("review_messages", []) if plan else [],
                    segments=list(segments.values()))
-
-
-@router.get("/jobs/{job_id}/segments/{segment_id}/url")
-def preview_segment(
-    job_id: UUID, segment_id: UUID, database: DatabaseSession, admin: Admin, storage: AssetStorage,
-) -> DownloadResponse:
-    job = database.get(VideoJob, job_id)
-    segment = database.get(VideoSegment, segment_id)
-    if (job is None or job.status != "review" or segment is None or segment.job_id != job.id
-            or not segment.result_key or job.created_at + JOB_LIFETIME <= datetime.now(UTC)):
-        raise ApiError(404, "SEGMENT_UNAVAILABLE", "待审核片段不可用。")
-    url = storage.sign_download(segment.result_key, job.created_at + JOB_LIFETIME)
-    audit(database, admin, "预览待核查片段", str(segment_id))
-    database.commit()
-    return DownloadResponse(url=url)
 
 
 @router.post("/jobs/{job_id}/review", status_code=204, response_model=None)
@@ -160,24 +144,17 @@ def resolve_review(job_id: UUID, body: ReviewDecision, database: DatabaseSession
     if body.action == "release":
         release_order(database, job, now, status="failed", message="人工核查未通过，已全额解冻。", reviewed=True)
     else:
-        row = database.execute(
-            select(VideoSegment, ProviderAttempt).join(ProviderAttempt)
+        attempt = database.scalar(
+            select(ProviderAttempt).join(VideoSegment)
             .where(VideoSegment.job_id == job.id, VideoSegment.ordinal == job.current_segment)
             .order_by(ProviderAttempt.number.desc()).limit(1)
-        ).one_or_none()
-        if row is None or row[1].id != body.attempt_id:
+        )
+        if attempt is None or attempt.id != body.attempt_id:
             raise ApiError(409, "ATTEMPT_CHANGED", "请核对本次分段调用记录。")
-        segment, attempt = row
-        if body.action == "resume_task":
-            if (attempt.status not in ("unknown", "submitted") or not TASK_ID.fullmatch(body.task_id or "")
-                    or attempt.task_id and attempt.task_id != body.task_id):
-                raise ApiError(422, "INVALID_TASK", "请核对提交状态和供应商任务号。")
-            attempt.task_id, attempt.status, attempt.message = body.task_id, "submitted", None
-        elif (attempt.review or {}).get("decision") == "review" and segment.result_key:
-            segment.tail_confirmed = True
-            attempt.review = {**attempt.review, "manual_approval": True}
-        else:
-            raise ApiError(409, "SEGMENT_NOT_READY", "该分段没有待审核的候选成片。")
+        if (attempt.status not in ("unknown", "submitted") or not TASK_ID.fullmatch(body.task_id or "")
+                or attempt.task_id and attempt.task_id != body.task_id):
+            raise ApiError(422, "INVALID_TASK", "请核对提交状态和供应商任务号。")
+        attempt.task_id, attempt.status, attempt.message = body.task_id, "submitted", None
         job.status, job.available_at, job.step_failures = "queued", now, 0
         job.message = "人工核查通过，等待继续。"
     audit(database, admin, f"处理异常任务 {body.action}", str(job_id))

@@ -15,11 +15,9 @@ type Props = { job: AdminVideoJob; orderId: string; operations: JobOperations; o
 
 export function JobDialog({ job, orderId, operations, onClose }: Props) {
     const { busy, run } = useAdminAction();
-    const [preview, setPreview] = useState("");
-    const [played, setPlayed] = useState(false);
     const [task, setTask] = useState("");
     const [reason, setReason] = useState("");
-    const [confirm, setConfirm] = useState<"release" | "refund" | "resume" | "approve">();
+    const [confirm, setConfirm] = useState<"release" | "refund" | "resume">();
     const load = useCallback(async () => {
         const [details, order] = await Promise.all([operations.details(job.job_id), operations.order(orderId)]);
         return { ...details, order };
@@ -34,9 +32,6 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
         refund: { label: `退回余额 ${formatFen(order?.charged_fen ?? 0)}`, execute: () => operations.refund(orderId, reason.trim()) },
         resume: { label: "绑定任务号并续查", execute: () => operations.review(job.job_id, {
             action: "resume_task", attempt_id: last!.id, task_id: last?.task_id || task.trim(),
-        }) },
-        approve: { label: "片尾可裁切，审核通过", execute: () => operations.review(job.job_id, {
-            action: "approve_segment", attempt_id: last!.id,
         }) },
     };
     return (
@@ -75,7 +70,6 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
                                                 <p>第 {attempt.number} 次 · {statuses[attempt.status] ?? attempt.status} · {attempt.task_id ?? "无供应商任务号"}</p>
                                                 {attempt.message && <p>{attempt.message}</p>}
                                                 {attempt.review?.technical?.map((text, i) => <p key={i}>{text}</p>)}
-                                                {attempt.review?.manual_approval && <p>人工审核通过</p>}
                                                 <p>渠道采购估算 {attempt.estimated_fen == null ? "待核对" : formatFen(attempt.estimated_fen)}</p>
                                                 {attempt.estimated_retry_fen != null && <p>预计重做费用 {formatFen(attempt.estimated_retry_fen)}</p>}
                                             </div>
@@ -112,14 +106,6 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
                                     <Input id="provider-task" value={task} onChange={(e) => setTask(e.target.value)} />
                                 </Field>
                                 <Button disabled={!task.trim()} onClick={() => setConfirm("resume")}>{actions.resume.label}</Button>
-                            </>}
-                            {!job.expired && segment?.saved && last?.review?.decision === "review" && <>
-                                <Button variant="outline" onClick={() => void run(async () => {
-                                    setPreview(await operations.segmentUrl(job.job_id, segment.id));
-                                }, "已获取片段")}>预览第 {segment.ordinal} 段</Button>
-                                {preview && <video className="max-h-64 w-full" src={preview} controls onPlaying={() => setPlayed(true)}
-                                    onError={() => { setPlayed(false); setPreview(""); }} />}
-                                <Button disabled={!played} onClick={() => setConfirm("approve")}>{actions.approve.label}</Button>
                             </>}
                             <Button variant="destructive" onClick={() => setConfirm("release")}>{actions.release.label}</Button>
                         </>}

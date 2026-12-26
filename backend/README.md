@@ -171,7 +171,7 @@ Worker 先保存导演方案和无声参考片，按任务快照向 HappyWan 整
 以下路径使用 `/api/v1/admin` 前缀和有效的管理员会话。
 
 - `GET /overview` 按北京时间统计当日充值、扣款、退款、已核对模型成本、待核对订单数和成功率，同时展示当前任务状态、延迟和过期租约数。成功率按当日结束的订单计算。成本归入订单结束日，退款归入冲正日。当日仍有订单待核算时毛利为空。
-- `GET /videos/jobs` 返回订单号、任务状态和租约，`GET /videos/jobs/{id}` 返回分段与调用记录。对核查中的任务可用 `GET /videos/jobs/{id}/segments/{segment_id}/url` 预览。向 `POST /videos/jobs/{id}/review` 提交 action。核对供应商回执后用 `resume_task`、`attempt_id` 和 `task_id` 续查，确认内容及裁尾安全后用 `approve_segment` 和 `attempt_id` 放行。无法交付时用 `release` 结束任务并解冻。
+- `GET /videos/jobs` 返回订单号、任务状态和租约，`GET /videos/jobs/{id}` 返回分段与调用记录。向 `POST /videos/jobs/{id}/review` 提交 action。核对供应商回执后用 `resume_task`、`attempt_id` 和 `task_id` 续查。无法交付时用 `release` 结束任务并解冻。
 - `GET /videos/outputs` 查询成片，`GET /videos/outputs/{id}/url` 签发预览地址。`POST /videos/outputs/{id}/review` 提交 approved 布尔值。驳回后停止签发用户下载和封面地址，已签发的地址仍可用至过期。
 - `GET /orders/{id}` 读取收入、退款、成本和毛利。订单结束后按实际账单向 `PUT /orders/{id}/costs` 提交导演总费用 director_fen、存储和流量 storage_fen、平台手续费 platform_fen 及 attempts 字典。字典必须包含每次视频模型 调用编号及费用，含失败和重做，免费调用填 0。金额均为整数分，更正时整单替换。未核对前订单成本和毛利为空。
 - `POST /orders/{id}/refund` 提交 reason，对已结算订单全额退回站内余额。冲正单独记账，保留原订单、扣款和成片审核状态。重复请求返回已退款的结果。
