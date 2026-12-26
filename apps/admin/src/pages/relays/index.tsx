@@ -43,7 +43,7 @@ export default function RelaysPage() {
                 <h1 className="text-xl font-semibold">模型中转站</h1>
                 <p className="mt-1 text-sm text-muted-foreground">分别配置渠道密钥与模型。开发环境可以试用已分类的模型，测试和生产只提供已发布模型。</p>
             </div>
-            <nav className="flex gap-4 border-b border-border">
+            <nav className="flex flex-wrap gap-4 border-b border-border">
                 {rows.map((item, i) => (
                     <button key={item.id} disabled={busy} aria-pressed={index === i} className="border-b-2 border-transparent py-2 text-sm text-muted-foreground aria-pressed:border-primary aria-pressed:text-foreground"
                         onClick={() => { setIndex(i); setFilter(""); setNotice(""); setModelId(""); }}>
@@ -53,6 +53,18 @@ export default function RelaysPage() {
             </nav>
             <p role="status" className="text-sm">{notice}</p>
             {row && <fieldset disabled={busy} className="min-w-0 space-y-5">
+                <div className="flex flex-wrap items-end gap-3">
+                    <label className="space-y-2 text-sm">分组名
+                        <Input value={row.name} onChange={(e) => patch({ name: e.target.value })} />
+                    </label>
+                    <Button variant="outline" onClick={() => void run(async () => {
+                        const created = await relayRequest<Relay>("/admin/relays?provider=" + row.provider, {});
+                        setRows([...rows, created]);
+                        setIndex(rows.length);
+                        setFilter("");
+                        setModelId("");
+                    })}><Plus />为本站新增密钥分组</Button>
+                </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                     <label className="space-y-2 text-sm">服务地址
                         <Input value={row.endpoint} onChange={(e) => patch({ endpoint: e.target.value })} />
@@ -87,7 +99,13 @@ export default function RelaysPage() {
                                 <td><select className="bg-background" aria-label="模型能力" value={m.capability} onChange={(e) => {
                                     const capability = e.target.value as RelayModel["capability"];
                                     change(m, { capability, unit: capability === "image" ? "image" : capability === "video" ? "second" : "call", published: false });
-                                }}>{Object.entries(types).map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select></td>
+                                }}>{Object.entries(types).map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select>
+                                    {row.provider === "beeftv" && m.capability === "audio" &&
+                                        <select className="bg-background" aria-label="音频操作" value={m.audio_mode || "synthesize"}
+                                            onChange={(e) => change(m, { audio_mode: e.target.value as RelayModel["audio_mode"] })}>
+                                            <option value="synthesize">语音合成</option><option value="generate">音乐生成</option>
+                                        </select>}
+                                </td>
                                 <td><select className="bg-background" aria-label="计费单位" value={m.unit} onChange={(e) => change(m, { unit: e.target.value as RelayModel["unit"] })}>
                                     <option value="call">次</option>{m.capability === "image" && <option value="image">张</option>}{m.capability === "video" && <option value="second">秒</option>}
                                 </select></td>

@@ -3,6 +3,8 @@ import type { StorageAdapter } from "@infinite-canvas/shared/storage";
 import { canvasDocumentSchema, type CanvasDocument } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { StorageError } from "@infinite-canvas/shared/storage-data";
 import { createBrowserStorage } from "@infinite-canvas/workbench/services/storage/browser";
+import { apiBase, mockMode } from "../api";
+import { getToken } from "../stores/auth";
 import { api, ApiError, type Project } from "../api";
 import { useAuthStore } from "../stores/auth";
 
@@ -19,6 +21,33 @@ const toDocument = ({ id, title, created_at, updated_at, document }: Project): C
 
 export function createYumuStorage(): StorageAdapter {
     const local = createBrowserStorage();
+    function media(collection: "media" | "images"): StorageAdapter["media"] {
+        const store = local[collection];
+        async function request(key: string, blob?: Blob) {
+            const token = getToken();
+            const response = await fetch(apiBase + "/canvas-media/" + encodeURIComponent(key), {
+                method: blob ? "PUT" : "GET", body: blob,
+                headers: token ? { Authorization: "Bearer " + token } : {},
+            });
+            if (!response.ok || token !== getToken()) throw new CloudStorageError();
+            return response;
+        }
+        return {
+            async getItem<T>(key: string) {
+                if (mockMode) return store.getItem<T>(key);
+                return await (await request(key)).blob() as T;
+            },
+            async setItem<T>(key: string, value: T) {
+                if (mockMode) return store.setItem(key, value);
+                if (!(value instanceof Blob)) throw new StorageError("STORAGE_INVALID");
+                await request(key, value);
+                return value;
+            },
+            removeItem: (key) => store.removeItem(key),
+            clear: () => store.clear(),
+            iterate: (iterator) => store.iterate(iterator),
+        };
+    }
     const versions = new Map<string, number>();
     function remember(project: Project) {
         versions.set(project.id, Math.max(project.version, versions.get(project.id) ?? 0));
@@ -41,6 +70,7 @@ export function createYumuStorage(): StorageAdapter {
     }
     return {
         ...local,
+        images: media("images"), media: media("media"),
         projects: {
             persistViewport: true,
             async createProject(title) {

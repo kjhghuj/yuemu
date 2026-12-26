@@ -9,6 +9,7 @@ from app.config import DEVELOPMENT, ENVIRONMENT
 
 from app.admin import access, accounts, finance, generation, site, videos
 
+from app.api.canvas_media import router as media_router
 from app.api.canvas_runs import router as runs_router
 from app.api.relays import router as relay_router
 from app.api.assets import router as assets_router
@@ -52,6 +53,9 @@ app = FastAPI(
     redoc_url=None,
 )
 if DEVELOPMENT:
+    from app.storage.disk import router as local_router
+    app.include_router(local_router, prefix=API_PREFIX)
+
     @app.middleware("http")
     async def local_only(request: Request, call_next):
         # 免登录接口只允许本机和本环境的页面访问，拒绝跨站请求。
@@ -74,6 +78,7 @@ register_error_handlers(app)
 app.include_router(health_router, prefix=API_PREFIX)
 app.include_router(auth_router, prefix=API_PREFIX)
 app.include_router(projects_router, prefix=API_PREFIX)
+app.include_router(media_router, prefix=API_PREFIX)
 app.include_router(runs_router, prefix=API_PREFIX)
 app.include_router(relay_router, prefix=API_PREFIX)
 app.include_router(assets_router, prefix=API_PREFIX)

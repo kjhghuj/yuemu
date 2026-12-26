@@ -1,9 +1,11 @@
 """平台渠道目录。仅后台可维护密钥，画布按公开名称选择模型。"""
 from typing import Literal
+from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter
 from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.admin.access import Admin, audit
@@ -12,7 +14,7 @@ from app.auth.session import CurrentUser
 from app.config import DEVELOPMENT
 from app.database.models import SystemSetting
 from app.database.session import DatabaseSession
-from app.jobs.policy import model_cipher, read_setting
+from app.jobs.policy import model_cipher
 from app.jobs.settings import ModelRequestSettings
 from app.providers.director_channel import DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint
@@ -33,12 +35,14 @@ class Listing(BaseModel):
     name: str = Field(pattern=r"\S")
     capability: Literal["text", "image", "video", "audio", "other"]
     unit: Literal["call", "image", "second"] = "call"
+    audio_mode: Literal['synthesize', 'generate'] = 'synthesize'
     cost: int = Field(ge=0)
     price: int = Field(ge=0)
     published: bool = False
 
 
 class ChannelInput(BaseModel):
+    name: str = Field(pattern=r"\S")
     endpoint: str
     key: SecretStr | None = None
     enabled: bool
@@ -46,14 +50,36 @@ class ChannelInput(BaseModel):
 
 
 def catalog(database):
-    return {code: {"endpoint": endpoint, "enabled": False, "models": [],
-                   **read_setting(database, "relay:" + code)} for code, (_, endpoint) in DEFAULTS.items()}
+    rows = {code: {"provider": code, "name": name, "endpoint": endpoint, "enabled": False, "models": []}
+            for code, (name, endpoint) in DEFAULTS.items()}
+    for row in database.scalars(select(SystemSetting).where(
+            SystemSetting.key.startswith("relay:"), SystemSetting.key != "relay:lock").order_by(SystemSetting.key)):
+        rows[row.key.removeprefix("relay:")] = row.value
+    return rows
+
+
+def channel_by_id(database, code):
+    if row := catalog(database).get(code):
+        return row
+    raise ApiError(404, "RELAY_MISSING", "找不到该渠道。")
+
+
+@router.post("/admin/relays")
+def add_channel(provider: Provider, database: DatabaseSession, admin: Admin):
+    code = provider + "-" + uuid4().hex
+    name, endpoint = DEFAULTS[provider]
+    database.add(SystemSetting(key="relay:" + code, value={
+        "name": name + " " + code[-4:], "provider": provider, "endpoint": endpoint, "enabled": False, "models": [],
+    }))
+    audit(database, admin, "新增模型中转站分组", code)
+    database.commit()
+    return next(r for r in list_relays(database, admin) if r["id"] == code)
 
 
 @router.get("/admin/relays")
 def list_relays(database: DatabaseSession, admin: Admin):
     return [{**{k: v for k, v in row.items() if k != "encrypted_key"}, "id": code,
-             "name": DEFAULTS[code][0], "configured": bool(row.get("encrypted_key"))}
+             "configured": bool(row.get("encrypted_key"))}
             for code, row in catalog(database).items()]
 
 
@@ -73,8 +99,8 @@ def credentials(code, body, saved):
 
 
 @router.post("/admin/relays/{code}/discover")
-def discover(code: Provider, body: ChannelInput, database: DatabaseSession, admin: Admin):
-    endpoint, token = credentials(code, body, catalog(database)[code])
+def discover(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
+    endpoint, token = credentials(code, body, channel_by_id(database, code))
     if not token:
         raise ApiError(422, "RELAY_KEY", "请先填写密钥。")
     database.rollback()
@@ -86,11 +112,12 @@ def discover(code: Provider, body: ChannelInput, database: DatabaseSession, admi
 
 
 @router.put("/admin/relays/{code}")
-def save(code: Provider, body: ChannelInput, database: DatabaseSession, admin: Admin):
+def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
     database.execute(insert(SystemSetting).values(key="relay:lock", value={}).on_conflict_do_nothing())
     database.get(SystemSetting, "relay:lock", with_for_update=True)
     rows = catalog(database)
-    endpoint, token = credentials(code, body, rows[code])
+    saved = channel_by_id(database, code)
+    endpoint, token = credentials(code, body, saved)
     if body.enabled and not token:
         raise ApiError(422, "RELAY_KEY", "启用渠道前请配置密钥。")
     occupied = {m["name"] for k, c in rows.items() if k != code and c["enabled"]
@@ -108,7 +135,7 @@ def save(code: Provider, body: ChannelInput, database: DatabaseSession, admin: A
             if not item.price or item.name in occupied:
                 raise ApiError(422, "RELAY_PRICE", f"{item.name} 需设置售价，并使用唯一的发布名称。")
             occupied.add(item.name)
-    value = dict(body.model_dump(exclude={"key"}), endpoint=endpoint, encrypted_key=token)
+    value = dict(body.model_dump(exclude={"key"}), provider=saved["provider"], endpoint=endpoint, encrypted_key=token, revision=uuid4().hex)
     database.merge(SystemSetting(key="relay:" + code, value=value))
     audit(database, admin, "保存模型中转站", code)
     database.commit()
@@ -125,6 +152,6 @@ def offerings(database):
 
 @router.get("/relays")
 def published(database: DatabaseSession, user: CurrentUser):
-    return [{"group": code if DEVELOPMENT else "platform", "channel": DEFAULTS[code][0] if DEVELOPMENT else "平台",
+    return [{"group": code if DEVELOPMENT else "platform", "channel": channel["name"] if DEVELOPMENT else "平台",
              "model": item["model"] if DEVELOPMENT else item["name"], "capability": item["capability"],
-             "price": item["price"], "unit": item["unit"]} for code, _, item in offerings(database)]
+             "price": item["price"], "unit": item["unit"], "revision": channel["revision"]} for code, channel, item in offerings(database)]

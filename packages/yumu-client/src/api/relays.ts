@@ -7,6 +7,7 @@ export type RelayModel = {
     name: string;
     capability: "text" | "image" | "video" | "audio" | "other";
     unit: "call" | "image" | "second";
+    audio_mode?: "synthesize" | "generate";
     cost: number;
     price: number;
     published: boolean;
@@ -14,6 +15,7 @@ export type RelayModel = {
 export type Relay = {
     id: string;
     name: string;
+    provider: string;
     endpoint: string;
     enabled: boolean;
     configured: boolean;

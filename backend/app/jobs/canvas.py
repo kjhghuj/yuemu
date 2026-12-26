@@ -1,3 +1,5 @@
+import base64
+import logging
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
@@ -6,11 +8,9 @@ from sqlalchemy.orm import Session
 from app.api.canvas_runs import movement
 from app.database.models import CanvasRun
 from app.jobs.policy import model_cipher
-from app.providers.director_channel import DirectorChannel
-
-
-class Rejected(Exception):
-    pass
+from app.api.canvas_media import object_key, save_output
+from app.providers.relay import Relay
+from app.providers.wan3 import VideoRejected as Rejected
 
 
 def recover(engine):
@@ -20,25 +20,84 @@ def recover(engine):
             status="review", message="提交回执未确认，请先核查渠道记录。"))
 
 
+def reference(run, storage, key, kind):
+    try:
+        data, mime = storage.read(object_key(run.owner_id, key))
+        if mime.startswith(kind + "/"):
+            return data, mime
+    except Exception:
+        pass
+    raise Rejected("无法读取参考素材，请检查文件和存储配置。")
+
+
+def text_content(run, storage, content):
+    if isinstance(content, str):
+        return content
+    parts = []
+    for part in content:
+        if part["type"] == "text":
+            parts.append({"type": "text", "text": part["text"]})
+        elif part["type"] == "image_url":
+            data, mime = reference(run, storage, part["key"], "image")
+            url = f"data:{mime};base64," + base64.b64encode(data).decode()
+            parts.append({"type": "image_url", "image_url": {"url": url}})
+        else:
+            raise Rejected("文本参考格式不正确。")
+    return parts
+
+
 def execute(run, services):
-    cfg = run.config
+    cfg, inputs = run.config, run.payload
     key = model_cipher().decrypt(cfg["key"]).decode()
-    if cfg["capability"] != "text":
-        raise Rejected("暂不支持此生成类型。")
-    channel = DirectorChannel(cfg["endpoint"], key, cfg["model"])
-    messages = []
-    for entry in run.payload["messages"]:
-        if entry["role"] not in ("user", "assistant", "system") or not isinstance(entry["content"], str):
-            raise Rejected("文本输入格式不正确。")
-        messages.append({"role": entry["role"], "content": entry["content"]})
-    response = channel.request(services.client.timeout, {"model": cfg["model"], "messages": messages})
-    if response.is_client_error:
-        raise Rejected(f"模型请求被拒绝，HTTP {response.status_code}。")
-    response.raise_for_status()
-    result = response.json()["choices"][0]["message"]["content"]
-    if not isinstance(result, str) or not result.strip():
-        raise Rejected("模型没有返回文本。")
-    return result
+    relay = Relay(services.client, key, cfg)
+    kind = cfg["capability"]
+    storage = services.storage
+    if kind == "text":
+        messages = []
+        for entry in inputs["messages"]:
+            if entry["role"] not in ("user", "assistant", "system"):
+                raise Rejected("文本输入格式不正确。")
+            messages.append({"role": entry["role"], "content": text_content(run, storage, entry["content"])})
+        body = relay.request("/chat/completions", {"model": cfg["model"], "messages": messages}).json()
+        relay.check_failure(body)
+        result = body["choices"][0]["message"]["content"]
+        if not isinstance(result, str) or not result.strip():
+            raise Rejected("模型没有返回文本。")
+        return result
+
+    if not storage:
+        raise Rejected("请先配置素材存储。")
+    params, prompt = inputs["options"], inputs["prompt"]
+    if run.upstream_id:
+        outputs = relay.poll(run.upstream_id)
+        if outputs is None:
+            return None
+    else:
+        media = [reference(run, storage, k, t) for t in ("image", "video", "audio") for k in inputs[t + "s"]]
+        if kind == "video":
+            run.upstream_id = relay.video(run.id, prompt, relay.prepare(media), params)
+            return None
+        if relay.provider == "beeftv":
+            if kind == "image":
+                operation = "edit" if media else "generate"
+                options = {k: params[k] for k in ("size", "quality", "background") if params.get(k)}
+                if params.get("resolution"):
+                    options.setdefault("size", params["resolution"])
+                if params["count"] != 1:
+                    options["n"] = params["count"]
+            else:
+                operation = cfg.get("audio_mode", "synthesize")
+                options = {k: params[k] for k in ("voice", "speed") if params.get(k)} if operation == "synthesize" else {}
+                if "speed" in options:
+                    options["speed"] = float(options["speed"])
+            run.upstream_id = relay.media_task(run.id, kind, operation, prompt, relay.prepare(media), options)
+            return None
+        outputs = relay.images(prompt, media, params) if kind == "image" else relay.audio(prompt, params)
+
+    if not outputs or kind == "image" and len(outputs) != params["count"]:
+        raise ValueError("渠道产物数量与请求不符。")
+    results = [save_output(storage, run.owner_id, kind, *relay.read_output(item)) for item in outputs]
+    return results if kind == "image" else results[0]
 
 
 def run_canvas(engine, services):
@@ -58,7 +117,8 @@ def run_canvas(engine, services):
             status, message = ("waiting", None) if result is None else ("completed", None)
         except Rejected as error:
             status, message, result = "failed", str(error), None
-        except Exception:
+        except Exception as error:
+            logging.warning("画布任务 %s 需核查，异常类型 %s", run.id, type(error).__name__)
             status, message, result = "review", "渠道回执或交付结果待核查，请勿重复提交。", None
         upstream = run.upstream_id
         db.rollback()

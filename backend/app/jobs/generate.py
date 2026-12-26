@@ -21,6 +21,7 @@ from app.media.intake import MAX_VIDEO_BYTES, MIB, MediaValidationError
 from app.providers.director_channel import DirectorChannel
 from app.providers.wan3 import VideoRejected, Wan3Client, Wan3SubmissionUnknown, encode_product_references, product_jpegs
 from app.storage.oss import OssStorage
+from app.config import DEVELOPMENT
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,14 +263,18 @@ def _download_assets(storage: OssStorage, assets: tuple[Asset, ...], folder: Pat
     return tuple(paths)
 
 
+def director_url(storage, key, deadline):
+    return storage.external(key, deadline) if DEVELOPMENT else storage.sign_download(key, deadline)
+
+
 def _image_urls(storage: OssStorage, assets: tuple[Asset, ...], deadline: datetime) -> tuple[str, ...]:
-    return tuple(storage.sign_download(asset.object_key, deadline) for asset in assets)
+    return tuple(director_url(storage, asset.object_key, deadline) for asset in assets)
 
 
 def publish_proxy(storage: OssStorage, prefix: str, path: Path, deadline: datetime) -> str:
     key = f"{prefix}/{path.name}"
     storage.store_checked(key, path, "video/mp4", path.stat().st_size)
-    return storage.sign_download(key, deadline)
+    return director_url(storage, key, deadline)
 
 
 def _schedule_segment(

@@ -1,7 +1,6 @@
 // 悦目助手启动：项目保存在云端，模型由后端管理，关闭第三方插件，只随应用打包官方电商视频插件。
 import ecommerce from "canvas-plugin-yumu-ecommerce/package.json";
 import { readPluginPackage } from "@infinite-canvas/shared/plugins";
-import { closeLocalMedia } from "@infinite-canvas/workbench/lib/canvas/local-media";
 import { initializeModels } from "@infinite-canvas/workbench/services/api/models/runtime";
 import { initializeChannels } from "@infinite-canvas/workbench/services/channels/runtime";
 import { initializeNetwork } from "@infinite-canvas/workbench/services/network/runtime";
@@ -20,8 +19,6 @@ import {
 } from "@infinite-canvas/yumu-client";
 
 export async function startYumuWeb() {
-    // 侧边栏页签、拖入与粘贴入口在画布模块加载时读取该开关，必须最先关闭。
-    closeLocalMedia();
     await prepareBrowserStorage();
     initializeStorage(createYumuStorage());
     initializeStorageInspection(createBrowserStorageInspection());

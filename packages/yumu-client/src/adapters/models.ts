@@ -1,4 +1,4 @@
-import { assertModelTaskTarget, ModelExecutionError, type ModelTask } from "@infinite-canvas/shared/model-http";
+import { assertModelTaskTarget, ModelExecutionError, type ModelTask, modelAssetUrl, type ModelAsset, type ModelMediaInput } from "@infinite-canvas/shared/model-http";
 import type { ModelCall } from "@infinite-canvas/shared/model-execution";
 import type { ChannelAdapter } from "@infinite-canvas/workbench/services/channels/runtime";
 import type { ModelAdapter, ModelRequestOptions } from "@infinite-canvas/workbench/services/api/models/types";
@@ -7,7 +7,7 @@ import { relayRequest, type RelayModel } from "../api/relays";
 import { useAuthStore } from "../stores/auth";
 import { useWalletStore } from "../stores/wallet";
 
-type Offer = Pick<RelayModel, "model" | "unit" | "price"> & { capability: ModelTask["action"]; group: string; channel: string };
+type Offer = Pick<RelayModel, "model" | "unit" | "price"> & { capability: ModelTask["action"]; group: string; channel: string; revision: string };
 type Snapshot = ModelTask & { poll: number };
 let offers: Offer[] = [];
 let revision = 0;
@@ -61,7 +61,7 @@ async function submit(action: ModelTask["action"], call: ModelCall, input: Recor
     await options.beforeSubmit?.();
     options.signal?.throwIfAborted();
     const receipt = relayRequest<Snapshot>("/canvas-runs", {
-        ...input, action, model: call.model, group: call.groupId, confirmed, taskId: options.taskId, target: options.target,
+        ...input, action, model: call.model, group: call.groupId, revision: offer.revision, confirmed, taskId: options.taskId, target: options.target,
     });
     options.onTaskSubmission?.(receipt);
     try {
@@ -79,17 +79,36 @@ async function result(action: ModelTask["action"], call: ModelCall, input: Recor
     return (await tasks.wait(id, { ...options, onTerminalFailure: options?.onTerminal })).result;
 }
 
+function reference(media: ModelMediaInput) {
+    if (!media.storageKey) throw new ModelExecutionError("MODEL_REFERENCE_MISSING", "请将参考素材上传到画布后再生成。");
+    return media.storageKey;
+}
+
 const unsupported = async (): Promise<never> => { throw new ModelExecutionError("MODEL_CONFIG_MISSING"); };
 export const managedModels: ModelAdapter = {
     tasks,
     async generateText({ call, messages }, options) {
-        const text = await result("text", call, { messages }, options) as string;
+        const entries = messages.map((m) => ({ ...m, content: typeof m.content === "string" ? m.content :
+            m.content.map((part) => part.type === "text" ? part : { type: "image_url", key: reference(part.image_url) }) }));
+        const text = await result("text", call, { messages: entries }, options) as string;
         options.onEvent({ type: "text", text });
         return text;
     },
-    generateImages: unsupported,
-    generateAudio: unsupported,
-    createVideoTask: unsupported,
-    queryVideoTask: unsupported,
+    async generateImages({ call, images, ...request }, options) {
+        const assets = await result("image", call, { ...request, images: images.map(reference) }, options) as ModelAsset[];
+        return assets.map(modelAssetUrl);
+    },
+    async generateAudio({ call, ...request }, options) {
+        return modelAssetUrl(await result("audio", call, request, options) as ModelAsset);
+    },
+    async createVideoTask({ call, images, videos, audios, ...request }, options) {
+        const id = await submit("video", call, { ...request, images: images.map(reference),
+            videos: videos?.map(reference), audios: audios?.map(reference) }, options);
+        return { id };
+    },
+    async queryVideoTask({ taskId }, options) {
+        const asset = (await tasks.wait(taskId, options)).result as ModelAsset;
+        return { status: "completed", result: { url: modelAssetUrl(asset), mimeType: asset.mimeType } };
+    },
     fetchText: unsupported,
 };

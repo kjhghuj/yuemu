@@ -10,7 +10,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.config import Settings
+from app.config import DEVELOPMENT, Settings
+from app.storage.disk import temporary_media
 from app.database.session import create_database_engine
 from app.jobs.canvas import recover, run_canvas
 from app.jobs.generate import GenerationServices, process_generation
@@ -56,7 +57,8 @@ def run_once(engine: Engine, services: GenerationServices) -> bool:
 
 def _run_step(database: Session, lease: JobLease, services: GenerationServices) -> None:
     try:
-        process_generation(database, lease, services)
+        with temporary_media():
+            process_generation(database, lease, services)
     except LeaseLost:
         raise
     except DirectorContentFiltered:
@@ -79,7 +81,7 @@ def _run_step(database: Session, lease: JobLease, services: GenerationServices) 
 def main() -> None:
     logging.basicConfig(level=logging.WARNING)
     settings = WorkerSettings()
-    storage = get_oss_storage() if os.getenv("YUMU_OSS_BUCKET") else None
+    storage = get_oss_storage() if DEVELOPMENT or os.getenv("YUMU_OSS_BUCKET") else None
     engine = create_database_engine(Settings())
     recover(engine)
     stopped = Event()

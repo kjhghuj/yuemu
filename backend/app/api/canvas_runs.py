@@ -39,6 +39,7 @@ class Generation(BaseModel):
     audios: list[str] = []
     options: dict = {}
     confirmed: int
+    revision: str
 
 
 def snapshot(run):
@@ -101,9 +102,12 @@ def submit(body: Generation, database: DatabaseSession, user: CurrentUser):
         body.options["count"] = quantity
     units = 1 if item["unit"] == "call" else quantity
     total = item["price"] * units
-    if total != body.confirmed:
-        raise ApiError(409, "PRICE_CHANGED", "价格发生变化，请刷新后重新确认。")
-    config = {**item, "provider": provider, "endpoint": channel["endpoint"], "display": body.model,
+    if not DEVELOPMENT and body.action != "text":
+        from app.storage.oss import cloud_storage
+        cloud_storage()
+    if total != body.confirmed or body.revision != channel["revision"]:
+        raise ApiError(409, "PRICE_CHANGED", "模型或价格发生变化，请刷新后重新确认。")
+    config = {**item, "provider": channel["provider"], "group": provider, "channel": channel["name"], "endpoint": channel["endpoint"], "display": body.model,
               "key": channel["encrypted_key"], "units": units}
     run = CanvasRun(id=body.taskId, owner_id=user.id, config=config, target=target, payload=payload,
                     amount=total, status="queued")

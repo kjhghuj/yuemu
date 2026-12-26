@@ -11,6 +11,7 @@ from fastapi import Depends
 from pydantic import Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.config import DEVELOPMENT, ENVIRONMENT
 from app.api.errors import ApiError
 from app.media.intake import MIB, MediaValidationError
 
@@ -30,6 +31,7 @@ class OssSettings(BaseSettings):
 class OssStorage:
     def __init__(self, settings: OssSettings):
         self.bucket = settings.bucket
+        self.prefix = f"yumu/{ENVIRONMENT}/"
         self.region = settings.region
         self.host = f"{self.bucket}.oss-{self.region}.aliyuncs.com"
         self.lifetime = timedelta(seconds=settings.url_lifetime_seconds)
@@ -40,6 +42,7 @@ class OssStorage:
 
     def sign_upload(self, key: str, content_type: str, size: int) -> tuple[str, dict[str, str]]:
         # 浏览器会为 Blob 自动设置 Content-Length。显式传给 SDK 签名器，限制签名可上传的字节数。
+        key = self.prefix + key
         headers = {"Content-Type": content_type, "Content-Length": str(size)}
         request = HttpRequest("PUT", f"https://{self.host}/{key}", headers)
         context = SigningContext(
@@ -55,14 +58,22 @@ class OssStorage:
         expiration = min(expires_at, datetime.now(timezone.utc) + self.lifetime)
         try:
             return self.client.presign(
-                oss.GetObjectRequest(bucket=self.bucket, key=key), expiration=expiration,
+                oss.GetObjectRequest(bucket=self.bucket, key=self.prefix + key), expiration=expiration,
             ).url
         except BaseError as error:
             raise _storage_unavailable() from error
 
     def delete_object(self, key: str) -> None:
         try:
-            self.client.delete_object(oss.DeleteObjectRequest(bucket=self.bucket, key=key))
+            self.client.delete_object(oss.DeleteObjectRequest(bucket=self.bucket, key=self.prefix + key))
+        except BaseError as error:
+            raise _storage_unavailable() from error
+
+    def read(self, key: str) -> tuple[bytes, str]:
+        try:
+            result = self.client.get_object(oss.GetObjectRequest(bucket=self.bucket, key=self.prefix + key))
+            with result.body as body:
+                return body.read(), result.content_type
         except BaseError as error:
             raise _storage_unavailable() from error
 
@@ -71,7 +82,7 @@ class OssStorage:
 
     def download_object(self, key: str, path: Path, size: int, *, pending_upload: bool = False) -> None:
         try:
-            result = self.client.get_object(oss.GetObjectRequest(bucket=self.bucket, key=key))
+            result = self.client.get_object(oss.GetObjectRequest(bucket=self.bucket, key=self.prefix + key))
             with result.body as body, path.open("wb") as file:
                 if result.content_length != size:
                     raise MediaValidationError("素材实际大小与上传申请不符。")
@@ -95,7 +106,7 @@ class OssStorage:
         try:
             with path.open("rb") as file:
                 return self.client.put_object(oss.PutObjectRequest(
-                    bucket=self.bucket, key=key, content_type=content_type, content_length=size,
+                    bucket=self.bucket, key=self.prefix + key, content_type=content_type, content_length=size,
                     cache_control="private, no-store", body=file,
                 ))
         except BaseError as error:
@@ -105,7 +116,7 @@ class OssStorage:
         size = path.stat().st_size
         receipt = self.store_checked(key, path, content_type, size)
         try:
-            metadata = self.client.head_object(oss.HeadObjectRequest(bucket=self.bucket, key=key))
+            metadata = self.client.head_object(oss.HeadObjectRequest(bucket=self.bucket, key=self.prefix + key))
         except BaseError as error:
             raise _storage_unavailable() from error
         if (
@@ -120,11 +131,18 @@ def _storage_unavailable() -> ApiError:
 
 
 @lru_cache
-def get_oss_storage() -> OssStorage:
+def cloud_storage() -> OssStorage:
     try:
         return OssStorage(OssSettings())
     except ValidationError as error:
         raise _storage_unavailable() from error
+
+
+def get_oss_storage():
+    if DEVELOPMENT:
+        from app.storage.disk import DiskStorage
+        return DiskStorage()
+    return cloud_storage()
 
 
 AssetStorage = Annotated[OssStorage, Depends(get_oss_storage)]

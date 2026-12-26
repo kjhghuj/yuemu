@@ -30,6 +30,8 @@ from app.media.intake import MediaValidationError, validate_source_video
 from app.media.reference import prepare_director_proxy
 from app.providers.glm import DirectorContentFiltered, DirectorRejected, DirectorResponseError, director_events
 from app.providers.wan3 import WanParameters
+from app.storage.disk import temporary_media
+from app.jobs.generate import director_url
 from app.storage.oss import OssStorage, get_oss_storage
 
 router = APIRouter(prefix="/videos/director", tags=["AI 导演"])
@@ -104,7 +106,7 @@ def director_session(body: VideoQuoteInput, storage: OssStorage, inputs):
     prefix = f"job-work/{body.project_id}/{uuid4()}"
     deadline = min(datetime.now(UTC) + JOB_LIFETIME, *(asset.expires_at for asset in assets))
     try:
-        with TemporaryDirectory(prefix="yumu-director-") as temp, httpx.Client(
+        with temporary_media(), TemporaryDirectory(prefix="yumu-director-") as temp, httpx.Client(
             timeout=settings.request_timeout_seconds, trust_env=False,
         ) as client:
             services = DirectorServices(settings, storage, client, keys=config["keys"], channel=config.get("director_channel"))
@@ -168,7 +170,7 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs):
             ),
             instruction=json.dumps(packet, ensure_ascii=False),
             video_url=publish_proxy(storage, prefix, proxy, deadline),
-            image_urls=[storage.sign_download(a.object_key, deadline) for a in assets[1:]],
+            image_urls=[director_url(storage, a.object_key, deadline) for a in assets[1:]],
         )
         yield {"type": "status", "text": "导演正在分析镜头和商品细节…"}
         for result in events:
