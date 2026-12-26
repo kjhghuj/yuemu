@@ -6,6 +6,7 @@ from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 
+from app.jobs import heavy
 from app.media import shots
 from app.media.intake import MOV_INPUT, VideoInfo
 
@@ -67,7 +68,7 @@ def _sample_cues(command: list[str], info: VideoInfo, workdir: Path, origin: str
         )
         maps.extend(("-map", "[a]"))
 
-    subprocess.run(
+    heavy.run(
         [*command, "-filter_complex", ";".join(filters), *maps, "-f", "null", "-"],
         cwd=workdir, capture_output=True, check=True,
     )
@@ -88,7 +89,7 @@ def _frame_cuts(command: list[str], info: VideoInfo, workdir: Path, origin: str,
     width, height = shots.analysis_size(info.width, info.height, 320)
     estimate = info.video_frames or shots.rate_value(info.frame_rate) * info.duration_ms / 1_000
     arguments = shots.command(width, height, origin, "frame_pts.txt", "pipe:1", info.video_index, duration)
-    with TemporaryFile() as errors, subprocess.Popen(
+    with TemporaryFile() as errors, heavy.popen(
         [*command, *arguments], cwd=workdir, stdout=subprocess.PIPE, stderr=errors,
     ) as process:
         try:

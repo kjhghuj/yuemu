@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from app.editing.timeline import MAX_SOURCE_MS, MIN_SEGMENT_MS, SEGMENT_LIMIT_MS, Segment
+from app.jobs import heavy
 from app.media.intake import (
     MOV_INPUT, TRACK_TOLERANCE_MS, MediaValidationError, VideoInfo, validate_encoded_video, video_artifact_path,
 )
@@ -121,7 +122,7 @@ def _encode_silent_clip(
     if hold_ms > 0:
         video_filter += f",drawbox=x=0:y=0:w=iw:h=ih:t=fill:color=black:enable='lt(t,{hold_ms / 1000:.6f})'"
     try:
-        subprocess.run(
+        heavy.run(
             [
                 "ffmpeg", "-v", "error", "-nostdin", "-xerror", "-copyts", *MOV_INPUT,
                 "-i", str(source.resolve(strict=True)), "-map", f"0:{info.video_index}", "-map_metadata", "-1",

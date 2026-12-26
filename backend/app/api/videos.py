@@ -1,29 +1,23 @@
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from subprocess import CalledProcessError
-from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Response
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import and_, func, select
-from starlette.background import BackgroundTask
 
 from app.config import DEVELOPMENT
 from app.api.relays import offerings
 from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
 from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
-from app.database.models import Order, Quote, VideoJob, VideoOutput, WalletTransaction
+from app.database.models import Order, Quote, VideoExport, VideoJob, VideoOutput, WalletTransaction
 from app.database.session import DatabaseSession
 from app.providers.relay import duration_range
 from app.providers.savor_video import VIDEOS
 from app.jobs.policy import LANGUAGES, MARKETS, generation_options, read_setting
 from app.jobs.publication import OUTPUT_RETENTION, output_details
-from app.media.delivery import export_variant
-from app.media.intake import MAX_PRODUCT_IMAGES, MediaValidationError
+from app.media.intake import MAX_PRODUCT_IMAGES
 
 from app.providers.wan3 import RATIOS
 from app.storage.oss import AssetStorage
@@ -195,6 +189,13 @@ class DownloadResponse(BaseModel):
     url: str
 
 
+class VideoExportResponse(BaseModel):
+    task_id: UUID
+    status: Literal["queued", "running", "ready", "failed"]
+    error: str | None = None
+    download_url: str | None = None
+
+
 @router.get("/options", operation_id="getVideoOptions")
 def get_video_options(database: DatabaseSession) -> VideoOptions:
     director, resolutions, models = generation_options(database)
@@ -322,34 +323,87 @@ def get_video_output_download(
 
 
 def downloadable_output(database, output_id, owner_id):
-    output = database.scalars(output_details().where(
+    return _downloadable_output(database, output_id, owner_id, lock=False)
+
+
+def _downloadable_output(database, output_id, owner_id, *, lock: bool):
+    query = output_details().where(
         VideoOutput.id == output_id, VideoOutput.expires_at > datetime.now(UTC), VideoOutput.review != "rejected",
         Order.owner_id == owner_id, Order.status == "settled",
-    )).one_or_none()
+    )
+    if lock:
+        query = query.with_for_update(of=VideoOutput)
+    output = database.scalars(query).one_or_none()
     if output is None:
         raise ApiError(404, "VIDEO_OUTPUT_NOT_FOUND", "成片不存在或已过期。")
     return output
 
 
-@router.post("/outputs/{output_id}/variant", response_class=FileResponse)
-def download_variant(output_id: UUID, database: DatabaseSession, user: CurrentUser, storage: AssetStorage):
-    key = downloadable_output(database, output_id, user.id).video_key
-    database.rollback()
-    folder = TemporaryDirectory(prefix="yumu-export-")
-    try:
-        source = Path(folder.name) / "source.mp4"
-        destination = Path(folder.name) / "variant.mp4"
-        storage.download_object(key, source, None)
-        export_variant(source, destination)
-        source.unlink()
-        return FileResponse(destination, media_type="video/mp4", headers={"Cache-Control": "no-store"},
-                            background=BackgroundTask(folder.cleanup))
-    except (CalledProcessError, MediaValidationError, OSError, ValueError):
-        folder.cleanup()
-        raise ApiError(422, "EXPORT_FAILED", "处理失败，请重试或下载原视频。") from None
-    except Exception:
-        folder.cleanup()
-        raise
+@router.post("/outputs/{output_id}/variant", response_model=VideoExportResponse, status_code=202)
+def download_variant(
+    output_id: UUID, response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage,
+) -> VideoExportResponse:
+    output = _downloadable_output(database, output_id, user.id, lock=True)
+    export = database.scalar(
+        select(VideoExport).where(
+            VideoExport.output_id == output.id, VideoExport.owner_id == user.id,
+            VideoExport.expires_at > datetime.now(UTC),
+            VideoExport.status.in_(("queued", "running", "ready")),
+        ).order_by(VideoExport.created_at.desc()).limit(1)
+    )
+    if export is None:
+        now = datetime.now(UTC)
+        export = VideoExport(
+            owner_id=user.id, output_id=output.id, status="queued", created_at=now, expires_at=output.expires_at,
+        )
+        database.add(export)
+        database.flush()
+        response.status_code = 201
+    result = _export_response(database, export, storage)
+    database.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.get("/exports/{export_id}", response_model=VideoExportResponse)
+def get_video_export(
+    export_id: UUID, response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage,
+) -> VideoExportResponse:
+    export = _owned_export(database, export_id, user.id)
+    result = _export_response(database, export, storage)
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.get("/exports/{export_id}/download", response_model=DownloadResponse)
+def get_video_export_download(
+    export_id: UUID, response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage,
+) -> DownloadResponse:
+    export = _owned_export(database, export_id, user.id)
+    if export.status != "ready" or export.result_key is None:
+        raise ApiError(409, "EXPORT_NOT_READY", export.error or "去重视频尚未准备好。")
+    _downloadable_output(database, export.output_id, user.id, lock=False)
+    response.headers["Cache-Control"] = "no-store"
+    return DownloadResponse(url=storage.sign_download(export.result_key, export.expires_at))
+
+
+def _owned_export(database, export_id, owner_id):
+    export = database.scalar(select(VideoExport).where(
+        VideoExport.id == export_id, VideoExport.owner_id == owner_id,
+    ))
+    if export is None or export.expires_at <= datetime.now(UTC):
+        raise ApiError(404, "VIDEO_EXPORT_NOT_FOUND", "导出任务不存在或已过期。")
+    return export
+
+
+def _export_response(database, export: VideoExport, storage) -> VideoExportResponse:
+    url = None
+    if export.status == "ready" and export.result_key is not None:
+        _downloadable_output(database, export.output_id, export.owner_id, lock=False)
+        url = storage.sign_download(export.result_key, export.expires_at)
+    return VideoExportResponse(
+        task_id=export.id, status=export.status, error=export.error, download_url=url,
+    )
 
 
 def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote: Quote) -> VideoJobResponse:

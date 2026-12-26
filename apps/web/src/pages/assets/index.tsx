@@ -28,7 +28,7 @@ export default function AssetsPage() {
     const seq = useRef(0);
     useEffect(() => {
         // 服务端异步检查素材时，定时读取检查结果。
-        if (!assets?.some((asset) => asset.status === "checking")) return;
+        if (!assets?.some((asset) => asset.status === "uploaded" || asset.status === "checking")) return;
         const timer = window.setTimeout(() => void refresh(), 5000);
         return () => window.clearTimeout(timer);
     }, [assets, refresh]);
@@ -179,13 +179,16 @@ export default function AssetsPage() {
 }
 
 function Status({ asset }: { asset: Asset }) {
-    if (asset.status === "checking") return <Badge variant="secondary"><LoaderCircle className="animate-spin" />检查中</Badge>;
+    if (asset.status === "uploaded") return <Badge variant="secondary"><LoaderCircle className="animate-spin" />等待校验</Badge>;
+    if (asset.status === "checking") return <Badge variant="secondary"><LoaderCircle className="animate-spin" />校验中</Badge>;
+    if (asset.status === "failed") return <Badge variant="destructive">校验失败</Badge>;
     if (asset.status === "rejected") return <Badge variant="destructive">未通过</Badge>;
     return null;
 }
 
 function AssetCard({ asset, onPreview }: { asset: Asset; onPreview: (asset: Asset) => void }) {
-    const reason = asset.status === "rejected" ? asset.reject_reason || "素材未通过检查，请更换" : "";
+    const reason = asset.status === "rejected" ? asset.reject_reason || "素材未通过检查，请更换"
+        : asset.status === "failed" ? asset.failure_reason || "素材校验失败，请重新上传" : "";
     return (
         <article className="overflow-hidden rounded-2xl border border-border bg-card transition-colors hover:border-brand/50">
             <button

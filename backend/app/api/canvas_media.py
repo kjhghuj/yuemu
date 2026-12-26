@@ -10,6 +10,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Request, Response
 
 from app.api.errors import ApiError
+from app.jobs import heavy
 from app.auth.session import CurrentUser
 from app.storage.oss import AssetStorage
 
@@ -25,7 +26,7 @@ def object_key(owner, key):
 
 def save_output(storage, owner, kind, data: bytes, mime: str):
     key = "output:" + uuid4().hex
-    with TemporaryDirectory() as folder:
+    with TemporaryDirectory(prefix="yumu-canvas-output-") as folder:
         path = Path(folder) / "result"
         path.write_bytes(data)
         mime = mime.split(";")[0]
@@ -34,7 +35,7 @@ def save_output(storage, owner, kind, data: bytes, mime: str):
                 mime = Image.MIME[image.format]
                 image.verify()
         else:
-            probe = subprocess.run([
+            probe = heavy.run([
                 "ffprobe", "-v", "error", "-protocol_whitelist", "file",
                 "-format_whitelist", "mov,matroska,webm,mp3,wav,flac,ogg,aac",
                 "-show_entries", "stream=codec_type:format=format_name", "-of", "json", str(path),

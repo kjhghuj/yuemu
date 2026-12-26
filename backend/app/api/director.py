@@ -23,6 +23,7 @@ from app.director.drafts import PRODUCT_DIRECTION
 from app.director.instructions import preserve_voice_request
 from app.director.outline import SYSTEM_PROMPT
 from app.editing.timeline import Segment
+from app.jobs import heavy
 from app.jobs.generate import DirectorServices, publish_proxy
 from app.jobs.policy import GLM_MODEL, lock_catalog, missing_model_keys
 from app.jobs.queue import JOB_LIFETIME
@@ -159,11 +160,14 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database):
         yield {"type": "status", "text": "正在准备参考视频和商品图…"}
         video = assets[0]
         source = folder / "source"
-        storage.download_object(video.object_key, source, video.size)
-        mode = config["video_mode"]
+        with heavy.slot(heavy.PRIORITY_PAID):
+            storage.download_object(video.object_key, source, video.size)
+            mode = config["video_mode"]
+            proxy = prepare_director_proxy(
+                source, validate_source_video(source, mode), 0, video.duration_ms, folder / "window-1.mp4",
+            )
         target = config["display"]
         layout = "全片时间轴" if mode == "happywan" else "分段五层要求"
-        proxy = prepare_director_proxy(source, validate_source_video(source, mode), 0, video.duration_ms, folder / "window-1.mp4")
         packet = body.model_dump(exclude={"video_asset_id", "image_asset_ids", "project_id"})
         packet["duration_ms"] = video.duration_ms
         events = director_events(

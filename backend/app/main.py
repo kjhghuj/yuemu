@@ -24,6 +24,7 @@ from app.api.videos import router as videos_router
 from app.api.wallet import router as wallet_router
 from app.config import Settings
 from app.database.session import create_database_engine
+from app.jobs import heavy
 
 API_PREFIX = "/api/v1"
 
@@ -32,6 +33,7 @@ API_PREFIX = "/api/v1"
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     database = create_database_engine(Settings())
     app.state.database = database
+    heavy.configure_gate(heavy.HeavyGate(database))
     if DEVELOPMENT:
         with database.begin() as conn:
             account = insert(User).values(email="developer@yumu.local", nickname="开发管理员", is_admin=True)
@@ -41,6 +43,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        heavy.configure_gate(None)
         database.dispose()
 
 

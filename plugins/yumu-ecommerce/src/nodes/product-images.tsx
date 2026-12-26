@@ -7,7 +7,7 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
 import type { CanvasNodeContentProps, CanvasNodeContext, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
 import { PRODUCT_IMAGES, type Asset } from "@infinite-canvas/yumu-client";
-import { createPreviewUrl, uploadChecked, usablePreviewUrl, useAsset } from "../lib/assets";
+import { createPreviewUrl, listAssets, uploadChecked, usablePreviewUrl, useAsset } from "../lib/assets";
 import { errorMessage, read, save, type ProductImage, type ProductImagesData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { AssetPicker, Spinner } from "../components/asset-picker";
@@ -23,7 +23,8 @@ async function uploadImage(ctx: CanvasNodeContext, lid: string, file: File, sign
     try {
         const asset = await uploadChecked(file, signal, onProgress);
         signal.throwIfAborted();
-        await put({ uploading: false, assetId: asset.id, width: asset.width, height: asset.height, previewUrl: createPreviewUrl(file), error: asset.status === "rejected" ? asset.reject_reason || "图片未通过检查，请更换" : undefined });
+        const error = asset.status === "rejected" ? asset.reject_reason || "图片未通过检查，请更换" : asset.status === "failed" ? asset.failure_reason || "图片校验失败，请重新上传" : undefined;
+        await put({ uploading: false, assetId: asset.id, width: asset.width, height: asset.height, previewUrl: createPreviewUrl(file), error });
     } catch (error) {
         // 取消或离开页面不算失败，直接移除这个位置。
         if (signal.aborted) await writeImages(ctx, imagesOf(ctx).filter((image) => image.lid !== lid));
@@ -151,17 +152,30 @@ function ProductImagesContent({ ctx }: CanvasNodeContentProps) {
 function Zoomed({ ctx, image }: { ctx: CanvasNodeContext; image: ProductImage }) {
     const asset = useAsset(image.assetId);
     const src = usablePreviewUrl(image.previewUrl) ?? (asset?.status === "ready" ? asset.url : undefined);
-    return src ? <img src={src} alt={image.filename} className="max-h-[70vh] w-full rounded-lg object-contain" draggable={false} /> : <p className="py-10 text-center text-xs text-muted-foreground">{asset === null ? "图片不存在或已过期" : "正在读取…"}</p>;
+    const checking = asset?.status === "uploaded" || asset?.status === "checking";
+    return src ? (
+        <div className="flex flex-col gap-2">
+            <img src={src} alt={image.filename} className="max-h-[70vh] w-full rounded-lg object-contain" draggable={false} />
+            {checking ? <p role="status" className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><Spinner />图片校验中…</p> : null}
+        </div>
+    ) : <p className="py-10 text-center text-xs text-muted-foreground">{asset === null ? "图片不存在或已过期" : checking ? <span className="inline-flex items-center gap-2"><Spinner />图片校验中…</span> : "正在读取…"}</p>;
 }
 
 type TileProps = { ctx: CanvasNodeContext; image: ProductImage; index: number; progress?: number; onZoom: () => void; onRemove: () => void; onDragStart: () => void; onDrop: () => void; onMark?: (purpose: string) => void };
 
 function Tile({ ctx, image, index, progress, onZoom, onRemove, onDragStart, onDrop, onMark }: TileProps) {
     const asset = useAsset(image.assetId);
+    useEffect(() => {
+        if (asset?.status !== "uploaded" && asset?.status !== "checking") return;
+        const timer = window.setTimeout(() => void listAssets(true).catch(() => undefined), 5000);
+        return () => window.clearTimeout(timer);
+    }, [asset]);
     const pressed = useRef<EventTarget | null>(null);
     const { theme } = ctx;
     const rejected = asset?.status === "rejected" ? asset.reject_reason || "图片未通过检查，请更换" : "";
-    const problem = image.error || rejected || (image.assetId && asset === null ? "图片不存在或已过期" : "");
+    const failed = asset?.status === "failed" ? asset.failure_reason || "图片校验失败，请重新上传" : "";
+    const checking = asset?.status === "uploaded" || asset?.status === "checking";
+    const problem = image.error || rejected || failed || (image.assetId && asset === null ? "图片不存在或已过期" : "");
     const src = usablePreviewUrl(image.previewUrl) ?? (asset?.status === "ready" ? asset.url : undefined);
     const label = index === 0 ? "主图" : "辅助";
     return (
@@ -198,6 +212,8 @@ function Tile({ ctx, image, index, progress, onZoom, onRemove, onDragStart, onDr
             ) : (
                 <p role="alert" className="flex h-full items-center justify-center p-1.5 text-center text-[11px] leading-4 text-destructive">{problem}</p>
             )}
+            {src && checking ? <span role="status" className="pointer-events-none absolute bottom-1 left-1 inline-flex items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] leading-4 text-white"><Spinner />校验中</span> : null}
+            {src && problem ? <span role="alert" className="pointer-events-none absolute inset-x-1 bottom-1 line-clamp-2 rounded bg-black/70 px-1.5 py-0.5 text-center text-[10px] leading-4 text-red-200">{problem}</span> : null}
             {onMark ? <PurposeTag image={image} index={index} theme={theme} onCommit={onMark} /> : <span className="pointer-events-none absolute left-1 top-1 rounded-md px-1.5 py-0.5 text-[10px] leading-4" style={{ background: theme.toolbar.panel, color: theme.node.text }}>{label}</span>}
             <button type="button" aria-label={`删除第 ${index + 1} 张图片`} title="删除" className="absolute right-1 top-1 grid size-6 place-items-center rounded-md opacity-0 transition hover:bg-accent group-hover/tile:opacity-100" style={{ background: theme.toolbar.panel, color: theme.node.text }} onClick={onRemove}>
                 <X className="size-3.5" />

@@ -2,7 +2,7 @@
 import type { YumuAdminApi } from "./admin";
 import type { DirectorInput, DirectorTask, DirectorPreview, DirectorReply, DirectorTurn } from "./types";
 import type {
-    Asset, Project, RechargeProduct, SiteSettings, Transaction, User, VideoJob, VideoOptions, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet,
+    Asset, Project, RechargeProduct, SiteSettings, Transaction, User, VideoExport, VideoJob, VideoOptions, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet,
 } from "./types";
 
 /** 后端返回的业务错误；message 是可直接展示的说明。 */
@@ -76,6 +76,9 @@ export type YumuApi = {
     createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
     listOutputs(): Promise<VideoOutput[]>;
+    startOutputVariant(id: string): Promise<VideoExport>;
+    getOutputVariant(taskId: string): Promise<VideoExport>;
+    outputExportDownloadUrl(taskId: string): Promise<string>;
     outputVariant(id: string): Promise<Blob>;
     outputDownloadUrl(id: string): Promise<string>;
     getWallet(): Promise<Wallet>;
@@ -196,7 +199,21 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         }),
         getJob: (id) => request("GET", `/videos/jobs/${param(id)}`),
         listOutputs: () => request("GET", "/videos/outputs"),
-        outputVariant: async id => (await requestResponse("POST", "/videos/outputs/" + param(id) + "/variant")).blob(),
+        startOutputVariant: (id) => request("POST", `/videos/outputs/${param(id)}/variant`),
+        getOutputVariant: (taskId) => request("GET", `/videos/exports/${param(taskId)}`),
+        outputExportDownloadUrl: async (taskId) => (await request<{ url: string }>("GET", `/videos/exports/${param(taskId)}/download`)).url,
+        async outputVariant(id) {
+            let task = await api.startOutputVariant(id);
+            while (task.status === "queued" || task.status === "running") {
+                await new Promise(resolve => setTimeout(resolve, 1500));
+                task = await api.getOutputVariant(task.task_id);
+            }
+            if (task.status === "failed") throw new ApiError(422, task.error || "处理失败，请重试或下载原视频。", "EXPORT_FAILED");
+            const url = task.download_url ?? await api.outputExportDownloadUrl(task.task_id);
+            const response = await fetch(url);
+            if (!response.ok) throw new ApiError(503, "导出文件暂时无法下载，请稍后重试。", "EXPORT_DOWNLOAD_FAILED");
+            return response.blob();
+        },
         outputDownloadUrl: async (id) => (await request<{ url: string }>("GET", `/videos/outputs/${param(id)}/download`)).url,
         getWallet: () => request("GET", "/wallet"),
         listTransactions: () => request("GET", "/wallet/transactions"),

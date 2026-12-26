@@ -13,8 +13,11 @@ from sqlalchemy.orm import Session
 from app.billing.savorheart import sync_prices
 from app.config import Settings
 from app.database.session import create_database_engine
+from app.jobs import heavy
+from app.jobs.assets import run_asset_validations
 from app.jobs.canvas import recover, run_canvas
 from app.jobs.director import run_director_tasks
+from app.jobs.exports import run_exports
 from app.jobs.generate import GenerationServices, process_generation
 from app.jobs.queue import JobLease, LeaseLost, claim_job, close_overdue_job, fail_job, renew_lease, retry_job
 from app.jobs.settings import WorkerSettings
@@ -35,31 +38,71 @@ def _heartbeat(engine: Engine, lease: JobLease, settings: WorkerSettings, done: 
             logger.warning("任务 %s 心跳写入失败。", lease.job_id)
 
 
-def run_once(engine: Engine, services: GenerationServices) -> bool:
-    settings = services.settings
+def _run_claimed_job(engine: Engine, lease: JobLease, services: GenerationServices) -> None:
     with Session(engine) as database:
-        closed = close_overdue_job(database)
-        lease = claim_job(database, timedelta(seconds=settings.lease_seconds))
-        if lease is None:
-            return closed is not None
-
         done = Event()
-        heartbeat = Thread(target=_heartbeat, args=(engine, lease, settings, done), daemon=True)
+        heartbeat = Thread(target=_heartbeat, args=(engine, lease, services.settings, done), daemon=True)
         heartbeat.start()
         try:
             _run_step(database, lease, services)
         except LeaseLost:
             logger.info("任务 %s 租约已失效，放弃本次写入。", lease.job_id)
+        except heavy.HeavySlotLost:
+            logger.info("任务 %s 本机处理名额连接已失效，放弃本次结果。", lease.job_id)
+        except SQLAlchemyError as error:
+            logger.error("任务 %s 数据库操作失败，异常类型 %s。", lease.job_id, type(error).__name__)
+        except Exception as error:
+            logger.error("任务 %s 调度异常，类型 %s。", lease.job_id, type(error).__name__)
         finally:
             done.set()
             heartbeat.join()
-    return True
+
+
+def _schedule_jobs(engine: Engine, services: GenerationServices, stopped: Event) -> None:
+    threads: set[Thread] = set()
+    try:
+        while not stopped.is_set():
+            threads = {thread for thread in threads if thread.is_alive()}
+            try:
+                with Session(engine) as database:
+                    closed = close_overdue_job(database)
+                    lease = claim_job(database, timedelta(seconds=services.settings.lease_seconds))
+                if lease is not None:
+                    thread = Thread(
+                        target=_run_claimed_job, args=(engine, lease, services),
+                        name=f"video-{lease.job_id.hex[:8]}", daemon=False,
+                    )
+                    threads.add(thread)
+                    thread.start()
+                    continue
+                if closed:
+                    continue
+            except SQLAlchemyError as error:
+                logger.error("任务数据库操作失败，异常类型 %s。", type(error).__name__)
+            stopped.wait(services.settings.poll_seconds)
+    finally:
+        for thread in threads:
+            thread.join()
+
+
+def _run_canvas(engine: Engine, services: GenerationServices, stopped: Event) -> None:
+    while not stopped.is_set():
+        try:
+            if run_canvas(engine, services):
+                continue
+        except SQLAlchemyError as error:
+            logger.error("画布任务数据库操作失败，异常类型 %s。", type(error).__name__)
+        except Exception as error:
+            logger.error("画布任务调度异常，类型 %s。", type(error).__name__)
+        stopped.wait(services.settings.poll_seconds)
 
 
 def _run_step(database: Session, lease: JobLease, services: GenerationServices) -> None:
     try:
         process_generation(database, lease, services)
     except LeaseLost:
+        raise
+    except heavy.HeavySlotLost:
         raise
     except DirectorContentFiltered:
         fail_job(database, lease, message="内容审核未通过，已全额解冻。")
@@ -105,34 +148,44 @@ def main() -> None:
     settings = WorkerSettings()
     storage = get_oss_storage() if os.getenv("YUMU_OSS_BUCKET") else None
     engine = create_database_engine(Settings())
+    gate = heavy.HeavyGate(engine)
+    heavy.configure_gate(gate)
     recover(engine)
     stopped = Event()
     signal.signal(signal.SIGTERM, lambda *_: stopped.set())
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
-    director = Thread(target=run_director_tasks, args=(engine, storage, settings, stopped), name="director")
-    prices = Thread(target=_daily_prices, args=(engine, stopped), name="savorheart-prices")
-    messages = Thread(target=_member_reminders, args=(engine, stopped, settings), name="membership")
-    messages.start()
-    prices.start()
-    if storage:
-        director.start()
+    threads: list[Thread] = []
     try:
         with httpx.Client(timeout=settings.request_timeout_seconds) as client:
             services = GenerationServices(settings, storage, client)
-            while not stopped.is_set():
-                try:
-                    worked = run_canvas(engine, services)
-                    if (storage and run_once(engine, services)) or worked:
-                        continue
-                except SQLAlchemyError as error:
-                    logger.error("任务数据库操作失败，异常类型 %s。", type(error).__name__)
-                stopped.wait(settings.poll_seconds)
+            # 画布与视频步骤线程共用同一 HeavyGate；等待渠道结果时不占本机处理名额。
+            threads = [
+                Thread(target=_member_reminders, args=(engine, stopped, settings), name="membership"),
+                Thread(target=_daily_prices, args=(engine, stopped), name="savorheart-prices"),
+                Thread(target=_run_canvas, args=(engine, services, stopped), name="canvas"),
+            ]
+            if storage:
+                threads.extend((
+                    Thread(target=run_director_tasks, args=(engine, storage, settings, stopped), name="director"),
+                    Thread(target=run_asset_validations, args=(engine, storage, settings, stopped), name="assets"),
+                    Thread(target=run_exports, args=(engine, storage, settings, stopped), name="exports"),
+                ))
+            for thread in threads:
+                thread.start()
+            try:
+                if storage:
+                    _schedule_jobs(engine, services, stopped)
+                else:
+                    while not stopped.is_set():
+                        stopped.wait(settings.poll_seconds)
+            finally:
+                stopped.set()
+                for thread in threads:
+                    if thread.is_alive():
+                        thread.join()
     finally:
         stopped.set()
-        messages.join()
-        prices.join()
-        if director.is_alive():
-            director.join()
+        heavy.configure_gate(None)
         engine.dispose()
 
 

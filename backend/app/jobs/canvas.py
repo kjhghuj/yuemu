@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.billing.wallets import canvas_movement
 from app.database.models import CanvasRun
 from app.api.errors import ApiError
+from app.jobs import heavy
 from app.jobs.policy import channel_token, lock_catalog, model_cipher, route_active
 from app.api.canvas_media import object_key, save_output
 from app.providers.relay import Relay
@@ -111,7 +112,9 @@ def execute(run, services, token, confirm_submission):
 
     if not outputs or kind == "image" and len(outputs) != params["count"]:
         raise ValueError("渠道产物数量与请求不符。")
-    results = [save_output(storage, run.owner_id, kind, *relay.read_output(item)) for item in outputs]
+    media = [relay.read_output(item) for item in outputs]
+    with heavy.slot(heavy.PRIORITY_PAID):
+        results = [save_output(storage, run.owner_id, kind, data, mime) for data, mime in media]
     return results if kind == "image" else results[0]
 
 

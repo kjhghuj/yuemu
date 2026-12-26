@@ -16,9 +16,11 @@ export type Asset = {
     width: number;
     height: number;
     duration_ms: number | null;
-    /** ready 可用；checking 媒体校验中；rejected 校验未通过，原因见 reject_reason。 */
-    status: "ready" | "checking" | "rejected";
+    /** uploaded 已上传待校验；checking 校验中；failed 校验服务失败可重新确认；rejected 校验未通过。 */
+    status: "uploaded" | "checking" | "ready" | "rejected" | "failed";
     reject_reason: string | null;
+    /** 校验服务失败时的说明，与素材内容被拒绝的 reject_reason 分开。 */
+    failure_reason?: string | null;
     /** 带有效期的签名访问地址，每次读取列表都会刷新。 */
     url: string;
     created_at: string;
@@ -157,6 +159,13 @@ export type VideoOutput = {
     retention_days: number;
 };
 
+export type VideoExport = {
+    task_id: string;
+    status: "queued" | "running" | "ready" | "failed";
+    error: string | null;
+    download_url: string | null;
+};
+
 export type Wallet = { available_fen: number; frozen_fen: number };
 
 /** amount_fen 为正数：freeze 从可用余额转入冻结，unfreeze 退回可用余额，consume 在生成成功后从冻结金额正式扣款，refund 为结算后的退款入账。 */
@@ -191,4 +200,3 @@ export type MemberOrder = { id: string; owner: string; email: string; terms: Mem
     state: string; receipt: MemberReceipt & { parts: MemberPart[] }; batch?: string; residual: number; saved: number;
     pending: number; refund?: { status: string; reason: string; decision?: string; cash?: number; special?: number } };
 export type MemberEntry = { purchase: string; movement?: string; kind: string; delta: number; balance: number; created: string };
-

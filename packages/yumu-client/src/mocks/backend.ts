@@ -373,6 +373,9 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             return owned(state.outputs, userId).filter((item) => item.review !== "rejected")
                 .map(({ owner: _owner, review: _review, ...output }) => output).sort((a, b) => b.created_at.localeCompare(a.created_at));
         },
+        async startOutputVariant() { throw new ApiError(503, "演示模式不提供视频转码，请下载原视频。"); },
+        async getOutputVariant() { throw new ApiError(503, "演示模式不提供视频转码，请下载原视频。"); },
+        async outputExportDownloadUrl() { throw new ApiError(503, "演示模式不提供视频转码，请下载原视频。"); },
         async outputVariant() { throw new ApiError(503, "演示模式不提供视频转码，请下载原视频。"); },
         async outputDownloadUrl(id) {
             await ready;

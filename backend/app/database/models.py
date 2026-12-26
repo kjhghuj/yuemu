@@ -120,9 +120,16 @@ class Asset(Base):
     __tablename__ = "assets"
     __table_args__ = (
         CheckConstraint("kind IN ('video', 'image')", name="ck_assets_kind"),
-        CheckConstraint("status IN ('pending', 'ready', 'rejected')", name="ck_assets_status"),
+        CheckConstraint(
+            "status IN ('pending', 'uploaded', 'checking', 'ready', 'rejected', 'failed')",
+            name="ck_assets_status",
+        ),
         CheckConstraint("size > 0", name="ck_assets_size"),
         CheckConstraint("expires_at > created_at", name="ck_assets_expiry"),
+        CheckConstraint(
+            "(validation_lease_token IS NULL) = (validation_lease_expires_at IS NULL)",
+            name="ck_assets_validation_lease_pair",
+        ),
         Index("ix_assets_owner_created", "owner_id", "created_at", "id"),
         Index("ix_assets_expires_at", "expires_at"),
     )
@@ -138,6 +145,9 @@ class Asset(Base):
     duration_ms: Mapped[int | None]
     status: Mapped[str] = mapped_column(Text)
     reject_reason: Mapped[str | None] = mapped_column(Text)
+    failure_reason: Mapped[str | None] = mapped_column(Text)
+    validation_lease_token: Mapped[UUID | None]
+    validation_lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sha256: Mapped[str | None] = mapped_column(Text)
     cleaned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -371,6 +381,43 @@ class VideoOutput(Base):
         return f"outputs/{self.id}/cover.jpg"
 
 
+class VideoExport(Base):
+    __tablename__ = "video_exports"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'ready', 'failed')", name="ck_video_exports_status",
+        ),
+        CheckConstraint(
+            "(lease_token IS NULL) = (lease_expires_at IS NULL)", name="ck_video_exports_lease_pair",
+        ),
+        CheckConstraint("(result_key IS NULL) = (result_size IS NULL)", name="ck_video_exports_result"),
+        CheckConstraint("(status = 'ready') = (result_key IS NOT NULL)", name="ck_video_exports_ready_result"),
+        CheckConstraint("expires_at > created_at", name="ck_video_exports_expiry"),
+        Index("ix_video_exports_output_created", "output_id", "created_at"),
+        Index("ix_video_exports_status_created", "status", "created_at"),
+        Index("ix_video_exports_expires_at", "expires_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    output_id: Mapped[UUID] = mapped_column(ForeignKey("video_outputs.id"), index=True)
+    status: Mapped[str] = mapped_column(Text, server_default="queued")
+    lease_token: Mapped[UUID | None]
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result_key: Mapped[str | None] = mapped_column(Text)
+    result_size: Mapped[int | None]
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    cleaned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def object_key(self) -> str:
+        return f"exports/{self.id}/variant.mp4"
+
+
 class DirectorTask(Base):
     __tablename__ = "director_tasks"
 
@@ -573,4 +620,3 @@ class MembershipEntry(Base):
     delta: Mapped[int] = mapped_column(BigInteger)
     balance: Mapped[int] = mapped_column(BigInteger)
     created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-

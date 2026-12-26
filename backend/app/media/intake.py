@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image
 
 from app.editing.timeline import TimelineError, VideoMode, required_segment_count
+from app.jobs import heavy
 
 MIB = 1024 * 1024
 MAX_VIDEO_BYTES = 512 * MIB
@@ -76,7 +77,7 @@ def _validate_video(path: Path, *, source: bool, video_mode: VideoMode = "wan3",
         raise MediaValidationError("原片不能为空，且不能超过 512 MiB。")
 
     try:
-        result = subprocess.run(
+        result = heavy.run(
             (
                 "ffprobe", "-v", "error", *MOV_INPUT,
                 "-show_entries", "format=start_time,duration:format_tags=major_brand"
@@ -118,7 +119,7 @@ def _validate_video(path: Path, *, source: bool, video_mode: VideoMode = "wan3",
             width, height = height, width
         if source:
             required_segment_count(duration_ms, video_mode)
-        subprocess.run(
+        heavy.run(
             (
                 "ffmpeg", "-nostdin", "-v", "error", "-xerror", *MOV_INPUT,
                 "-i", str(path), "-map", f"0:{track['index']}", "-map", "0:a?", "-f", "null", "-",

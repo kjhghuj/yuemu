@@ -11,6 +11,7 @@ from app.database.models import Asset, ProviderAttempt, Quote, VideoSegment
 from app.director.drafts import DirectorSettings
 from app.director.workflow import PreparedVideoPlan, prepare_video_plan
 from app.editing.timeline import Segment
+from app.jobs import heavy
 from app.jobs.policy import channel_token, model_key
 from app.jobs.publication import publish_delivery
 from app.jobs.queue import allow_submission, lock_leased_job, JobLease, fail_job, hold_for_review, save_checkpoint
@@ -54,7 +55,7 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
     if len(assets) < 2:
         raise MediaValidationError("任务素材不完整。")
     prefix = f"job-work/{job.id}/{lease.token}"
-    with TemporaryDirectory(prefix="yumu-worker-") as temporary:
+    with TemporaryDirectory(prefix=f"yumu-worker-{job.id.hex}-{lease.token.hex}-") as temporary:
         folder = Path(temporary)
         if not segments:
             fail_job(database, lease, message="缺少已审核的分镜，请重新预览。已全额解冻。")
@@ -73,12 +74,13 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
             return
 
         save_checkpoint(database, lease, stage="compositing", progress=90, message="正在合成并校验成片。")
-        clips = []
-        for segment in segments:
-            path = folder / f"segment-{segment.ordinal}.mp4"
-            services.storage.download_object(segment.result_key, path, segment.result_size)
-            clips.append(_clip(segment, path, quote))
-        output = assemble_delivery(clips, folder / "output.mp4", ratio=quote.ratio, resolution=quote.resolution)
+        with heavy.slot(heavy.PRIORITY_PAID):
+            clips = []
+            for segment in segments:
+                path = folder / f"segment-{segment.ordinal}.mp4"
+                services.storage.download_object(segment.result_key, path, segment.result_size)
+                clips.append(_clip(segment, path, quote))
+            output = assemble_delivery(clips, folder / "output.mp4", ratio=quote.ratio, resolution=quote.resolution)
         publish_delivery(database, lease, services.storage, output.path)
 
 
@@ -86,7 +88,8 @@ def prepare_plan_media(
     services: DirectorServices, settings: DirectorSettings, assets: tuple[Asset, ...],
     folder: Path, prefix: str, deadline: datetime,
 ) -> tuple[PreparedVideoPlan, dict[int, str]]:
-    paths = _download_assets(services.storage, assets, folder)
+    with heavy.slot(heavy.PRIORITY_PAID):
+        paths = _download_assets(services.storage, assets, folder)
     plan = prepare_video_plan(
         services.client, services.director_key, source=paths[0],
         product_paths=paths[1:], product_image_urls=_image_urls(services, assets[1:], deadline),
@@ -136,12 +139,14 @@ def _process_segment(
     if polling:
         _poll_segment(database, lease, services, quote, segment, previous, folder, prefix)
         return
-    paths = _download_assets(services.storage, images, folder)
+    with heavy.slot(heavy.PRIORITY_PAID):
+        paths = _download_assets(services.storage, images, folder)
     wan = services.wan
     prepare_error = None
     try:
-        media = [(jpeg, "image/jpeg") for jpeg in product_jpegs(paths)]
-        media.append(services.storage.read(segment.reference_key))
+        with heavy.slot(heavy.PRIORITY_PAID):
+            media = [(jpeg, "image/jpeg") for jpeg in product_jpegs(paths)]
+            media.append(services.storage.read(segment.reference_key))
         references = wan.prepare(media)
     except (VideoRejected, ValueError) as error:
         prepare_error = str(error)
@@ -192,8 +197,9 @@ def _poll_segment(
     path = folder / "generated.mp4"
     clip = _clip(segment, path, quote)
     try:
-        _download_candidate(services.wan, attempt.task_id, path)
-        technical = review_generated_clip(clip, ratio=quote.ratio, resolution=quote.resolution)
+        with heavy.slot(heavy.PRIORITY_PAID):
+            _download_candidate(services.wan, attempt.task_id, path)
+            technical = review_generated_clip(clip, ratio=quote.ratio, resolution=quote.resolution)
     except MediaValidationError as error:
         record_result(database, lease, attempt.id, message=str(error), review={"decision": "retry"})
         _schedule_segment(database, lease, services, segment, "分段媒体未通过校验，等待处理。")

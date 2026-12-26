@@ -1,6 +1,4 @@
 from datetime import datetime, timezone
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -12,9 +10,7 @@ from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
 from app.database.models import Asset
 from app.database.session import DatabaseSession
-from app.media.intake import (
-    MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, MediaValidationError, validate_product_images, validate_source_video,
-)
+from app.media.intake import MAX_IMAGE_BYTES, MAX_VIDEO_BYTES
 from app.storage.oss import ASSET_RETENTION, AssetStorage
 
 router = APIRouter(prefix="/assets", tags=["素材"], responses={
@@ -22,7 +18,6 @@ router = APIRouter(prefix="/assets", tags=["素材"], responses={
 })
 VideoType = Literal["video/mp4", "video/quicktime"]
 ImageType = Literal["image/jpeg", "image/png", "image/webp"]
-IMAGE_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 
 
 class UploadAssetInput(BaseModel):
@@ -50,8 +45,9 @@ class AssetResponse(BaseModel):
     width: int
     height: int
     duration_ms: int | None
-    status: Literal["ready", "rejected"]
+    status: Literal["uploaded", "checking", "ready", "rejected", "failed"]
     reject_reason: str | None
+    failure_reason: str | None = None
     url: str
     created_at: datetime
     expires_at: datetime
@@ -87,16 +83,21 @@ def complete_upload(
     body: CompleteAssetInput, response: Response, database: DatabaseSession, user: CurrentUser,
     storage: AssetStorage,
 ) -> AssetResponse:
+    now = datetime.now(timezone.utc)
     asset = database.scalar(
         select(Asset).where(
-            Asset.id == body.asset_id, Asset.owner_id == user.id, Asset.expires_at > datetime.now(timezone.utc),
+            Asset.id == body.asset_id, Asset.owner_id == user.id, Asset.expires_at > now,
         ).with_for_update()
     )
     if asset is None:
         raise ApiError(404, "ASSET_NOT_FOUND", "素材不存在或已过期。")
-    if asset.status == "pending":
-        _check_uploaded_asset(asset, storage)
-    result = _response(asset, storage, datetime.now(timezone.utc))
+    if asset.status in ("pending", "failed"):
+        asset.status = "uploaded"
+        asset.failure_reason = None
+        asset.reject_reason = None
+        asset.validation_lease_token = asset.validation_lease_expires_at = None
+    response.status_code = 202 if asset.status in ("uploaded", "checking") else 200
+    result = _response(asset, storage, now)
     database.commit()
     response.headers["Cache-Control"] = "no-store"
     return result
@@ -106,32 +107,10 @@ def complete_upload(
 def list_assets(response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage) -> list[AssetResponse]:
     now = datetime.now(timezone.utc)
     assets = database.scalars(select(Asset).where(
-        Asset.owner_id == user.id, Asset.status.in_(("ready", "rejected")), Asset.expires_at > now,
+        Asset.owner_id == user.id, Asset.status != "pending", Asset.expires_at > now,
     ).order_by(Asset.created_at.desc(), Asset.id.desc()))
     response.headers["Cache-Control"] = "no-store"
     return [_response(asset, storage, now) for asset in assets]
-
-
-def _check_uploaded_asset(asset: Asset, storage: AssetStorage) -> None:
-    with TemporaryDirectory(prefix="yumu-asset-") as temporary:
-        path = Path(temporary) / "source"
-        try:
-            storage.download_upload(asset.staging_key, path, asset.size)
-            if asset.kind == "video":
-                video = validate_source_video(path, "happywan")
-                asset.width, asset.height, asset.duration_ms = video.width, video.height, video.duration_ms
-            else:
-                image, = validate_product_images((path,))
-                asset.width, asset.height, asset.content_type = image.width, image.height, IMAGE_TYPES[image.format]
-                asset.sha256 = image.sha256
-        except MediaValidationError as error:
-            asset.status = "rejected"
-            asset.reject_reason = str(error)
-            return
-
-        # 将校验过的字节保存到服务端专用对象，暂存上传地址再次使用时也无法修改它。
-        storage.store_checked(asset.object_key, path, asset.content_type, asset.size)
-        asset.status = "ready"
 
 
 def _response(asset: Asset, storage: AssetStorage, now: datetime) -> AssetResponse:
@@ -139,6 +118,7 @@ def _response(asset: Asset, storage: AssetStorage, now: datetime) -> AssetRespon
     return AssetResponse(
         id=asset.id, kind=asset.kind, filename=asset.filename, content_type=asset.content_type, size=asset.size,
         width=asset.width or 0, height=asset.height or 0, duration_ms=asset.duration_ms, status=asset.status,
-        reject_reason=asset.reject_reason, url=storage.sign_download(asset.object_key, asset.expires_at) if accessible else "",
+        reject_reason=asset.reject_reason, failure_reason=asset.failure_reason,
+        url=storage.sign_download(asset.object_key, asset.expires_at) if accessible else "",
         created_at=asset.created_at, expires_at=asset.expires_at,
     )

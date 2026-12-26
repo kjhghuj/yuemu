@@ -19,6 +19,7 @@ async function uploadVideo(ctx: CanvasNodeContext, file: File, signal: AbortSign
         const asset = await uploadChecked(file, signal, onProgress);
         signal.throwIfAborted();
         if (asset.status === "rejected") throw new Error(asset.reject_reason || "视频未通过检查，请更换视频");
+        if (asset.status === "failed") throw new Error(asset.failure_reason || "视频校验失败，请重新上传");
         await put({
             uploading: false,
             assetId: asset.id,
@@ -48,7 +49,7 @@ function ReferenceVideoContent({ ctx }: CanvasNodeContentProps) {
     useEffect(() => () => upload.current?.abort(), []);
     // 服务端异步检查素材时，定时读取检查结果。
     useEffect(() => {
-        if (asset?.status !== "checking") return;
+        if (asset?.status !== "uploaded" && asset?.status !== "checking") return;
         const timer = window.setTimeout(() => void listAssets(true).catch(() => undefined), 5000);
         return () => window.clearTimeout(timer);
     }, [asset]);
@@ -79,14 +80,17 @@ function ReferenceVideoContent({ ctx }: CanvasNodeContentProps) {
 
     const { theme } = ctx;
     const muted = { color: theme.node.muted };
+    const checking = asset?.status === "uploaded" || asset?.status === "checking";
     const rejected = asset?.status === "rejected" ? asset.reject_reason || "视频未通过检查，请更换视频" : "";
-    const problem = rejected || data.error || (data.assetId && asset === null ? "素材不存在或已过期，请重新上传" : "");
-    const src = usablePreviewUrl(data.previewUrl) ?? (asset?.status === "ready" ? asset.url : undefined);
-    const ready = Boolean(src) && !rejected && asset !== null;
+    const failed = asset?.status === "failed" ? asset.failure_reason || "视频校验失败，请重新上传" : "";
+    const problem = rejected || failed || data.error || (data.assetId && asset === null ? "素材不存在或已过期，请重新上传" : "");
+    const src = rejected || failed ? undefined : usablePreviewUrl(data.previewUrl) ?? (asset?.status === "ready" ? asset.url : undefined);
+    const preview = Boolean(src) && !rejected && !failed && asset !== null;
+    const usable = asset?.status === "ready";
     const percent = `${Math.round((progress ?? 0) * 100)}%`;
 
     return (
-        <NodeFrame ctx={ctx} icon={<Clapperboard className="size-3.5" />} label="参考视频" status={ready ? <span className="truncate">{data.filename}</span> : undefined}>
+        <NodeFrame ctx={ctx} icon={<Clapperboard className="size-3.5" />} label="参考视频" status={usable ? <span className="truncate">{data.filename}</span> : checking ? <span>校验中…</span> : undefined}>
             <div
                 className="flex min-h-0 flex-1 flex-col gap-2"
                 onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); if (!data.uploading) setDragging(true); }}
@@ -121,7 +125,7 @@ function ReferenceVideoContent({ ctx }: CanvasNodeContentProps) {
                             <Button type="button" size="xs" variant="ghost" className="-mr-2 text-muted-foreground" onClick={() => upload.current?.abort()}>取消</Button>
                         </div>
                     </div>
-                ) : ready ? (
+                ) : preview ? (
                     <VideoPreview src={src!} className="flex-1" />
                 ) : data.assetId && !asset ? (
                     <p className="flex flex-1 items-center justify-center gap-2" style={muted}><Spinner />正在读取视频…</p>
@@ -138,12 +142,12 @@ function ReferenceVideoContent({ ctx }: CanvasNodeContentProps) {
                     </button>
                 )}
                 {problem ? <p role="alert" className="text-destructive">{problem}</p> : null}
-                {asset?.status === "checking" ? <p className="flex items-center gap-1.5" style={muted}><Spinner />视频处理中…</p> : null}
-                {ready ? <p className="text-[11px] tabular-nums" style={muted}>{formatDuration(data.durationMs ?? 0)} · {data.width}×{data.height} · {formatSize(data.bytes ?? 0)}</p> : null}
+                {checking ? <p role="status" className="flex items-center gap-1.5" style={muted}><Spinner />{asset?.status === "uploaded" ? "已上传，等待校验…" : "视频校验中…"}</p> : null}
+                {preview ? <p className="text-[11px] tabular-nums" style={muted}>{formatDuration(data.durationMs ?? 0)} · {data.width}×{data.height} · {formatSize(data.bytes ?? 0)}</p> : null}
                 <div className="flex items-center gap-1.5">
                     <Button type="button" size="sm" variant="outline" className="flex-1" onClick={openPicker}>
-                        {ready ? <RefreshCw /> : <Upload />}
-                        {ready ? "更换" : "选择视频"}
+                        {preview ? <RefreshCw /> : <Upload />}
+                        {preview ? "更换" : "选择视频"}
                     </Button>
                     <AssetPicker kind="video" onPick={fromLibrary} />
                     {data.assetId || problem ? <Button type="button" size="icon-sm" variant="ghost" aria-label="删除视频" onClick={clear}><Trash2 /></Button> : null}

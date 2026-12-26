@@ -12,6 +12,7 @@ from typing import Literal, NotRequired, TypedDict
 
 import srt
 
+from app.jobs import heavy
 from app.media.intake import MOV_INPUT, MediaValidationError, VideoInfo
 
 MAX_SRT_BYTES = 2 * 1_024 * 1_024
@@ -91,7 +92,7 @@ def transcribe_source(
             output = scratch / "transcript.json"
             origin = f"{float(info.origin_seconds):.9f}"
             audio_filter = f"asetpts=PTS-({origin})/TB,aresample=16000:async=1:first_pts=0,apad"
-            subprocess.run(
+            heavy.run(
                 [
                     "ffmpeg", "-v", "error", "-nostdin", "-n", "-copyts", *MOV_INPUT, "-i", str(source),
                     "-map", f"0:{info.audio_index}", "-vn", "-sn", "-dn", "-af", audio_filter,
@@ -103,7 +104,7 @@ def transcribe_source(
                 check=True,
             )
             with output.open("xb") as file:
-                subprocess.run(
+                heavy.run(
                     [str(executable), "-I", "-B", str(worker), str(model_dir), str(wav), "-", str(info.duration_ms)],
                     stdin=subprocess.DEVNULL,
                     stdout=file,

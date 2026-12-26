@@ -8,6 +8,7 @@ import httpx
 
 from app.director.drafts import DirectorSettings, SegmentDraft, build_wan_prompt, draft_wan_segment
 from app.director.outline import DirectorOutline, ReviewClip, plan_director_outline, review_spans
+from app.jobs import heavy
 from app.media.analysis import SourceCues, analyze_source
 from app.media.intake import MediaValidationError, VideoInfo, validate_product_images, validate_source_video
 from app.media.reference import WanReference, prepare_director_proxy, prepare_wan_reference
@@ -53,8 +54,9 @@ def prepare_video_plan(
     """Run local media analysis and director planning. References stay in the task directory."""
     if draft_attempts < 1:
         raise ValueError("导演草案尝试次数须大于零。")
-    info = validate_source_video(source, settings.video_mode)
-    validate_product_images(product_paths)
+    with heavy.slot(heavy.PRIORITY_PAID):
+        info = validate_source_video(source, settings.video_mode)
+        validate_product_images(product_paths)
     if len(product_paths) != len(product_image_urls):
         raise ValueError("导演商品图地址须与已校验的商品图顺序一致。")
     product_image_urls = tuple(_media_url(address, "商品图") for address in product_image_urls)
@@ -68,11 +70,13 @@ def prepare_video_plan(
             warnings.append("当前任务未配置离线转写，仅使用画面和静音候选点。")
         else:
             try:
-                transcript = transcribe_source(source, info, model_dir=asr_model_dir, python_executable=asr_python)
+                with heavy.slot(heavy.PRIORITY_PAID):
+                    transcript = transcribe_source(source, info, model_dir=asr_model_dir, python_executable=asr_python)
             except MediaValidationError:
                 warnings.append("离线转写失败，仅使用画面和静音候选点。")
 
-    evidence = analyze_source(source, info)
+    with heavy.slot(heavy.PRIORITY_PAID):
+        evidence = analyze_source(source, info)
     if not evidence.frame_detection:
         warnings.append("逐帧复核未完成，已使用抽样镜头候选点。")
 
@@ -97,7 +101,8 @@ def prepare_video_plan(
         previous: SegmentDraft | None = None
         speech_crossings = set(outline.timeline.speech_crossings_ms)
         for ordinal, segment in enumerate(outline.timeline.segments, 1):
-            reference = prepare_wan_reference(source, info, segment, references / f"segment-{ordinal}.mp4")
+            with heavy.slot(heavy.PRIORITY_PAID):
+                reference = prepare_wan_reference(source, info, segment, references / f"segment-{ordinal}.mp4")
             clip_url = _publish_proxy(
                 publish_review_video, reference.path, reference.video_info, 0, reference.duration_ms,
                 proxies / f"draft-{ordinal}.mp4",
@@ -136,7 +141,8 @@ def prepare_video_plan(
 def _publish_proxy(
     publish: Callable[[Path], str], source: Path, info: VideoInfo, start: int, end: int, destination: Path,
 ) -> str:
-    path = prepare_director_proxy(source, info, start, end, destination)
+    with heavy.slot(heavy.PRIORITY_PAID):
+        path = prepare_director_proxy(source, info, start, end, destination)
     return _media_url(publish(path), "复核片")
 
 

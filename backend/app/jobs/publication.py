@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import DEVELOPMENT
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Order, Quote, VideoJob, VideoOutput
+from app.jobs import heavy
 from app.jobs.queue import JobLease, clear_lease, lock_leased_job
 from app.media.delivery import validate_delivery
 from app.media.intake import MOV_INPUT, MediaValidationError
@@ -28,13 +29,14 @@ def publish_delivery(database: Session, lease: JobLease, storage: OssStorage, pa
         quote = database.get(Quote, order.quote_id)
         duration, ratio, resolution = quote.duration_ms, quote.ratio, quote.resolution
 
-    info = validate_delivery(path, duration_ms=duration, ratio=ratio, resolution=resolution)
-    output = VideoOutput(id=uuid4(), job_id=lease.job_id, duration_ms=info.duration_ms, review="approved")
-    with TemporaryDirectory(prefix="yumu-cover-") as temporary:
-        cover = Path(temporary) / "cover.jpg"
-        _make_cover(path, cover, info.video_index)
-        storage.store_verified(output.video_key, path, "video/mp4")
-        storage.store_verified(output.cover_key, cover, "image/jpeg")
+    with heavy.slot(heavy.PRIORITY_PAID):
+        info = validate_delivery(path, duration_ms=duration, ratio=ratio, resolution=resolution)
+        output = VideoOutput(id=uuid4(), job_id=lease.job_id, duration_ms=info.duration_ms, review="approved")
+        with TemporaryDirectory(prefix="yumu-cover-") as temporary:
+            cover = Path(temporary) / "cover.jpg"
+            _make_cover(path, cover, info.video_index)
+            storage.store_verified(output.video_key, path, "video/mp4")
+            storage.store_verified(output.cover_key, cover, "image/jpeg")
 
     with database.begin():
         job, _ = lock_leased_job(database, lease)
@@ -75,7 +77,7 @@ def output_details():
 
 def _make_cover(source: Path, target: Path, video_index: int) -> None:
     try:
-        subprocess.run(
+        heavy.run(
             [
                 "ffmpeg", "-nostdin", "-v", "error", "-xerror", *MOV_INPUT, "-i", str(source.resolve(strict=True)),
                 "-map", f"0:{video_index}", "-frames:v", "1", "-f", "image2", "-update", "1", str(target),

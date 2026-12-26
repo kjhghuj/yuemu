@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 from app.editing.edit_spec import validate_window
 from app.editing.timeline import Segment, TimelineError, build_timeline
+from app.jobs import heavy
 from app.media.intake import (
     MOV_INPUT, TRACK_TOLERANCE_MS, MediaValidationError, VideoInfo, validate_encoded_video, video_artifact_path,
 )
@@ -114,7 +115,7 @@ def assemble_delivery(
     with TemporaryDirectory(prefix="yumu-delivery-", dir=destination.parent) as temporary:
         stage = Path(temporary) / "delivery.mp4"
         try:
-            subprocess.run(
+            heavy.run(
                 [
                     "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-copyts", *inputs,
                     "-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]",
@@ -201,7 +202,7 @@ def export_variant(source: Path, destination: Path) -> None:
         f"select='not({select})',settb=expr={1 / rate},setpts=N,"
         f"scale=ceil(iw*1.05/2)*2:ceil(ih*1.05/2)*2,crop={info.width}:{info.height},setsar=1"
     )
-    subprocess.run([
+    heavy.run([
         "ffmpeg", "-nostdin", "-v", "error", "-xerror", *MOV_INPUT, "-i", str(source),
         "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-vf", filters,
         "-fps_mode", "cfr", "-r", str(rate), "-c:v", "libx264",

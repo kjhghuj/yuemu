@@ -11,7 +11,13 @@ export const useAssetList = listing.useList;
 export async function uploadAsset(file: Blob, meta: { filename: string; content_type: string; width?: number; height?: number; duration_ms?: number }, signal?: AbortSignal, onProgress?: (fraction: number) => void) {
     const asset = await api.uploadAsset({ ...meta, size: file.size }, file, signal, onProgress);
     listing.invalidate();
-    return asset;
+    // 后台校验完成前，用浏览器预探测的信息维持本地预览与节点尺寸；可用性仍以服务端状态为准。
+    return {
+        ...asset,
+        width: asset.width || meta.width || 0,
+        height: asset.height || meta.height || 0,
+        duration_ms: asset.duration_ms ?? meta.duration_ms ?? null,
+    };
 }
 
 /** 校验格式与大小、读取媒体信息后直传云存储；不符合要求时抛出可直接展示的说明，最终以后端校验为准。 */
