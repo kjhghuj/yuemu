@@ -32,6 +32,7 @@ CAPABILITIES = ("text", "image", "video", "audio")
 
 
 class Listing(BaseModel):
+    public_id: str = ""
     model: str = Field(pattern=r"^\S+$")
     name: str = Field(pattern=r"\S")
     capability: Literal["text", "image", "video", "audio", "other", "3d", "search", "upscale", "asr", "separation", "extension"]
@@ -160,8 +161,16 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
         raise ApiError(422, "MODEL_PROTOCOL", "智谱直连仅支持文本和导演模型。")
     if body.enabled and not token:
         raise ApiError(422, "RELAY_KEY", "启用渠道前请配置密钥。")
-    occupied = {m["name"] for k, c in rows.items() if k != code and c["enabled"]
-                for m in c["models"] if m["published"]}
+    published = set()
+    definitions = {}
+    for group, channel in rows.items():
+        if group == code:
+            continue
+        for model in channel["models"]:
+            if public_id := model.get("public_id"):
+                definitions[public_id] = (model["name"], model["capability"], model["unit"])
+                if channel["enabled"] and model["published"]:
+                    published.add(public_id)
     seen = set()
     for item in body.models:
         item.name = item.name.strip()
@@ -176,11 +185,26 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
         if item.capability != "text":
             item.director_verified = False
             item.director_upload = False
+        item.public_id = item.public_id.strip()
+        if item.public_id:
+            definition = (item.name, item.capability, item.unit)
+            if (any(c.isspace() for c in item.public_id) or "::" in item.public_id
+                    or definitions.setdefault(item.public_id, definition) != definition):
+                raise ApiError(422, "MODEL_MAPPING", "公共 ID 不能有空格或双冒号，同一 ID 的名称、能力和计费单位须一致。")
+        if item.published and not item.public_id:
+            raise ApiError(422, "MODEL_MAPPING", "发布前请填写公共模型 ID。")
         if item.published and body.enabled:
-            if not item.price or item.name in occupied:
-                raise ApiError(422, "RELAY_PRICE", f"{item.name} 需设置售价，并使用唯一的发布名称。")
-            occupied.add(item.name)
+            if item.public_id in published:
+                raise ApiError(422, "MODEL_MAPPING", "同一公共模型只能启用一个发布渠道，请先取消原渠道发布。")
+            published.add(item.public_id)
     value = dict(body.model_dump(exclude={"key"}), provider=saved["provider"], endpoint=endpoint, encrypted_key=token, revision=uuid4().hex)
+    previous = {m["model"]: m for m in saved["models"]}
+    for item in value["models"]:
+        old = previous.get(item["model"], {})
+        changed = endpoint != saved["endpoint"] or any(
+            old.get(k) != v for k, v in item.items() if k not in ("name", "cost", "price", "published")
+        )
+        item["revision"] = uuid4().hex if changed or not old.get("revision") else old["revision"]
     database.merge(SystemSetting(key="relay:" + code, value=value))
     audit(database, admin, "保存模型中转站", code)
     database.commit()
@@ -191,21 +215,20 @@ def offerings(database):
     for code, channel in catalog(database).items():
         if channel["enabled"] and channel.get("encrypted_key"):
             for item in channel["models"]:
-                if item["capability"] in CAPABILITIES and (DEVELOPMENT or item["published"] and item["price"]):
+                if item.get("public_id") and item["capability"] in CAPABILITIES and (DEVELOPMENT or item["published"]):
                     yield code, channel, item
 
 
 @router.get("/relays")
 def published(database: DatabaseSession, user: CurrentUser):
     return [{"group": code if DEVELOPMENT else "platform", "channel": channel["name"] if DEVELOPMENT else "平台",
-             "model": item["model"] if DEVELOPMENT else item["name"], "capability": item["capability"],
-             "price": item["price"], "unit": item["unit"], "revision": channel["revision"]} for code, channel, item in offerings(database)]
+             "model": item["model"] if DEVELOPMENT else item["public_id"], "capability": item["capability"],
+             "price": item["price"], "unit": item["unit"], "revision": item["revision"]} for code, channel, item in offerings(database)]
 
 
 class Routing(BaseModel):
     glm: str = ""
     wan: str = ""
-    video_mode: Literal["happywan", "wan3"] = "happywan"
 
 
 @router.get("/admin/relay-routing")
@@ -213,7 +236,7 @@ def routing(database: DatabaseSession, admin: Admin):
     choices = [{"id": group + "::" + item["model"], "label": channel["name"] + " · " + item["model"],
                 "role": "glm" if item["capability"] == "text" else "wan"}
                for group, channel, item in offerings(database)
-               if item["capability"] == "video" or item["capability"] == "text" and (DEVELOPMENT or item["director_verified"])]
+               if item["capability"] == "video" and item.get("video_mode") or item["capability"] == "text" and (DEVELOPMENT or item["director_verified"])]
     return {"choices": choices, **Routing(**read_setting(database, "relay-routing")).model_dump()}
 
 

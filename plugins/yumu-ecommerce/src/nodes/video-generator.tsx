@@ -26,7 +26,8 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
         }).catch(e => { if (current) setError(errorMessage(e)); });
         refresh();
         window.addEventListener("focus", refresh);
-        return () => { current = false; window.removeEventListener("focus", refresh); };
+        window.addEventListener("yumu-routing", refresh);
+        return () => { current = false; window.removeEventListener("focus", refresh); window.removeEventListener("yumu-routing", refresh); };
     }, []);
     const selected = options?.videos?.find(item => item.value === (data.videoChoice || options?.default_video));
     const parents = ctx.getConnections().filter(c => c.toNodeId === node.id).map(c => ctx.getNode(c.fromNodeId));
@@ -36,8 +37,13 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const amount = price != null && duration ? price * (selected?.unit === "call" ? 1 : Math.ceil(duration / 1000)) : null;
     const resolutions = options?.resolutions.filter(item => !selected?.resolutions.length || selected.resolutions.includes(item.value)) ?? [];
     const ratios = options?.ratios.filter(item => !selected?.ratios.length || selected.ratios.includes(item)) ?? [];
-    const valid = resolutions.some(r => r.value === resolution) && ratios.includes(ratio)
-        && (!data.videoChoice || selected) && (!data.directorChoice || options?.directors?.some(d => d.value === data.directorChoice));
+    const seconds = Math.ceil((duration ?? 0) / 1000);
+    const range = selected?.seconds;
+    const durationError = duration && range && (seconds < range[0] || seconds > range[1])
+        ? "所选模型支持 " + range[0] + "～" + range[1] + " 秒，请调整时长或更换模型。"
+        : selected?.video_mode === "wan3" && duration && duration > 44997 ? "Wan3 要求原片不足 45 秒。" : "";
+    const valid = !durationError && resolutions.some(r => r.value === resolution) && ratios.includes(ratio)
+        && (!options?.videos || !!selected) && (!options?.directors || options.directors.some(d => d.value === (data.directorChoice || options.default_director)));
     function dropdown(label: string, value: string, items: readonly { value: string; label: string }[], change: (v: string) => void) {
         return <label className="flex items-center justify-between gap-2">{label}
             <select className="min-w-0 max-w-52 rounded-md px-2 py-1.5" style={{ background: theme.node.panel, color: theme.node.text }}
@@ -87,7 +93,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             {data.voice && data.voiceStyle === "自定义" && <Textarea placeholder="描述音色、情绪和语速" value={data.customVoice ?? ""} onChange={e => patch({ customVoice: e.target.value })} />}
             {dropdown("导演模型", data.directorChoice ?? "", [defaults(options?.default_director), ...(options?.directors ?? [])], directorChoice => patch({ directorChoice }))}
             {dropdown("创作预设", "", [{ value: "", label: "选择并填入要求" }, ...["按原片节奏展示商品，保持外观一致", "突出核心卖点与细节特写", "以真实使用场景展示商品"].map(value => ({ value, label: value }))], value => patch({ brief: [data.brief, value].filter(Boolean).join("\n") }))}
-            {options && !valid && <p role="alert">请重新选择可用模型和支持的分辨率、比例。</p>}
+            {options && !valid && <p role="alert">{durationError || "请重新选择可用模型和支持的分辨率、比例。"}</p>}
             <Textarea aria-label="创作要求" placeholder="输入创作要求" value={data.brief ?? ""} onChange={e => patch({ brief: e.target.value })} />
             {error && <p role="alert" className="text-destructive">{error}</p>}
             {valid && amount != null && <p className="tabular-nums">视频预计费用 {formatFen(amount)} · 以审核报价为准</p>}

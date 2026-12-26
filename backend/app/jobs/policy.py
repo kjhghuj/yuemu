@@ -11,15 +11,12 @@ from app.api.errors import ApiError
 from app.config import DEVELOPMENT
 from app.editing.timeline import VideoMode
 from app.database.models import CostRecord, Order, ProviderAttempt, SystemSetting, VideoJob, VideoSegment
-from app.providers.director_channel import DEFAULT_ENDPOINT
 from app.providers.glm import MODEL as GLM_MODEL
-from app.providers.wan3 import BASE_URL, MODEL as WAN_MODEL, RESOLUTIONS
+from app.providers.wan3 import RESOLUTIONS
 
 MARKETS = {"PH": "菲律宾", "MY": "马来西亚", "TH": "泰国", "VN": "越南", "SG": "新加坡", "": "未指定"}
 LANGUAGES = {"en": "英语", "zh": "中文", "th": "泰语", "vi": "越南语", "ms": "马来语"}
-VIDEO_DEFAULTS = {"wan3": WAN_MODEL, "happywan": "happywan"}
-MODELS = {"glm": ("智谱", GLM_MODEL), "wan": ("SavorHeart", VIDEO_DEFAULTS["happywan"])}
-ENDPOINTS = {"glm": DEFAULT_ENDPOINT, "wan": BASE_URL}
+MODELS = {"glm": "导演", "wan": "视频"}
 
 
 class GenerationLimits(BaseModel):
@@ -85,7 +82,7 @@ def missing_model_keys(keys: dict[str, str]) -> list[str]:
 def model_key(keys: dict[str, str], name: Literal["glm", "wan"]) -> str:
     if token := keys.get(name):
         return model_cipher().decrypt(token).decode()
-    raise ApiError(503, "MODEL_KEY_MISSING", f"{MODELS[name][0]}模型密钥尚未配置。")
+    raise ApiError(503, "MODEL_KEY_MISSING", f"{MODELS[name]}模型密钥尚未配置。")
 
 
 def channel_token(database: Session, group: str, endpoint: str) -> str:
@@ -120,7 +117,8 @@ def generation_options(database: Session, selection=None) -> tuple[Director, lis
         group, _, model = route[role].partition("::")
         channel = read_setting(database, "relay:" + group)
         item = next((m for m in channel.get("models", []) if m["model"] == model and m["capability"] == capability
-                     and (DEVELOPMENT or m["published"] and m["price"]
+                     and m.get("public_id") and (role != "wan" or m.get("video_mode"))
+                     and (DEVELOPMENT or m["published"]
                           and (role != "glm" or m["director_verified"]))), None)
         if not item or not channel.get("enabled") or not channel.get("encrypted_key"):
             models[role] = {"enabled": False}
@@ -128,9 +126,9 @@ def generation_options(database: Session, selection=None) -> tuple[Director, lis
         models[role] = {
             **item, "enabled": True, "group": group, "provider": channel["provider"],
             "endpoint": channel["endpoint"], "encrypted_key": channel["encrypted_key"],
-            "revision": channel["revision"], "video_mode": item.get("video_mode") or route.get("video_mode", "happywan"),
+            "revision": item["revision"],
         }
-    enabled = director.enabled and all(model.get("enabled", True) for model in models.values())
+    enabled = director.enabled
     if limits.daily_budget_fen is not None and today_model_cost(database) >= limits.daily_budget_fen:
         enabled = False
     resolutions = [r for r in RESOLUTIONS if enabled and r not in limits.paused_resolutions]
@@ -138,23 +136,18 @@ def generation_options(database: Session, selection=None) -> tuple[Director, lis
 
 
 def apply_model_channel(snapshot: dict, name: str, row: dict) -> None:
-    if token := row.get("encrypted_key"):
-        snapshot["keys"][name] = token
-    endpoint = row.get("endpoint", ENDPOINTS[name])
-    model = row.get("model", MODELS[name][1])
-    if row.get("group"):
-        snapshot["routes"][name] = [row["group"], row["revision"], model]
+    snapshot["keys"][name] = row["encrypted_key"]
+    endpoint, model = row["endpoint"], row["model"]
+    snapshot["routes"][name] = [row["group"], row["revision"], model]
     if name == "wan":
-        snapshot["video_mode"] = row.get("video_mode", "happywan")
-        snapshot["wan_channel"] = {"endpoint": endpoint, "model": model}
-        snapshot["display"] = row["name"] if row.get("group") and not DEVELOPMENT else model
-        if row.get("group"):
-            snapshot["wan_channel"]["provider"] = row["provider"]
-            snapshot["sale"] = {"unit": row["unit"], "price": row["price"], "cost": row["cost"]}
-    elif row.get("group") or endpoint != ENDPOINTS[name] or model != MODELS[name][1]:
+        snapshot["video_mode"] = row["video_mode"]
+        snapshot["wan_channel"] = {"endpoint": endpoint, "model": model, "provider": row["provider"]}
+        snapshot["display"] = row["public_id"]
+        snapshot["sale"] = {"unit": row["unit"], "price": row["price"], "cost": row["cost"]}
+    else:
         snapshot["director_cost"] = row.get("cost")
         snapshot["director_channel"] = {"endpoint": endpoint, "model": model}
-        if DEVELOPMENT and row.get("director_upload"):
+        if row.get("director_upload") and row["provider"] != "zhipu":
             snapshot["director_upload"] = row["provider"]
 
 

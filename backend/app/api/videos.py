@@ -18,7 +18,8 @@ from app.auth.session import CurrentUser
 from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
 from app.database.models import Order, PriceRule, Quote, VideoJob, VideoOutput, WalletTransaction
 from app.database.session import DatabaseSession
-from app.jobs.policy import LANGUAGES, MARKETS, VIDEO_DEFAULTS, generation_options, read_setting
+from app.providers.relay import duration_range
+from app.jobs.policy import LANGUAGES, MARKETS, generation_options, read_setting
 from app.jobs.publication import OUTPUT_RETENTION, output_details
 from app.media.delivery import export_variant
 from app.media.intake import MAX_PRODUCT_IMAGES, MediaValidationError
@@ -37,6 +38,8 @@ class VideoOption(BaseModel):
 
 class ModelChoice(VideoOption):
     price: int
+    seconds: tuple[int, int] | None = None
+    video_mode: str | None = None
     unit: str
     resolutions: list[str]
     ratios: list[str]
@@ -44,7 +47,7 @@ class ModelChoice(VideoOption):
 
 def available_models(database):
     for group, channel, item in offerings(database):
-        if item["capability"] == "video":
+        if item["capability"] == "video" and item.get("video_mode"):
             role = "wan"
         elif item["capability"] == "text" and (DEVELOPMENT or item["director_verified"]):
             role = "glm"
@@ -52,7 +55,9 @@ def available_models(database):
             continue
         route = group + "::" + item["model"]
         yield role, route, ModelChoice(
-            value=route if DEVELOPMENT else item["name"],
+            value=route if DEVELOPMENT else item["public_id"],
+            video_mode=item.get("video_mode"),
+            seconds=duration_range({"provider": channel["provider"], "model": item["model"]}) if item.get("video_mode") == "happywan" else None,
             label=channel["name"] + " · " + item["model"] if DEVELOPMENT else item["name"],
             price=item["price"], unit=item["unit"],
             resolutions=item.get("resolutions", []), ratios=item.get("ratios", []),
@@ -177,11 +182,10 @@ class DownloadResponse(BaseModel):
 @router.get("/options", operation_id="getVideoOptions")
 def get_video_options(database: DatabaseSession) -> VideoOptions:
     director, resolutions, models = generation_options(database)
-    mode = models["wan"].get("video_mode", "happywan")
-    model = models["wan"].get("model", VIDEO_DEFAULTS[mode])
+    mode = models["wan"].get("video_mode") or "happywan"
+    model = models["wan"].get("public_id", "")
     managed = "group" in models["wan"]
-    if managed and not DEVELOPMENT:
-        model = models["wan"]["name"]
+    span = duration_range(models["wan"]) if mode == "happywan" else None
     choices = list(available_models(database))
     defaults = read_setting(database, "relay-routing")
     selected = {role: choice.value for role, route, choice in choices if defaults.get(role) == route}
@@ -192,7 +196,7 @@ def get_video_options(database: DatabaseSession) -> VideoOptions:
         default_director=selected.get("glm", ""), default_video=selected.get("wan", ""), prices=prices,
         directors=[item for role, _, item in choices if role == "glm"],
         videos=[item for role, _, item in choices if role == "wan"],
-        video_mode=mode, model_id=model, min_duration_ms=2000, max_duration_ms=45000 if mode == "happywan" else 44997,
+        video_mode=mode, model_id=model, min_duration_ms=span[0] * 1000 if span else 2000, max_duration_ms=45000 if mode == "happywan" else 44997,
         priced_resolutions=resolutions if managed else list(prices),
         markets=[VideoOption(value=value, label=label) for value, label in MARKETS.items()
                  if not value or not director.markets or value in director.markets],

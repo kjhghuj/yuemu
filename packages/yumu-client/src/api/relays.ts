@@ -4,6 +4,7 @@ import { getToken } from "../stores/auth";
 
 export type RelayModel = {
     model: string;
+    public_id: string;
     name: string;
     capability: "text" | "image" | "video" | "audio" | "other" | "3d" | "search" | "upscale" | "asr" | "separation" | "extension";
     video_mode?: "happywan" | "wan3" | null;
@@ -43,8 +44,7 @@ export type RelayRouting = {
     choices: { id: string; label: string; role: "glm" | "wan" }[];
     glm: string;
     wan: string;
-    video_mode: "happywan" | "wan3";
 };
 export const loadRouting = () => relayRequest<RelayRouting>("/admin/relay-routing");
-export const saveRouting = ({ glm, wan, video_mode }: RelayRouting) =>
-    relayRequest<RelayRouting>("/admin/relay-routing", { glm, wan, video_mode }, "PUT");
+export const saveRouting = ({ glm, wan }: RelayRouting) =>
+    relayRequest<RelayRouting>("/admin/relay-routing", { glm, wan }, "PUT");

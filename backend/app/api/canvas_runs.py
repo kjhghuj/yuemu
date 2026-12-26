@@ -99,7 +99,7 @@ def price_for(body, database, user):
     if not project or project.owner_id != user.id:
         raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在。")
     for provider, channel, item in offerings(database):
-        match = (provider, item["model"]) if DEVELOPMENT else ("platform", item["name"])
+        match = (provider, item["model"]) if DEVELOPMENT else ("platform", item["public_id"])
         if match == (body.group, body.model) and item["capability"] == body.action:
             break
     else:
@@ -123,7 +123,7 @@ def price_for(body, database, user):
                     for part in m.content)
     if body.action != "text" or has_image:
         get_oss_storage()
-    if body.revision != channel["revision"]:
+    if body.revision != item["revision"]:
         raise ApiError(409, "PRICE_CHANGED", "模型或价格发生变化，请刷新后重新确认。")
     config = {**item, "provider": channel["provider"], "group": provider, "channel": channel["name"],
               "endpoint": channel["endpoint"], "display": body.model, "units": units}

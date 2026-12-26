@@ -21,9 +21,8 @@ from app.media.delivery import GeneratedClip, assemble_delivery, review_generate
 from app.media.intake import MAX_VIDEO_BYTES, MIB, MediaValidationError
 from app.providers.director_channel import DirectorChannel
 from app.providers.relay import Relay
-from app.providers.wan3 import VideoRejected, Wan3Client, Wan3SubmissionUnknown, encode_product_references, product_jpegs
+from app.providers.wan3 import VideoRejected, Wan3Client, Wan3SubmissionUnknown, product_jpegs
 from app.storage.oss import OssStorage
-from app.config import DEVELOPMENT
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,11 +45,8 @@ class GenerationServices(DirectorServices):
     wan_channel: dict = field(default_factory=dict, kw_only=True)
 
     @property
-    def wan(self) -> Wan3Client:
-        if self.wan_channel.get("provider") or DEVELOPMENT:
-            channel = {"provider": "savorheart", **self.wan_channel}
-            return Relay(self.client, model_key(self.keys, "wan"), channel)
-        return Wan3Client(self.client, model_key(self.keys, "wan"), **self.wan_channel)
+    def wan(self) -> Relay:
+        return Relay(self.client, model_key(self.keys, "wan"), self.wan_channel)
 
 
 def process_generation(database: Session, lease: JobLease, services: GenerationServices) -> None:
@@ -141,20 +137,9 @@ def _process_segment(
     paths = _download_assets(services.storage, images, folder)
     wan = services.wan
     try:
-        if isinstance(wan, Relay):
-            media = [(jpeg, "image/jpeg") for jpeg in product_jpegs(paths)]
-            media.append(services.storage.read(segment.reference_key))
-            references = wan.prepare(media)
-        elif quote.video_mode == "happywan":
-            image_refs = []
-            for index, jpeg in enumerate(product_jpegs(paths), 1):
-                path = folder / f"product-{index}.jpg"
-                path.write_bytes(jpeg)
-                key = f"{prefix}/{path.name}"
-                services.storage.store_verified(key, path, "image/jpeg")
-                image_refs.append(services.storage.sign_download(key, deadline))
-        else:
-            image_refs = encode_product_references(paths)
+        media = [(jpeg, "image/jpeg") for jpeg in product_jpegs(paths)]
+        media.append(services.storage.read(segment.reference_key))
+        references = wan.prepare(media)
     except (VideoRejected, ValueError) as error:
         fail_job(database, lease, message=f"{error} 已全额解冻。")
         return
@@ -166,15 +151,9 @@ def _process_segment(
     if attempt_id is None:
         return
     try:
-        if isinstance(wan, Relay):
-            task_id = wan.video(attempt_id, segment.prompt, references, {
-                "seconds": seconds, "resolution": quote.resolution, "ratio": quote.ratio,
-            })
-        else:
-            task_id = wan.submit(
-                prompt=segment.prompt, seconds=seconds, resolution=quote.resolution, ratio=quote.ratio,
-                images=image_refs, silent_video_url=services.storage.sign_download(segment.reference_key, deadline),
-            )
+        task_id = wan.video(attempt_id, segment.prompt, references, {
+            "seconds": seconds, "resolution": quote.resolution, "ratio": quote.ratio,
+        })
     except (VideoRejected, ValueError) as error:
         reject_attempt(database, lease, attempt_id, str(error))
         return
@@ -270,7 +249,7 @@ def _download_assets(storage: OssStorage, assets: tuple[Asset, ...], folder: Pat
 
 def director_url(services: DirectorServices, key, deadline):
     storage = services.storage
-    if not DEVELOPMENT or not services.upload_provider:
+    if not services.upload_provider:
         return storage.sign_download(key, deadline)
     relay = Relay(services.client, model_key(services.keys, "glm"),
                   {**services.channel, "provider": services.upload_provider})

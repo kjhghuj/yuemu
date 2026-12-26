@@ -35,14 +35,10 @@ export function DirectorSettings({ saving, setSaving, onSaved, onBack }: {
                 {role === "glm" ? "导演模型" : "视频模型"}
                 <select className="h-9 w-full rounded-md border border-input bg-popover text-popover-foreground" value={route[role]}
                     onChange={(e) => setRoute({ ...route, [role]: e.target.value })}>
-                    <option value="">使用原平台配置</option>
+                    <option value="">未指定默认模型</option>
                     {route.choices.filter((c) => c.role === role).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                 </select>
             </label>)}
-            {route.wan && <select aria-label="视频处理方式" className="h-9 w-full rounded-md border border-input bg-popover text-popover-foreground" value={route.video_mode}
-                onChange={(e) => setRoute({ ...route, video_mode: e.target.value as RelayRouting["video_mode"] })}>
-                <option value="happywan">整片生成</option><option value="wan3">分段生成</option>
-            </select>}
             <Button type="button" variant="ghost" onClick={() => void save()}>保存并返回</Button>
         </>}
         <Button type="button" variant="ghost" onClick={onBack}>返回</Button>

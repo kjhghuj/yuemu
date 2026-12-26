@@ -26,7 +26,7 @@ export type Asset = {
 };
 
 type VideoOption = { value: string; label: string };
-type ModelChoice = VideoOption & { price: number; unit: string; resolutions: string[]; ratios: string[] };
+type ModelChoice = VideoOption & { seconds?: [number, number] | null; video_mode?: "wan3" | "happywan" | null; price: number; unit: string; resolutions: string[]; ratios: string[] };
 export type VideoOptions = {
     default_director?: string;
     default_video?: string;

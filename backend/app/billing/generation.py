@@ -117,6 +117,8 @@ def queue_generation(
         raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
 
     config = generation_snapshot(database, owner_id, quote.resolution, quote.market, quote.language, quote.routing.get("selection"))
+    if config["video_mode"] == "happywan":
+        check_duration(config["wan_channel"], quote.billable_seconds)
     if (quote.routing != quote_routing(config)
             or (quote.model_id, quote.video_mode) != (config["display"], config["video_mode"])):
         raise ApiError(409, "VIDEO_MODEL_CHANGED", "视频模型已切换，请重新预览并获取报价。")

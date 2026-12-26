@@ -27,9 +27,9 @@ export default function ModelsPage() {
                         </div>
                         {channel.models.map((m) => (
                             <div key={m.model} className="flex flex-wrap gap-3 border-t border-border pt-3 text-sm">
-                                <span className="break-all">{m.name} · {m.model}</span>
+                                <span className="break-all">{m.name} · {m.public_id || "待关联"} · {m.model}</span>
                                 <span className="text-muted-foreground">{m.capability === "other" ? "待分类" : m.published ? "已发布" : "未发布"}</span>
-                                <Link className="ml-auto underline" to={"/prices?model=" + encodeURIComponent(m.name)}>设置售价</Link>
+                                <Link className="ml-auto underline" to={"/prices?model=" + encodeURIComponent(m.public_id)}>设置售价</Link>
                             </div>
                         ))}
                     </Panel>

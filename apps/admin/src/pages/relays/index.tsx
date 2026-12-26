@@ -5,11 +5,11 @@ import { Check, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
-import { development, loadRouting, saveRouting, type RelayRouting, relayRequest, type Relay, type RelayModel } from "@infinite-canvas/yumu-client";
+import { loadRouting, saveRouting, type RelayRouting, relayRequest, type Relay, type RelayModel } from "@infinite-canvas/yumu-client";
 
 const types = { text: "文本", image: "图片", video: "视频", audio: "音频", other: "待分类", "3d": "3D", search: "联网搜索", upscale: "超分", asr: "语音识别", separation: "音频分离", extension: "其他专用入口" };
 const newModel = (model: string): RelayModel => ({
-    model, name: model, capability: "other", price: 0, cost: 0, unit: "call", published: false,
+    model, public_id: "", name: model, capability: "other", price: 0, cost: 0, unit: "call", published: false,
 });
 
 export default function RelaysPage() {
@@ -45,7 +45,7 @@ export default function RelaysPage() {
         patch({ models: [...added, ...row.models] });
         setFilter("");
         setModelId("");
-        setNotice("新增 " + added.length + " 个模型。请确认分类和价格后保存。");
+        setNotice("新增 " + added.length + " 个模型。请填写公共 ID 并确认分类后保存。");
     };
     return (
         <section className="mx-auto w-full max-w-6xl space-y-5">
@@ -62,7 +62,7 @@ export default function RelaysPage() {
             </details>
             {routing && <fieldset disabled={busy} className="space-y-2">
                 <legend className="text-sm font-medium">电商导演与视频生成</legend>
-                <p className="text-xs text-muted-foreground">先保存渠道，再选择支持视频理解的文本模型和支持参考视频的生成模型。测试与生产仅列出已验证导演能力的文本模型。选择中转站后使用对应渠道的模型售价，每张电商订单按次或按原片秒数结算。</p>
+                <p className="text-xs text-muted-foreground">先保存渠道，再选择支持视频理解的文本模型和支持参考视频的生成模型。测试与生产仅列出已验证导演能力的文本模型。公共 ID 关联统一售价。同一公共 ID 只能有一个启用的发布渠道。</p>
                 <div className="flex flex-wrap items-end gap-4">
                     {(["glm", "wan"] as const).map((role) => <label key={role} className="grid gap-1 text-sm">
                         {role === "glm" ? "导演" : "视频"}
@@ -74,13 +74,9 @@ export default function RelaysPage() {
                             {routing.choices.filter((c) => c.role === role).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                         </select>
                     </label>)}
-                    {routing.wan && <select aria-label="视频处理方式" className="h-9 rounded-md border border-input bg-background px-2" value={routing.video_mode}
-                        onChange={(e) => setRouting({ ...routing, video_mode: e.target.value as RelayRouting["video_mode"] })}>
-                        <option value="happywan">整片生成</option><option value="wan3">分段生成</option>
-                    </select>}
                     <Button variant="outline" onClick={() => void run(async () => {
                         setRouting(await saveRouting(routing));
-                        setNotice("已保存电商模型。旧预览需要重新确认。");
+                        setNotice("已保存电商模型。变更所用模型后需重新预览。");
                     })}>保存电商模型</Button>
                 </div>
             </fieldset>}
@@ -135,20 +131,21 @@ export default function RelaysPage() {
                 {row.provider === "savorheart" && <SavorPrices models={row.models} />}
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[780px] text-left text-sm">
-                        <thead className="text-muted-foreground"><tr>{["模型 ID", "发布名称", "能力", "单位", "采购价（分）", "售价（分）", "发布"].map((s) => <th key={s} className="py-3 font-medium">{s}</th>)}</tr></thead>
-                        <tbody>{row.models.filter((m) => (m.model + m.name).toLowerCase().includes(filter.toLowerCase())).map((m) =>
+                        <thead className="text-muted-foreground"><tr>{["上游 ID", "公共 ID", "发布名称", "能力", "单位", "采购价（分）", "售价（分）", "发布"].map((s) => <th key={s} className="py-3 font-medium">{s}</th>)}</tr></thead>
+                        <tbody>{row.models.filter((m) => (m.model + m.name + (m.public_id ?? "")).toLowerCase().includes(filter.toLowerCase())).map((m) =>
                             <tr key={m.model} className="border-t border-border [&>td]:py-2 [&>td]:pr-2">
                                 <td className="max-w-56 break-all">{m.model}</td>
+                                <td><Input aria-label="公共模型 ID" placeholder="待关联" value={m.public_id ?? ""} onChange={e => change(m, { public_id: e.target.value.trim() })} /></td>
                                 <td><Input aria-label="发布名称" value={m.name} onChange={(e) => change(m, { name: e.target.value })} /></td>
                                 <td><select className="bg-background" aria-label="模型能力" value={m.capability} onChange={(e) => {
                                     const capability = e.target.value as RelayModel["capability"];
-                                    change(m, { capability, unit: capability === "image" ? "image" : capability === "video" ? "second" : "call", published: false });
+                                    change(m, { capability, video_mode: null, unit: capability === "image" ? "image" : capability === "video" ? "second" : "call", published: false });
                                 }}>{Object.entries(types).map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select>
                                     {m.capability === "video" && <details className="text-xs">
                                         <summary>电商视频参数</summary>
                                         <select aria-label="生成方式" className="bg-background" value={m.video_mode ?? ""}
                                             onChange={e => change(m, { video_mode: e.target.value as RelayModel["video_mode"] || null })}>
-                                            <option value="">跟随平台</option><option value="happywan">全片</option><option value="wan3">分段</option>
+                                            <option value="">仅普通画布</option><option value="happywan">全片</option><option value="wan3">分段</option>
                                         </select>
                                         <p>不勾选时使用平台全部选项</p>
                                         {(["resolutions", "ratios"] as const).map(key => <div key={key} className="flex max-w-48 flex-wrap gap-1">
@@ -163,7 +160,7 @@ export default function RelaysPage() {
                                         <Switch checked={!!m.director_verified} onCheckedChange={(director_verified) => change(m, { director_verified })} />
                                         已验证导演能力
                                     </label>}
-                                    {development && m.capability === "text" && <label className="flex items-center gap-1 text-xs">
+                                    {row.provider !== "zhipu" && m.capability === "text" && <label className="flex items-center gap-1 text-xs">
                                         <Switch checked={!!m.director_upload} onCheckedChange={(director_upload) => change(m, { director_upload })} />
                                         导演令牌支持直传
                                     </label>}

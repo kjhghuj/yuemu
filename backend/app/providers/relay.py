@@ -12,7 +12,7 @@ from app.providers.endpoint import public_stream
 from app.providers.wan3 import TASK_ID, VideoRejected, Wan3Client, Wan3Status, Wan3SubmissionUnknown
 
 
-def check_duration(channel, seconds):
+def duration_range(channel):
     # 已确认的上游协议限制。其他模型以实际渠道返回为准。
     spans = {
         ("savorheart", "happywan"): (10, 45),
@@ -20,7 +20,11 @@ def check_duration(channel, seconds):
         ("beeftv", "happywan"): (2, 45),
         ("g7zy", "jw-happywan"): (4, 45),
     }
-    span = spans.get((channel.get("provider"), channel["model"]))
+    return spans.get((channel.get("provider"), channel.get("model")))
+
+
+def check_duration(channel, seconds):
+    span = duration_range(channel)
     if span and not span[0] <= seconds <= span[1]:
         raise ApiError(422, "MODEL_DURATION", f"所选模型支持 {span[0]} 至 {span[1]} 秒，请调整时长或更换模型。")
 
