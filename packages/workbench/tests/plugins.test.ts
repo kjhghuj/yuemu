@@ -2,6 +2,7 @@ import { useThemeStore } from "../src/stores/use-theme-store";
 import assert from "node:assert/strict";
 import { after, test, type TestContext } from "node:test";
 import localforage from "localforage";
+import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { packTar } from "modern-tar";
@@ -25,6 +26,7 @@ import { pluginRegistry, workspaceBinding } from "../src/lib/plugins/registry";
 import React from "react";
 import { renderToString } from "react-dom/server";
 
+Object.assign(globalThis, { __APP_VERSION__: readFileSync(new URL("../../../VERSION", import.meta.url), "utf8").trim() });
 initializeStorage(createMemoryStorage());
 const { CanvasSession } = await import("../src/lib/canvas/canvas-session");
 initializeWorkspaceConfig(createMemoryWorkspaceConfig());
@@ -487,6 +489,8 @@ test("无节点插件启动、业务事件、失败回收和重复停用", async
 
 test("跨项目操作不能写回；订阅自动清理，模型响应不能跨项目返回", async (t) => {
     await activate("export default {};");
+    const { initializeChannels } = await import("../src/services/channels/runtime");
+    initializeChannels({ load: async () => [], save: async value => value, listModels: async () => [] });
     const { initializeModels } = await import("../src/services/api/models/runtime");
     const { defaultConfig, useConfigStore } = await import("../src/stores/use-config-store");
     const { callScriptsReady } = await import("../src/stores/use-call-script-store");
@@ -504,15 +508,15 @@ test("跨项目操作不能写回；订阅自动清理，模型响应不能跨�
     let events = 0;
     bound.on("document.committed", () => { events++; });
     emitPluginEvent("document.committed", { projectId: "one", revision: 1, source: { kind: "ui" }, operation: "transact" });
-    const generation = assert.rejects(bound.models.generateText({ prompt: "hello" }));
-    await entered.promise;
+    const generation = bound.models.generateText({ prompt: "hello" });
+    await Promise.race([entered.promise, generation]);
     await canvas.close();
     setPluginCanvas(other);
     emitPluginEvent("document.committed", { projectId: "one", revision: 2, source: { kind: "ui" }, operation: "transact" });
     assert.equal(events, 1);
     await assert.rejects(bound.transact([]));
     finish.resolve("late");
-    await generation;
+    await assert.rejects(generation);
     assert.equal(other.getSnapshot().revision, 0);
 });
 

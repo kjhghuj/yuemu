@@ -48,8 +48,10 @@ export default function HomePage() {
         void api.getVideoOptions().then(value => { if (active) setOptions(value); }).catch(() => {});
         return () => { active = false; };
     }, []);
-    const price = options?.prices?.call ?? options?.prices?.["720p"];
-    const perCall = options?.prices?.call != null;
+    const model = options?.videos?.find(item => item.value === options.default_video);
+    const perCall = model?.unit === "call" || model?.unit === "video_call";
+    const price = options?.priced_resolutions.includes("720p")
+        ? model?.prices[model.unit === "call" ? "call" : "720p"] : undefined;
     const quote = [["视频时长", "20 秒"], ["生成单价", price == null ? "以生成前报价为准" : formatFen(price) + (perCall ? " / 次" : " / 秒")]];
     const tile = "group flex items-center rounded-2xl border border-white/20 bg-black/45 backdrop-blur-lg transition hover:border-white/45 hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2";
     const createLabel = <>
