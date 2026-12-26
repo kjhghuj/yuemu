@@ -5,10 +5,10 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.api.canvas_runs import movement
+from app.billing.wallets import canvas_movement
 from app.database.models import CanvasRun
 from app.api.errors import ApiError
-from app.jobs.policy import channel_token, model_cipher
+from app.jobs.policy import channel_token, lock_catalog, model_cipher, route_active
 from app.api.canvas_media import object_key, save_output
 from app.providers.relay import Relay
 from app.providers.wan3 import VideoRejected as Rejected
@@ -105,11 +105,18 @@ def execute(run, services, token):
 
 def run_canvas(engine, services):
     with Session(engine, expire_on_commit=False) as db:
+        lock_catalog(db)
         run = db.scalar(select(CanvasRun).where(
             CanvasRun.status.in_(("queued", "waiting")), CanvasRun.available_at <= func.now(),
         ).order_by(CanvasRun.available_at).with_for_update(skip_locked=True))
         if run is None:
             return False
+        cfg = run.config
+        if run.status == "queued" and not route_active(db, (cfg["group"], cfg["revision"], cfg["model"])):
+            run.status, run.message = "failed", "渠道已停用或模型已变更，未提交，已全额解冻。"
+            canvas_movement(db, run, "unfreeze")
+            db.commit()
+            return True
         try:
             token = channel_token(db, run.config["group"], run.config["endpoint"])
         except ApiError as error:
@@ -138,6 +145,6 @@ def run_canvas(engine, services):
         if status == "waiting":
             row.available_at = datetime.now(UTC) + timedelta(seconds=services.settings.poll_seconds)
         if status in ("completed", "failed"):
-            movement(db, row, "consume" if status == "completed" else "unfreeze")
+            canvas_movement(db, row, "consume" if status == "completed" else "unfreeze")
         db.commit()
         return True

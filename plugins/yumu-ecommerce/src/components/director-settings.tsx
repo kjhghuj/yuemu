@@ -17,9 +17,10 @@ export function DirectorSettings({ saving, setSaving, onSaved, onBack }: {
         if (!route) return;
         setSaving(true);
         try {
+            const previous = await loadRouting();
             const saved = await saveRouting(route);
             window.dispatchEvent(new Event("yumu-routing"));
-            await onSaved(saved.choices.find((c) => c.id === saved.glm)?.label || "", true);
+            await onSaved(saved.choices.find((c) => c.id === saved.glm)?.label || "", previous.glm !== saved.glm || previous.wan !== saved.wan);
             onBack();
         } catch (e) {
             setError(e instanceof Error ? e.message : "无法保存设置。");

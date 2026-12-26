@@ -86,6 +86,20 @@ def model_key(keys: dict[str, str], name: Literal["glm", "wan"]) -> str:
     raise ApiError(503, "MODEL_KEY_MISSING", f"{MODELS[name]}模型密钥尚未配置。")
 
 
+def lock_catalog(database: Session) -> None:
+    # 与渠道保存共用锁，先锁目录再锁订单或钱包，不跨网络调用持锁。
+    database.execute(select(SystemSetting.key).where(SystemSetting.key == "relay:lock").with_for_update(read=True))
+
+
+def route_active(database: Session, route) -> bool:
+    group, revision, model = route
+    channel = read_setting(database, "relay:" + group)
+    return bool(channel.get("enabled") and channel.get("encrypted_key") and any(
+        item["model"] == model and item.get("revision") == revision and (DEVELOPMENT or item["published"])
+        for item in channel["models"]
+    ))
+
+
 def channel_token(database: Session, group: str, endpoint: str) -> str:
     channel = read_setting(database, "relay:" + group)
     if channel.get("endpoint") != endpoint or not channel.get("encrypted_key"):

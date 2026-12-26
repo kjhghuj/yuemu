@@ -23,6 +23,7 @@ export type AdminOverview = {
 export type AdminUser = User & { available_fen: number; frozen_fen: number; created_at: string; disabled: boolean };
 export type AdminTransaction = Transaction & { user_email: string };
 export type AdminVideoJob = Omit<VideoJob, "status"> & {
+    expired?: boolean;
     status: VideoJob["status"] | "review";
     user_id: string;
     user_email: string;

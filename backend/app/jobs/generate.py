@@ -7,14 +7,14 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
-from app.database.models import Asset, ProviderAttempt, Quote, VideoSegment
+from app.database.models import Asset, ProviderAttempt, Quote, VideoJob, VideoSegment
 from app.director.delivery_review import audit_delivery_clip
 from app.director.drafts import DirectorSettings
 from app.director.workflow import PreparedVideoPlan, prepare_video_plan
 from app.editing.timeline import Segment
-from app.jobs.policy import channel_token, model_key
+from app.jobs.policy import channel_token, model_key, route_active
 from app.jobs.publication import publish_delivery
-from app.jobs.queue import JOB_LIFETIME, JobLease, fail_job, hold_for_review, save_checkpoint
+from app.jobs.queue import JOB_LIFETIME, allow_submission, lock_leased_job, JobLease, fail_job, hold_for_review, save_checkpoint
 from app.jobs.segments import last_attempt, load_generation, record_result, record_submission, reject_attempt, reserve_attempt
 from app.jobs.settings import WorkerSettings
 from app.media.delivery import GeneratedClip, assemble_delivery, review_generated_clip
@@ -134,6 +134,10 @@ def _process_segment(
         fail_job(database, lease, message=f"第 {segment.ordinal} 段未能生成可交付视频，已全额解冻。")
         return
 
+    with database.begin():
+        job, now = lock_leased_job(database, lease)
+        if not allow_submission(database, job, now):
+            return
     paths = _download_assets(services.storage, images, folder)
     wan = services.wan
     try:
@@ -197,6 +201,12 @@ def _poll_segment(
         return
     # 转写、代理片和审核服务故障重试同一任务，避免再次付费生成。
     duration = technical.info.duration_ms
+    with database.begin():
+        route = database.get(VideoJob, lease.job_id).generation_config["routes"]["glm"]
+        active = route_active(database, route)
+    if not active:
+        hold_for_review(database, lease, message="导演渠道已停用或变更，视频已提交，请核查成片。")
+        return
     review = audit_delivery_clip(
         services.client, services.director_key, clip=clip, review=technical,
         edit_spec=segment.edit_spec, voiceover=segment.voiceover, language=quote.language,

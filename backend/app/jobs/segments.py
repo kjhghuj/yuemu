@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.database.models import Asset, DirectorPlan, Order, ProviderAttempt, Quote, QuoteAsset, VideoJob, VideoSegment
 from app.director.workflow import PreparedVideoPlan
-from app.jobs.queue import JobLease, lock_leased_job, mark_review, release_order
+from app.jobs.policy import lock_catalog
+from app.jobs.queue import JobLease, allow_submission, lock_leased_job, mark_review, release_order
 from app.providers.wan3 import MODEL
 
 
@@ -86,7 +87,10 @@ def reserve_attempt(
     resolution: str, ratio: str,
 ) -> UUID | None:
     with database.begin():
+        lock_catalog(database)
         job, segment, now = _segment_for_lease(database, lease, segment_id)
+        if not allow_submission(database, job, now):
+            return None
         previous = _latest(database, segment_id)
         if segment.result_key is not None or (
             previous is not None and (previous.status != "failed" or previous.number >= max_attempts)

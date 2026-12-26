@@ -11,7 +11,7 @@ from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Asset, DirectorPreview, Order, Project, Quote, QuoteAsset, VideoJob, Wallet
 from app.editing.timeline import TimelineError, VideoMode, required_segment_count
 from app.billing.prices import unit_price
-from app.jobs.policy import generation_snapshot, missing_model_keys
+from app.jobs.policy import generation_snapshot, lock_catalog, missing_model_keys
 from app.jobs.segments import attach_plan
 from app.providers.relay import check_duration
 
@@ -79,6 +79,7 @@ def queue_generation(
     preview_id: UUID,
 ) -> tuple[VideoJob, Order, Quote, bool]:
     # 同一账号的资金变化和幂等判断都在锁住钱包后完成。
+    lock_catalog(database)
     wallet = lock_wallet(database, owner_id)
     digest = hashlib.sha256(idempotency_key.encode()).hexdigest()
     existing = database.execute(

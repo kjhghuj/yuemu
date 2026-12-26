@@ -261,15 +261,8 @@ function DirectorConversation({ ctx, onClose, request, context, jobActive, initi
         if (scope.aborted) return;
         settingsVersion.current++;
         setModel(next);
-        void api.getVideoOptions().then(setVideo).catch(() => setVideo(undefined));
         setError("");
-        setNotice("导演设置已保存。");
-        if (!changed) return;
-        setDraft((value) => ({ ...value, edits: undefined, preview: undefined }));
-        const saved = read<GeneratorData>(ctx.getNode(ctx.node.id)).director;
-        if (saved?.preview) await save<GeneratorData>(ctx, { director: { ...saved, edits: undefined, preview: undefined } }, scope).catch(() => {
-            if (!scope.aborted) setError("未能清除节点的旧预览，请重新预览后再生成。");
-        });
+        setNotice(changed ? "默认模型已调整，原稿已保留。使用新模型前请重新预览。" : "导演设置已保存。");
     }
 
     return (

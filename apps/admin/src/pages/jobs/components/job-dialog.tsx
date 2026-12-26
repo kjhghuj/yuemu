@@ -33,7 +33,7 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
         release: { label: "终止并全额解冻", execute: () => operations.review(job.job_id, { action: "release" }) },
         refund: { label: `退回余额 ${formatFen(order?.charged_fen ?? 0)}`, execute: () => operations.refund(orderId, reason.trim()) },
         resume: { label: "绑定任务号并续查", execute: () => operations.review(job.job_id, {
-            action: "resume_task", attempt_id: last!.id, task_id: task.trim(),
+            action: "resume_task", attempt_id: last!.id, task_id: last?.task_id || task.trim(),
         }) },
         approve: { label: "片尾可裁切，审核通过", execute: () => operations.review(job.job_id, {
             action: "approve_segment", attempt_id: last!.id,
@@ -101,13 +101,16 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
                             </>}
                         </form>
                         {job.status === "review" && <>
-                            {last?.status === "unknown" && <>
+                            {job.expired && <p role="alert">已超过任务处理期限，请核对供应商账单及交付记录后再解冻。</p>}
+                            {!job.expired && last?.status === "submitted" && last.task_id &&
+                                <Button onClick={() => setConfirm("resume")}>继续查询原任务</Button>}
+                            {!job.expired && last?.status === "unknown" && <>
                                 <Field label="供应商任务号" htmlFor="provider-task" hint="请先核对供应商记录，续查不会重新提交。">
                                     <Input id="provider-task" value={task} onChange={(e) => setTask(e.target.value)} />
                                 </Field>
                                 <Button disabled={!task.trim()} onClick={() => setConfirm("resume")}>{actions.resume.label}</Button>
                             </>}
-                            {segment?.saved && last?.review?.decision === "review" && <>
+                            {!job.expired && segment?.saved && last?.review?.decision === "review" && <>
                                 <Button variant="outline" onClick={() => void run(async () => {
                                     setPreview(await operations.segmentUrl(job.job_id, segment.id));
                                 }, "已获取片段")}>预览第 {segment.ordinal} 段</Button>

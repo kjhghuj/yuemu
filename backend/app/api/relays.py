@@ -18,6 +18,7 @@ from app.billing.prices import price_book, specs
 from app.database.models import DirectorCall, SystemSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import model_cipher, read_setting
+from app.jobs.queue import stop_pending
 from app.jobs.settings import ModelRequestSettings
 from app.providers.director_channel import DEFAULT_ENDPOINT, DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint
@@ -251,7 +252,9 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
         )
         item["revision"] = uuid4().hex if changed or not old.get("revision") else old["revision"]
     database.merge(SystemSetting(key="relay:" + code, value=value))
-    audit(database, admin, "保存模型中转站", code)
+    database.flush()
+    stop_pending(database, code)
+    audit(database, admin, "保存模型渠道", code)
     database.commit()
     return list_relays(database, admin)
 

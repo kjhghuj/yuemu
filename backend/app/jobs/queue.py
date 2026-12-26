@@ -7,9 +7,9 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.config import DEVELOPMENT
-from app.billing.wallets import lock_wallet, record_movement
-from app.database.models import Order, Quote, VideoJob
-from app.jobs.policy import GenerationLimits, read_setting
+from app.billing.wallets import canvas_movement, lock_wallet, record_movement
+from app.database.models import CanvasRun, Order, ProviderAttempt, Quote, VideoJob, VideoSegment
+from app.jobs.policy import GenerationLimits, lock_catalog, read_setting, route_active
 
 SCHEDULER_LOCK = 0x79756D75  # PostgreSQL 事务级锁，用于串行判断生成配额。
 JOB_LIFETIME = timedelta(hours=24)
@@ -26,10 +26,41 @@ class LeaseLost(RuntimeError):
     pass
 
 
+def attempts_for(job_id):
+    return select(ProviderAttempt.id).join(VideoSegment).where(VideoSegment.job_id == job_id)
+
+
+def allow_submission(database: Session, job: VideoJob, now: datetime) -> bool:
+    if all(route_active(database, route) for route in job.generation_config["routes"].values()):
+        return True
+    if database.scalar(attempts_for(job.id).limit(1)):
+        mark_review(job, "渠道已停用或模型已变更，已有分段提交记录，请核对后处理。")
+    else:
+        release_order(database, job, now, status="failed", message="渠道已停用或模型已变更，未提交，已全额解冻。")
+    return False
+
+
+def stop_pending(database: Session, group: str) -> None:
+    # 独占目录锁内只处理确认未发出的请求。已有提交标记交给原任务续查。
+    jobs = select(VideoJob).where(
+        VideoJob.status.in_(("queued", "generating")),
+        or_(*(VideoJob.generation_config["routes"][role][0].astext == group for role in ("glm", "wan"))),
+        ~attempts_for(VideoJob.id).exists(),
+    ).with_for_update()
+    for job in database.scalars(jobs):
+        allow_submission(database, job, _clock(database))
+    runs = select(CanvasRun).where(CanvasRun.status == "queued", CanvasRun.config["group"].astext == group).with_for_update()
+    for run in database.scalars(runs):
+        if not route_active(database, (group, run.config["revision"], run.config["model"])):
+            canvas_movement(database, run, "unfreeze")
+            run.status, run.message = "failed", "渠道已停用或模型已变更，未提交，已全额解冻。"
+
+
 def claim_job(database: Session, lease_duration: timedelta) -> JobLease | None:
     if lease_duration <= timedelta(0):
         raise ValueError("任务租约时长须大于零。")
     with database.begin():
+        lock_catalog(database)
         database.execute(select(func.pg_advisory_xact_lock(SCHEDULER_LOCK)))
         now = _clock(database)
         candidate = (
@@ -55,6 +86,8 @@ def claim_job(database: Session, lease_duration: timedelta) -> JobLease | None:
                 VideoJob.status == "queued", Order.owner_id.not_in(full),
             ))
             if job is None:
+                return None
+            if not database.scalar(attempts_for(job.id).limit(1)) and not allow_submission(database, job, now):
                 return None
             job.status = "generating"
             job.stage = "preparing"
@@ -110,6 +143,13 @@ def fail_job(database: Session, lease: JobLease, *, message: str) -> None:
         release_order(database, job, now, status="failed", message=message)
 
 
+def unresolved_attempts():
+    return attempts_for(VideoJob.id).where(or_(
+        ProviderAttempt.status.in_(("submitting", "unknown", "submitted")),
+        (ProviderAttempt.status == "completed") & (VideoJob.total_segments > 1),
+    )).correlate(VideoJob).exists()
+
+
 def retry_job(
     database: Session, lease: JobLease, *, delay: timedelta, max_attempts: int, message: str,
 ) -> None:
@@ -117,6 +157,9 @@ def retry_job(
         job, now = lock_leased_job(database, lease)
         job.step_failures += 1
         if job.step_failures >= max_attempts:
+            if database.scalar(select(VideoJob.id).where(VideoJob.id == job.id, unresolved_attempts())):
+                mark_review(job, "渠道任务或部分成片待核查，已暂停处理，未解冻。")
+                return
             release_order(database, job, now, status="failed", message=message)
         else:
             job.available_at = now + delay
@@ -129,12 +172,16 @@ def close_overdue_job(database: Session) -> UUID | None:
         now = _clock(database)
         job = database.scalar(
             select(VideoJob).where(
+                or_(VideoJob.status != "review", ~unresolved_attempts()),
                 VideoJob.status.in_(("queued", "generating", "review")),
                 VideoJob.created_at <= now - JOB_LIFETIME,
             ).order_by(VideoJob.created_at, VideoJob.id).limit(1).with_for_update(skip_locked=True)
         )
         if job is None:
             return None
+        if database.scalar(select(VideoJob.id).where(VideoJob.id == job.id, unresolved_attempts())):
+            mark_review(job, "生成超时，渠道任务或部分成片待人工核账，未解冻。")
+            return job.id
         release_order(database, job, now, status="closed", message="生成超时，已全额解冻。")
         return job.id
 

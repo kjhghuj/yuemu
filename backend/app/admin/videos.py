@@ -33,6 +33,7 @@ class AdminJob(VideoJobResponse):
     step_failures: int
     reconciled: bool
     refunded: bool
+    expired: bool
 
 
 class AdminOutput(VideoOutputResponse):
@@ -100,7 +101,7 @@ def list_jobs(database: DatabaseSession) -> list[AdminJob]:
         resolution=quote.resolution, charged_fen=(0 if DEVELOPMENT else quote.total_fen) if output_id else None,
         available_balance_fen=balance, retention_days=OUTPUT_RETENTION.days if output_id else None,
         lease_expires_at=job.lease_expires_at, step_failures=job.step_failures,
-        reconciled=reconciled, refunded=refunded,
+        reconciled=reconciled, refunded=refunded, expired=job.created_at + JOB_LIFETIME <= datetime.now(UTC),
     ) for job, order, quote, email, output_id, balance, reconciled, refunded in rows]
 
 
@@ -148,7 +149,7 @@ def preview_segment(
 def resolve_review(job_id: UUID, body: ReviewDecision, database: DatabaseSession, admin: Admin) -> None:
     job = database.get(VideoJob, job_id, with_for_update=True)
     now = database.scalar(select(func.clock_timestamp()))
-    if job is None or job.status != "review" or job.created_at + JOB_LIFETIME <= now:
+    if job is None or job.status != "review" or (body.action != "release" and job.created_at + JOB_LIFETIME <= now):
         raise ApiError(409, "JOB_NOT_IN_REVIEW", "该任务当前无法核查。")
     if body.action == "release":
         release_order(database, job, now, status="failed", message="人工核查未通过，已全额解冻。")
@@ -162,7 +163,8 @@ def resolve_review(job_id: UUID, body: ReviewDecision, database: DatabaseSession
             raise ApiError(409, "ATTEMPT_CHANGED", "请核对本次分段调用记录。")
         segment, attempt = row
         if body.action == "resume_task":
-            if attempt.status != "unknown" or not TASK_ID.fullmatch(body.task_id or ""):
+            if (attempt.status not in ("unknown", "submitted") or not TASK_ID.fullmatch(body.task_id or "")
+                    or attempt.task_id and attempt.task_id != body.task_id):
                 raise ApiError(422, "INVALID_TASK", "请核对提交状态和供应商任务号。")
             attempt.task_id, attempt.status, attempt.message = body.task_id, "submitted", None
         elif (attempt.review or {}).get("decision") == "review" and segment.result_key:

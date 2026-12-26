@@ -11,7 +11,8 @@ from app.api.errors import ApiError
 from app.api.relays import offerings
 from app.auth.session import CurrentUser
 from app.billing.prices import purchase_cost, unit_price
-from app.billing.wallets import lock_wallet, record_movement
+from app.billing.wallets import canvas_movement, lock_wallet
+from app.jobs.policy import lock_catalog
 from app.config import DEVELOPMENT
 from app.database.models import CanvasRun, Project
 from app.database.session import DatabaseSession
@@ -72,20 +73,6 @@ def snapshot(run):
             "createdAt": int(run.created_at.timestamp() * 1000), "updatedAt": int(run.updated_at.timestamp() * 1000),
             "result": run.result, "message": run.message, "poll": WorkerSettings().poll_seconds,
             "code": "MODEL_TASK_PAUSED" if state == "paused" else "MODEL_TASK_FAILED"}
-
-
-def movement(database, run, kind):
-    if DEVELOPMENT:
-        return
-    wallet = lock_wallet(database, run.owner_id)
-    amount = run.amount
-    if kind == "freeze" and wallet.available_fen < amount:
-        raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
-    wallet.frozen_fen += amount if kind == "freeze" else -amount
-    if kind != "consume":
-        wallet.available_fen += amount if kind == "unfreeze" else -amount
-    record_movement(database, wallet, kind=kind, amount=amount, now=datetime.now(UTC),
-                    note=f"画布生成 {run.config['display']} · {run.id}")
 
 
 def owned(database, owner, task_id, *, lock=False):
@@ -150,6 +137,7 @@ def quote(body: Generation, database: DatabaseSession, user: CurrentUser):
 def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
     target = body.target.model_dump(mode="json", exclude_none=True)
     payload = body.model_dump(exclude={"taskId", "target", "confirmed"})
+    lock_catalog(database)
     lock_wallet(database, user.id)
     prior = database.get(CanvasRun, body.taskId)
     if prior:
@@ -161,7 +149,7 @@ def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
         raise ApiError(409, "PRICE_CHANGED", "价格发生变化，请刷新后重新确认。")
     run = CanvasRun(id=body.taskId, owner_id=user.id, config=config, target=target, payload=payload,
                     amount=total, status="queued")
-    movement(database, run, "freeze")
+    canvas_movement(database, run, "freeze")
     database.add(run)
     database.commit()
     return snapshot(run)
@@ -176,7 +164,7 @@ def read_run(task_id: UUID, database: DatabaseSession, user: CurrentUser):
 def cancel(task_id: UUID, database: DatabaseSession, user: CurrentUser):
     run = owned(database, user.id, task_id, lock=True)
     if run.status == "queued":
-        movement(database, run, "unfreeze")
+        canvas_movement(database, run, "unfreeze")
         run.status = "cancelled"
         database.commit()
     elif run.status in ("submitting", "waiting"):
@@ -199,7 +187,7 @@ def release(task_id: UUID, database: DatabaseSession, admin: Admin):
     run = database.get(CanvasRun, task_id, with_for_update=True)
     if not run or run.status != "review":
         raise ApiError(409, "REVIEW_REQUIRED", "只能终止待核查任务。")
-    movement(database, run, "unfreeze")
+    canvas_movement(database, run, "unfreeze")
     run.status, run.message = "failed", "管理员核查后终止。"
     audit(database, admin, "终止画布任务", str(task_id))
     database.commit()

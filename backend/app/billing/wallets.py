@@ -1,4 +1,7 @@
-from datetime import datetime
+from datetime import UTC, datetime
+
+from app.api.errors import ApiError
+from app.config import DEVELOPMENT
 from uuid import UUID
 
 from sqlalchemy import select
@@ -23,3 +26,17 @@ def record_movement(
     )
     database.add(transaction)
     return transaction
+
+
+def canvas_movement(database, run, kind):
+    if DEVELOPMENT:
+        return
+    wallet = lock_wallet(database, run.owner_id)
+    amount = run.amount
+    if kind == "freeze" and wallet.available_fen < amount:
+        raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
+    wallet.frozen_fen += amount if kind == "freeze" else -amount
+    if kind != "consume":
+        wallet.available_fen += amount if kind == "unfreeze" else -amount
+    record_movement(database, wallet, kind=kind, amount=amount, now=datetime.now(UTC),
+                    note=f"画布生成 {run.config['display']} · {run.id}")
