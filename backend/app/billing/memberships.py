@@ -138,3 +138,25 @@ def reminders(db):
             notify(db, row.owner, key, "会员", title, f"到期时间 {end:%Y-%m-%d %H:%M}（北京时间），可手动续费。",
                    "/membership")
 
+
+
+def member_price(db, owner, model, unit, resolution, price, units):
+    now = datetime.now(BEIJING)
+    current = db.execute(select(Period, Plan).join(Plan, Plan.id == Period.plan).where(
+        Period.owner == owner, ~Period.closed, Period.starts <= now, Period.ends > now)).first()
+    spec = resolution if unit in ("second", "video_call") else unit
+    rules = current[1].terms["rules"] if current else []
+    rule = next((r for r in rules if (r["model"], r["spec"], r["unit"]) == (model, spec, unit)), None)
+    if not any(r["model"] == model and r["exclusive"] for r in rules):
+        restricted = [p.terms["name"] for p in db.scalars(select(Plan).where(Plan.state.in_(["在售", "停售"])))
+                      if any(r["model"] == model and r["exclusive"] for r in p.terms["rules"])]
+        if restricted:
+            raise ApiError(422, "MEMBER_REQUIRED", "该模型仅限以下会员等级使用：" + "、".join(sorted(set(restricted))))
+    base = total = price * units
+    if rule:
+        total = min(base, (base * rule["discount"] + 5000) // 10000, (rule["price"] or price) * units)
+    if total <= 0:
+        raise ApiError(422, "INVALID_PRICE", "折后金额不足一分，请联系管理员检查定价。")
+    return dict(base=base, saving=base-total, total=total, unit=unit, price=price,
+                period=str(current[0].id) if current else None, version=str(current[1].id) if current else None)
+

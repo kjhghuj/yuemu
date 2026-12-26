@@ -11,6 +11,7 @@ from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Asset, DirectorPreview, Order, Project, Quote, QuoteAsset, VideoJob, Wallet
 from app.editing.timeline import TimelineError, VideoMode, required_segment_count
 from app.billing.prices import unit_price
+from app.billing.memberships import member_price
 from app.jobs.policy import generation_snapshot, lock_catalog, missing_model_keys
 from app.jobs.segments import attach_plan
 from app.providers.relay import check_duration
@@ -48,6 +49,12 @@ def video_price(database, config, resolution):
     return unit_price(database, config["display"], config["sale"]["unit"], resolution)
 
 
+def video_pricing(database, owner, config, resolution, price, duration_ms):
+    unit = config["sale"]["unit"]
+    units = (duration_ms + 999) // 1000 if unit == "second" else 1
+    return member_price(database, owner, config["display"], unit, resolution, price, units)
+
+
 def create_quote(
     database: Session, *, owner_id: UUID, project_id: UUID, asset_ids: list[UUID], market: str,
     language: str, resolution: str, ratio: str, brief: str, selection=None,
@@ -66,7 +73,8 @@ def create_quote(
         ratio=ratio, brief=brief, duration_ms=duration_ms, unit_price_fen=price,
         created_at=now, expires_at=now + QUOTE_LIFETIME,
     )
-    quote.total_fen = price if config["sale"]["unit"] in ("call", "video_call") else quote.billable_seconds * price
+    quote.pricing = video_pricing(database, owner_id, config, resolution, price, duration_ms)
+    quote.total_fen = quote.pricing["total"]
     database.add(quote)
     database.flush()
     database.add_all(QuoteAsset(quote_id=quote.id, position=index, asset_id=asset_id)
@@ -112,8 +120,6 @@ def queue_generation(
     now = datetime.now(UTC)
     if quote.expires_at <= now:
         raise ApiError(409, "QUOTE_EXPIRED", "报价已过期，请重新获取报价。")
-    if not DEVELOPMENT and wallet.available_fen < quote.total_fen:
-        raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
 
     config = generation_snapshot(database, owner_id, quote.resolution, quote.market, quote.language, quote.routing.get("selection"))
     if config["video_mode"] == "happywan":
@@ -121,8 +127,15 @@ def queue_generation(
     if (quote.routing != quote_routing(config)
             or (quote.model_id, quote.video_mode) != (config["display"], config["video_mode"])):
         raise ApiError(409, "VIDEO_MODEL_CHANGED", "视频模型已切换，请重新预览并获取报价。")
-    if video_price(database, config, quote.resolution) != quote.unit_price_fen:
-        raise ApiError(409, "VIDEO_PRICE_CHANGED", "售价已调整，请重新确认报价。")
+    price = video_price(database, config, quote.resolution)
+    if price is None:
+        raise ApiError(422, "VIDEO_PRICE_UNAVAILABLE", "该规格已停止定价。")
+    pricing = video_pricing(database, owner_id, config, quote.resolution, price, quote.duration_ms)
+    if pricing != quote.pricing:
+        raise ApiError(409, "VIDEO_PRICE_CHANGED",
+                       f"权益或报价变化，原价款 {quote.total_fen} 分，现应付 {pricing['total']} 分，请重新确认。")
+    if not DEVELOPMENT and wallet.available_fen < quote.total_fen:
+        raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
     if missing_model_keys(config["keys"]):
         raise ApiError(503, "MODEL_KEY_MISSING", "生成服务尚未配置模型密钥，请联系管理员。未冻结余额。")
     preview = database.get(DirectorPreview, preview_id)
@@ -145,7 +158,7 @@ def queue_generation(
         wallet.available_fen -= quote.total_fen
         wallet.frozen_fen += quote.total_fen
         record_movement(database, wallet, kind="freeze", amount=quote.total_fen, now=now,
-                        note="生成任务冻结", order_id=order.id)
+                        note=f"生成任务冻结 · 原价 {pricing['base']} 分 · 优惠 {pricing['saving']} 分", order_id=order.id)
     database.flush()
     return job, order, quote, True
 

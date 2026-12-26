@@ -81,6 +81,7 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
                                 </section>
                             ))}
                             <div className="grid grid-cols-2 gap-2 border-t pt-3 tabular-nums sm:grid-cols-4">
+                                {order.pricing && <span>原价 {money(order.pricing.base)} · 会员优惠 {money(order.pricing.saving)}</span>}
                                 <span>已扣 {money(order.charged_fen)}</span><span>已退 {money(order.refunded_fen)}</span>
                                 <span>成本 {money(order.total_cost_fen)}</span><span>毛利 {money(order.gross_profit_fen)}</span>
                             </div>

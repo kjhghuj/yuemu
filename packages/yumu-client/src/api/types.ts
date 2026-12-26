@@ -61,7 +61,9 @@ export type VideoQuoteRequest = {
 export type DirectorQuestion = { question: string; options: string[] };
 export type DirectorTurn = { role: "user" | "assistant"; text: string; questions?: DirectorQuestion[] };
 export type DirectorReply = { reply: string; brief: string; questions: DirectorQuestion[] };
+type MemberPrice = { base: number; saving: number; total: number; version: string | null; period: string | null };
 export type DirectorPreview = {
+    pricing?: MemberPrice | null;
     video_mode: "wan3" | "happywan";
     estimated_fen: number | null;
     preview_id: string | null;
@@ -111,6 +113,7 @@ export type VideoQuote = {
     billing_unit?: "second" | "call";
     unit_price_fen: number;
     total_fen: number;
+    pricing?: MemberPrice;
     available_balance_fen: number;
     can_generate: boolean;
     expires_in: number;

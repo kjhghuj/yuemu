@@ -33,10 +33,11 @@ def canvas_movement(database, run, kind):
         return
     wallet = lock_wallet(database, run.owner_id)
     amount = run.amount
+    saving = run.config["pricing"]["saving"]
     if kind == "freeze" and wallet.available_fen < amount:
         raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
     wallet.frozen_fen += amount if kind == "freeze" else -amount
     if kind != "consume":
         wallet.available_fen += amount if kind == "unfreeze" else -amount
     record_movement(database, wallet, kind=kind, amount=amount, now=datetime.now(UTC),
-                    note=f"画布生成 {run.config['display']} · {run.id}")
+                    note=f"画布生成 {run.config['display']} · 优惠 {saving} 分 · {run.id}")

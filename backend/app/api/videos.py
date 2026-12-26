@@ -136,6 +136,7 @@ class VideoQuoteResponse(BaseModel):
     billing_unit: str
     unit_price_fen: int
     total_fen: int
+    pricing: dict
     available_balance_fen: int
     can_generate: bool
     expires_in: int
@@ -222,6 +223,24 @@ def get_video_options(database: DatabaseSession) -> VideoOptions:
     )
 
 
+class EstimateInput(BaseModel):
+    choice: str
+    resolution: str
+    seconds: int = Field(gt=0)
+
+
+@router.post("/estimate")
+def estimate_video(body: EstimateInput, database: DatabaseSession, user: CurrentUser):
+    from app.billing.memberships import member_price
+    for role, _, model in available_models(database):
+        if role == "wan" and model.value == body.choice:
+            price = model.prices.get("call" if model.unit == "call" else body.resolution)
+            if price:
+                return member_price(database, user.id, model.model_id, model.unit, body.resolution, price,
+                                    body.seconds if model.unit == "second" else 1)
+    raise ApiError(422, "PRICE_MISSING", "所选模型或规格尚未定价。")
+
+
 @router.post("/quote", operation_id="quoteVideo", responses={
     401: {"model": ErrorResponse}, 404: {"model": ErrorResponse},
 })
@@ -234,7 +253,7 @@ def quote_video(body: VideoQuoteInput, database: DatabaseSession, user: CurrentU
         model_id=quote.model_id, video_mode=quote.video_mode,
         quote_id=quote.id, duration_ms=quote.duration_ms, billable_seconds=quote.billable_seconds,
         billing_unit="second" if quote.routing["sale"]["unit"] == "second" else "call",
-        unit_price_fen=quote.unit_price_fen, total_fen=quote.total_fen, available_balance_fen=balance,
+        unit_price_fen=quote.unit_price_fen, total_fen=quote.total_fen, pricing=quote.pricing, available_balance_fen=balance,
         can_generate=DEVELOPMENT or balance >= quote.total_fen, expires_in=int(QUOTE_LIFETIME.total_seconds()),
     )
     database.commit()

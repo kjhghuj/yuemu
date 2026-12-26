@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import type { CanvasNodeContentProps, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
-import { api, DEFAULT_VIDEO_OPTIONS, formatFen, type VideoOptions } from "@infinite-canvas/yumu-client";
+import { api, mockMode, DEFAULT_VIDEO_OPTIONS, formatFen, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { openReview, startAnalysis, useAnalysis } from "../lib/analysis";
 import { AnalysisProgress } from "../components/analysis-progress";
 import { directorContext, generationInput } from "../lib/generation";
@@ -43,6 +43,15 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const resolutions = options?.resolutions.filter(item => !selected?.resolutions.length || selected.resolutions.includes(item.value)) ?? [];
     const ratios = options?.ratios.filter(item => !selected?.ratios.length || selected.ratios.includes(item)) ?? [];
     const seconds = Math.ceil((duration ?? 0) / 1000);
+    const [estimate, setEstimate] = useState<{ total: number; saving: number } | string>();
+    useEffect(() => {
+        if (mockMode || !seconds || !videoValue) return;
+        let active = true;
+        setEstimate(undefined);
+        void api.service<{ total: number; saving: number }>("/videos/estimate", { choice:videoValue, resolution, seconds })
+            .then(result => { if (active) setEstimate(result); }, err => { if (active) setEstimate(errorMessage(err)); });
+        return () => { active = false; };
+    }, [seconds, resolution, videoValue, options]);
     const range = selected?.seconds_by_resolution?.[resolution] ?? selected?.seconds;
     const durationError = duration && range && (seconds < range[0] || seconds > range[1])
         ? "所选模型支持 " + range[0] + "～" + range[1] + " 秒，请调整时长或更换模型。"
@@ -102,7 +111,9 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             <Textarea aria-label="创作要求" placeholder="输入创作要求" value={data.brief ?? ""} onChange={e => patch({ brief: e.target.value })} />
             {error && <p role="alert" className="text-destructive">{error}</p>}
             {valid && selected && price == null && <p>当前规格未定价，仅可预览提示词。</p>}
-            {valid && amount != null && <p className="tabular-nums">视频预计费用 {formatFen(amount)} · 以审核报价为准</p>}
+            {valid && amount != null && <p className="tabular-nums">{mockMode ? "视频预计费用 " + formatFen(amount)
+                : typeof estimate === "string" ? estimate : estimate ? "视频预计费用 " + formatFen(estimate.total)
+                + (estimate.saving ? " · 已省 " + formatFen(estimate.saving) : "") : "正在获取报价"}</p>}
         </fieldset>
         {analysis.task && <div className="shrink-0">
             <AnalysisProgress compact task={analysis.task} theme={theme} error={analysis.errors[analysis.task.id]} />

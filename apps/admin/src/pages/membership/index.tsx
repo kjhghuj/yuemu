@@ -59,7 +59,7 @@ export default function MembershipPage() {
                     <label>单位<select className="block" value={terms.unit} onChange={e => patch({unit:e.target.value as MemberTerms["unit"]})}>{["天","月","年"].map(x => <option key={x}>{x}</option>)}</select></label>
                     <label>售价（分）<Input type="number" min={1} value={terms.price || ""} onChange={e => patch({price:+e.target.value})} /></label>
                 </div>
-                <p>勾选专属后，只有包含该专属规格权益的会员可以调用。优惠只取最低价。</p>
+                <p>勾选专属后，该模型的所有规格仅限拥有其专属权益的会员调用。优惠只取最低价。</p>
                 {data?.models.map(m => {
                     const idx = terms.rules.findIndex(r => r.model === m.model && r.spec === m.spec && r.unit === m.unit);
                     const rule = terms.rules[idx];

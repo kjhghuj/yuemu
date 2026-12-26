@@ -12,7 +12,7 @@ from app.api.videos import JOB_DELAY
 from app.api.relays import catalog
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import (
-    CostRecord, Order, Project, ProviderAttempt, User, VideoJob, VideoOutput, VideoSegment, WalletTransaction,
+    CostRecord, Order, Quote, Project, ProviderAttempt, User, VideoJob, VideoOutput, VideoSegment, WalletTransaction,
 )
 from app.database.session import DatabaseSession
 from app.jobs.policy import ChannelSettings, GenerationLimits, read_setting, today_model_cost
@@ -34,6 +34,7 @@ class OrderReport(BaseModel):
     job_id: UUID
     status: str
     finished_at: datetime | None
+    pricing: dict | None = None
     charged_fen: int
     refunded_fen: int
     costs: CostInput | None
@@ -77,7 +78,7 @@ def order_report(order_id: UUID, database: DatabaseSession) -> OrderReport:
         )
         total = sum(attempts.values()) + costs.director_fen + costs.storage_fen + costs.platform_fen
     return OrderReport(
-        order_id=order_id, job_id=job_id, status=order.status, finished_at=order.finished_at,
+        order_id=order_id, job_id=job_id, status=order.status, pricing=database.get(Quote, order.quote_id).pricing, finished_at=order.finished_at,
         charged_fen=charged, refunded_fen=refunded, costs=costs, total_cost_fen=total,
         gross_profit_fen=charged - refunded - total if total is not None else None,
     )

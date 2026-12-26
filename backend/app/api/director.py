@@ -77,6 +77,7 @@ class PreviewSegment(BaseModel):
 class Preview(BaseModel):
     video_mode: str
     estimated_fen: int | None
+    pricing: dict | None = None
     preview_id: UUID | None
     segments: list[PreviewSegment]
     warnings: list[str]
@@ -215,10 +216,12 @@ def save_preview(database, owner_id, body, config, data, duration_ms, *, commit=
         for segment, issue in zip(data["segments"], data["outline"]["review_messages"], strict=True)
     ]
     estimate = video_price(database, config, body.resolution)
-    if estimate and config["sale"]["unit"] == "second":
-        estimate *= (duration_ms + 999) // 1000
+    from app.billing.generation import video_pricing
+    pricing = video_pricing(database, owner_id, config, body.resolution, estimate, duration_ms) if estimate else None
+    if pricing:
+        estimate = pricing["total"]
     result = Preview(preview_id=None, segments=segments, warnings=data["outline"]["warnings"],
-                     video_mode=config["video_mode"], estimated_fen=estimate)
+                     video_mode=config["video_mode"], estimated_fen=estimate, pricing=pricing)
     if all(segment.prompt for segment in segments):
         if not database.scalar(select(Project.id).where(
             Project.id == body.project_id, Project.owner_id == owner_id,

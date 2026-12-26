@@ -56,15 +56,16 @@ async function submit(action: ModelTask["action"], call: ModelCall, input: Recor
         ...input, action, model: call.model, group: call.groupId, revision: offer.revision,
         taskId: options.taskId, target: options.target,
     };
-    const { total: confirmed } = await relayRequest<{ total: number }>("/canvas-runs/quote", request, "POST", options.signal);
+    const { total: confirmed, pricing } = await relayRequest<{ total: number; pricing: {base:number; saving:number} }>("/canvas-runs/quote", request, "POST", options.signal);
     const amount = "¥" + (confirmed / 100).toFixed(2);
     const price = development ? "平台报价 " + amount + "，开发余额不扣款，中转站可能收费" : "本次费用 " + amount;
-    if (!window.confirm("使用 " + offer.model + " 生成，" + price + "，确认提交？")) {
+    const detail = pricing.saving ? `原价 ¥${(pricing.base/100).toFixed(2)}，会员优惠 ¥${(pricing.saving/100).toFixed(2)}，` : "";
+    if (!window.confirm("使用 " + offer.model + " 生成，" + detail + price + "，确认提交？")) {
         throw new ModelExecutionError("MODEL_TASK_CANCELLED");
     }
     await options.beforeSubmit?.();
     options.signal?.throwIfAborted();
-    const receipt = relayRequest<Snapshot>("/canvas-runs", { ...request, confirmed });
+    const receipt = relayRequest<Snapshot>("/canvas-runs", { ...request, confirmed, pricing });
     options.onTaskSubmission?.(receipt);
     try {
         assertModelTaskTarget(await receipt, options.taskId, options.target);

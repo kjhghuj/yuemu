@@ -58,6 +58,7 @@ export type OrderReport = {
     order_id: string;
     status: string;
     finished_at: string | null;
+    pricing?: { base: number; saving: number; total: number } | null;
     charged_fen: number;
     refunded_fen: number;
     costs: OrderCosts | null;

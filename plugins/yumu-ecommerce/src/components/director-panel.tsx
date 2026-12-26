@@ -218,9 +218,10 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                 if (latest.pendingKey || latest.jobId !== data.jobId || latest.director?.edits || latest.director?.preview?.preview_id !== preview.preview_id
                     || directorContext(generationInput(ctx)) !== context || quote.model_id !== preview.segments[0].parameters.model
                     || quote.video_mode !== preview.video_mode) throw new Error("素材、模型或方案有变化，请重新预览。");
-                if (quote.total_fen !== preview.estimated_fen) {
-                    setDraft({ ...draft, preview: { ...preview, estimated_fen: quote.total_fen } });
-                    setNotice(`最新报价为 ${formatFen(quote.total_fen)}，请确认后再提交。`);
+                if (quote.total_fen !== preview.estimated_fen || quote.pricing?.period !== preview.pricing?.period
+                    || quote.pricing?.base !== preview.pricing?.base) {
+                    setDraft({ ...draft, preview: { ...preview, estimated_fen: quote.total_fen, pricing: quote.pricing } });
+                    setNotice(`${preview.estimated_fen != null ? "原报价 " + formatFen(preview.estimated_fen) + "，" : ""}最新报价为 ${formatFen(quote.total_fen)}，请确认后再提交。`);
                     return;
                 }
                 if (!quote.can_generate) throw new Error(`余额不足，当前可用 ${formatFen(quote.available_balance_fen)}，请先充值。`);
@@ -460,7 +461,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                             </p>}
                             {preview && <p className="text-xs leading-relaxed" style={{ color: theme.node.muted }}>
                                 {whole ? "全片一次生成，@视频1 为完整无声参考视频，@图1 为商品主图。" : "每段单独使用。视频 1 为对应的无声片段，图片 1 为商品主图，段内时间从零开始。"}
-                                {draft.restored ? "历史方案需重新预览并核对最新报价。" : preview.estimated_fen == null ? "预览时未定价，可在后台「价格管理」设置后获取报价。" : `预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
+                                {draft.restored ? "历史方案需重新预览并核对最新报价。" : preview.estimated_fen == null ? "预览时未定价，可在后台「价格管理」设置后获取报价。" : `${preview.pricing?.saving ? "原价 " + formatFen(preview.pricing.base) + "，会员优惠 " + formatFen(preview.pricing.saving) + "，" : ""}预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
                             </p>}
                             </>}
                             {preview?.preview_id && <details className="break-all text-xs" style={{ color: theme.node.muted }}>

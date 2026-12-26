@@ -10,6 +10,7 @@ from app.admin.access import Admin, audit
 from app.api.errors import ApiError
 from app.api.relays import offerings
 from app.auth.session import CurrentUser
+from app.billing.memberships import member_price
 from app.billing.prices import purchase_cost, unit_price
 from app.billing.wallets import canvas_movement, lock_wallet
 from app.jobs.policy import lock_catalog
@@ -63,6 +64,7 @@ class Generation(BaseModel):
 
 class Submission(Generation):
     confirmed: int
+    pricing: dict
 
 
 def snapshot(run):
@@ -113,7 +115,7 @@ def price_for(body, database, user):
     price = unit_price(database, item["public_id"], item["unit"], resolution)
     if price is None:
         raise ApiError(422, "PRICE_MISSING", "所选规格尚未定价，请在价格管理中设置。")
-    total = price * units
+    pricing = member_price(database, user.id, item["public_id"], item["unit"], resolution, price, units)
     has_image = any(isinstance(part, ImagePart) for m in body.messages if isinstance(m.content, list)
                     for part in m.content)
     if body.action != "text" or has_image:
@@ -124,19 +126,20 @@ def price_for(body, database, user):
               "endpoint": channel["endpoint"], "display": body.model, "units": units}
     config["cost"] = purchase_cost(item, resolution)
     config["price"] = price
-    return config, total
+    config["pricing"] = pricing
+    return config, pricing["total"]
 
 
 @router.post("/canvas-runs/quote")
 def quote(body: Generation, database: DatabaseSession, user: CurrentUser):
-    _, total = price_for(body, database, user)
-    return {"total": total}
+    config, total = price_for(body, database, user)
+    return {"total": total, "pricing": config["pricing"]}
 
 
 @router.post("/canvas-runs")
 def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
     target = body.target.model_dump(mode="json", exclude_none=True)
-    payload = body.model_dump(exclude={"taskId", "target", "confirmed"})
+    payload = body.model_dump(exclude={"taskId", "target", "confirmed", "pricing"})
     lock_catalog(database)
     lock_wallet(database, user.id)
     prior = database.get(CanvasRun, body.taskId)
@@ -145,8 +148,8 @@ def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
             raise ApiError(409, "MODEL_TASK_CONFLICT", "任务编号与本次生成不匹配。")
         return snapshot(prior)
     config, total = price_for(body, database, user)
-    if total != body.confirmed:
-        raise ApiError(409, "PRICE_CHANGED", "价格发生变化，请刷新后重新确认。")
+    if total != body.confirmed or body.pricing != config["pricing"]:
+        raise ApiError(409, "PRICE_CHANGED", f"权益或报价变化，原价款 {body.confirmed} 分，现应付 {total} 分，请重新确认。")
     run = CanvasRun(id=body.taskId, owner_id=user.id, config=config, target=target, payload=payload,
                     amount=total, status="queued")
     canvas_movement(database, run, "freeze")
