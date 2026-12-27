@@ -214,6 +214,10 @@ export function startAnalysis(ctx: CanvasNodeContext, nodeId: string, brief: str
         else await saveNode<GeneratorData>(ctx, nodeId, { analysisId: id });
         await canvas.flush();
         canvas.signal.throwIfAborted();
+        const latest = generationInput(ctx, nodeId);
+        if (directorContext(latest) !== source.context) {
+            throw new Error(latest.assetIssue || "保存期间素材或设置已变化，请重新设计。");
+        }
         const task = await api.startAnalysis(body);
         entry.pending = undefined;
         if (entries.get(key) !== entry) return;

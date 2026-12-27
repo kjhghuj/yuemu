@@ -299,10 +299,11 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                 const priorPrompts = preview || draft.edits ? prompts : draft.priorPrompts;
                 const messages: DirectorTurn[] = [...draft.messages, { role: "user", text: message }];
                 let first = true;
+                const { durationMs: _duration, assetIssue: _issue, imageNotes, ...chat } = current;
                 const result = await api.directorChat({
-                    ...current, brief: creativeBrief, messages, trace_id: traceId,
+                    ...chat, brief: creativeBrief, messages, trace_id: traceId,
                     previous_call: currentQuestion || draft.restored || draft.preview || priorPrompts ? undefined : draft.callId,
-                    image_notes: current.imageNotes, prior_prompts: priorPrompts,
+                    image_notes: imageNotes, prior_prompts: priorPrompts,
                 }, (event) => {
                     if (signal.aborted) return;
                     if (event.type === "status") setStatus(event.text);

@@ -28,9 +28,8 @@ export function readInputs(ctx: CanvasNodeContext, generatorId = ctx.node.id): I
             // 缺失的历史主图不能让辅图自动补位。
             if (slots.some(image => image.uploading)) return { imageAssetIds: [], assetIssue: "商品图上传中，请等待上传完成。" };
             if (slots.some(image => !image.assetId || image.error)) return { imageAssetIds: [], assetIssue: "商品图不可用，请移除或重新上传。" };
-            const images = slots;
-            inputs.imageAssetIds = images.map((image) => image.assetId!);
-            inputs.imageNotes = imageNotes(images);
+            inputs.imageAssetIds = slots.map((image) => image.assetId!);
+            inputs.imageNotes = imageNotes(slots);
         }
     }
     return inputs;
