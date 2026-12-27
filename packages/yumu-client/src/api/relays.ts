@@ -41,11 +41,12 @@ export async function relayRequest<T>(path: string, body?: unknown, method = bod
 }
 
 export type RelayRouting = {
-    choices: { id: string; label: string; role: "glm" | "wan" | "image" }[];
+    choices: { id: string; label: string; role: "glm" | "analysis" | "wan" | "image" }[];
     glm: string;
+    analysis: string;
     wan: string;
     image: string;
 };
 export const loadRouting = () => relayRequest<RelayRouting>("/admin/relay-routing");
-export const saveRouting = ({ glm, wan, image }: RelayRouting) =>
-    relayRequest<RelayRouting>("/admin/relay-routing", { glm, wan, image }, "PUT");
+export const saveRouting = ({ glm, analysis, wan, image }: RelayRouting) =>
+    relayRequest<RelayRouting>("/admin/relay-routing", { glm, analysis, wan, image }, "PUT");

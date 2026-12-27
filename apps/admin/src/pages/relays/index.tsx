@@ -10,6 +10,7 @@ import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import { loadRouting, saveRouting, type RelayRouting, relayRequest, type Relay, type RelayModel } from "@infinite-canvas/yumu-client";
 
 const types = { text: "文本模型（分析）", video: "视频模型", image: "画图模型" };
+const roles = { analysis: "文本模型 · 商品分析", glm: "文本模型 · 视频导演", wan: types.video, image: types.image };
 const newModel = (model: string): RelayModel => ({
     model, public_id: "", name: model, capability: "other", cost: null, unit: "call", published: false,
 });
@@ -76,10 +77,10 @@ export default function RelaysPage() {
             </details>
             {routing && <fieldset disabled={busy} className="min-w-0 space-y-2">
                 <legend className="text-sm font-medium">电商创作默认模型</legend>
-                <p className="text-xs text-muted-foreground">先保存渠道，再选择模型。文本模型用于导演和商品图分析，请确认支持读图和视频理解。测试与生产须验证导演能力。画图先接入赏心 gpt-image-2.6-flare，按次生成单图。发布后请核对分组采购价并设置售价。</p>
+                <p className="text-xs text-muted-foreground">先保存渠道，再选择模型。商品分析请选择支持读图的文本模型。视频导演单独设置，测试与生产须验证导演能力。画图使用赏心 gpt-image-2.6-flare，按次生成单图。请核对分组采购价并设置售价。</p>
                 <div className="flex flex-wrap items-end gap-4">
-                    {(["glm", "wan", "image"] as const).map((role) => <label key={role} className="grid min-w-0 max-w-full grid-cols-1 gap-1 text-sm">
-                        {role === "glm" ? types.text : role === "wan" ? types.video : types.image}
+                    {(Object.keys(roles) as (keyof typeof roles)[]).map((role) => <label key={role} className="grid min-w-0 max-w-full grid-cols-1 gap-1 text-sm">
+                        {roles[role]}
                         <select className="h-9 max-w-xs rounded-md border border-input bg-background px-2" value={routing[role]}
                             onChange={(e) => setRouting({ ...routing, [role]: e.target.value })}>
                             <option value="">未指定默认模型</option>

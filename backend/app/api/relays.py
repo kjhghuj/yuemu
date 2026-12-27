@@ -290,23 +290,26 @@ def published(database: DatabaseSession, user: CurrentUser):
 
 class Routing(BaseModel):
     glm: str = ""
+    analysis: str = ""
     wan: str = ""
     image: str = ""
 
 
-def ecommerce_role(channel, item):
-    if item["capability"] == "text" and (DEVELOPMENT or item["director_verified"]):
-        return "glm"
+def ecommerce_roles(channel, item):
+    if item["capability"] == "text":
+        yield "analysis"
+        if DEVELOPMENT or item["director_verified"]:
+            yield "glm"
     if item["capability"] == "video" and item.get("video_mode"):
-        return "wan"
+        yield "wan"
     if (item["capability"] == "image" and channel["provider"] == "savorheart"
             and item["model"] == SAVOR_IMAGE):
-        return "image"
+        yield "image"
 
 
 def studio_role(code, channel, item, route):
-    role = ecommerce_role(channel, item)
-    if role in ("glm", "image") and route.get(role) == code + "::" + item["model"]:
+    role = "analysis" if item["capability"] == "text" else "image"
+    if route.get(role) == code + "::" + item["model"] and role in ecommerce_roles(channel, item):
         return item["capability"]
 
 
@@ -315,7 +318,7 @@ def routing(database: DatabaseSession, admin: Admin):
     choices = [{"id": group + "::" + item["model"], "label": channel["name"] + " · " + item["model"],
                 "role": role}
                for group, channel, item in offerings(database)
-               if (role := ecommerce_role(channel, item))]
+               for role in ecommerce_roles(channel, item)]
     return {"choices": choices, **Routing(**read_setting(database, "relay-routing")).model_dump()}
 
 
@@ -323,7 +326,7 @@ def routing(database: DatabaseSession, admin: Admin):
 def save_routing(body: Routing, database: DatabaseSession, admin: Admin):
     lock_catalog(database, exclusive=True)
     choices = routing(database, admin)["choices"]
-    for role in ("glm", "wan", "image"):
+    for role in ("glm", "analysis", "wan", "image"):
         selected = getattr(body, role)
         if selected and not any(c["id"] == selected and c["role"] == role for c in choices):
             raise ApiError(409, "MODEL_UNAVAILABLE", "该渠道模型已不可用，请重新选择。")
