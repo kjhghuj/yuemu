@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { api, formatFen, JOB_ACTIVE, JOB_POLL_MS, mockMode, useAuthStore, type VideoJob, type VideoOutput } from "@infinite-canvas/yumu-client";
 import { DedupDialog } from "canvas-plugin-yumu-ecommerce/components/dedup-dialog";
-import { isWatchedJob, useJob } from "canvas-plugin-yumu-ecommerce/lib/jobs";
+import { isWatchedJob, notifyFinishedJobs, useJob } from "canvas-plugin-yumu-ecommerce/lib/jobs";
 import { formatDuration } from "canvas-plugin-yumu-ecommerce/lib/media";
 import { downloadOutput, expiryOf, useOutputUrl } from "canvas-plugin-yumu-ecommerce/lib/outputs";
 import { errorMessage } from "canvas-plugin-yumu-ecommerce/lib/node-data";
@@ -42,8 +42,12 @@ export function HistoryRail({ project, selected, select }: {
     const [rows, setRows] = useState<RecordItem[]>();
     const [failed, setFailed] = useState(false);
     const revision = useRef(0);
+    const tracked = useRef(new Set<string>());
     const refresh = useCallback(async () => {
         const id = ++revision.current;
+        for (const key of tracked.current) {
+            if (isWatchedJob(key)) tracked.current.delete(key);
+        }
         try {
             const jobs = await api.listOpenJobs(local ? project : undefined);
             if (revision.current !== id) return;
@@ -53,11 +57,21 @@ export function HistoryRail({ project, selected, select }: {
             for (const item of [...jobs, ...outputs]) {
                 if (!local || item.project_id === project) items.set(item.job_id, item);
             }
-            setRows([...items.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
+            const next = [...items.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+            const finished: VideoJob["status"][] = [];
+            for (const row of next) {
+                if (!tracked.current.has(row.job_id)) continue;
+                const status = "status" in row ? row.status : "completed";
+                if (!JOB_ACTIVE.includes(status)) finished.push(status);
+            }
+            tracked.current = new Set(next.filter(batchJob).map(row => row.job_id));
+            notifyFinishedJobs(finished);
+            setRows(next);
             setFailed(false);
         } catch { if (revision.current === id) setFailed(true); }
     }, [owner, local, project]);
     useEffect(() => {
+        tracked.current.clear();
         setRows(undefined);
         setFailed(false);
         void refresh();

@@ -1,6 +1,6 @@
 // 任务只轮询一次。提交后跟踪到终态，切换画布或节点离开视野不影响提醒。
 import { useCallback, useSyncExternalStore } from "react";
-import { ApiError, api, JOB_ACTIVE, JOB_POLL_MS, useAuthStore, useWalletStore, type VideoJob } from "@infinite-canvas/yumu-client";
+import { ApiError, api, JOB_ACTIVE, JOB_POLL_MS, useAuthStore, useSiteStore, useWalletStore, type VideoJob } from "@infinite-canvas/yumu-client";
 import { errorMessage } from "./node-data";
 
 type State = { job?: VideoJob; error?: string };
@@ -55,6 +55,18 @@ function publish(entry: Entry, patch: Partial<State>) {
     for (const listener of entry.listeners) listener();
 }
 
+export function notifyFinishedJobs(statuses: VideoJob["status"][]) {
+    if (!statuses.length) return;
+    void useWalletStore.getState().refresh();
+    void useSiteStore.getState().refresh();
+    if (statuses.includes("completed")) {
+        window.dispatchEvent(new Event("yumu:video-ready"));
+        playJobSound("completed");
+    } else if (statuses.includes("failed")) {
+        playJobSound("failed");
+    }
+}
+
 async function poll(id: string, entry: Entry) {
     try {
         const job = await api.getJob(id);
@@ -64,13 +76,7 @@ async function poll(id: string, entry: Entry) {
             window.dispatchEvent(new Event("yumu:jobs-changed"));
             if (entry.watching) {
                 entry.watching = false;
-                void useWalletStore.getState().refresh();
-                if (job.status === "completed" && job.output_id) {
-                    window.dispatchEvent(new Event("yumu:video-ready"));
-                    playJobSound("completed");
-                } else if (job.status === "failed") {
-                    playJobSound("failed");
-                }
+                notifyFinishedJobs([job.status]);
             }
             if (!entry.listeners.size) entries.delete(id);
             return;
