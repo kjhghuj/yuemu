@@ -15,7 +15,7 @@ from app.billing.prices import purchase_cost, unit_price
 from app.billing.wallets import canvas_movement, lock_wallet
 from app.jobs.policy import lock_catalog, read_setting
 from app.config import DEVELOPMENT
-from app.database.models import CanvasRun, Project
+from app.database.models import CanvasRun, ProductSubmission, Project
 from app.database.session import DatabaseSession
 from app.jobs.settings import WorkerSettings
 from app.providers.wan3 import TASK_ID
@@ -148,6 +148,24 @@ def quote(body: Generation, database: DatabaseSession, user: CurrentUser):
     return {"total": total, "pricing": config["pricing"]}
 
 
+@router.post("/product-images/{task_id}/resolve")
+def resolve_product(task_id: UUID, database: DatabaseSession, user: CurrentUser):
+    # 与建单串行，核实先到时关闭编号，避免迟到的 POST 再冻结余额。
+    lock_wallet(database, user.id)
+    run = database.get(CanvasRun, task_id)
+    if run:
+        if run.owner_id != user.id or run.target["page"] != "image":
+            raise ApiError(404, "MODEL_TASK_MISSING", "未找到此作图任务。")
+        return snapshot(run)
+    pending = database.get(ProductSubmission, (user.id, task_id))
+    if pending is None:
+        database.add(ProductSubmission(owner_id=user.id, task_id=task_id))
+    else:
+        pending.images = None
+    database.commit()
+    return None
+
+
 @router.post("/canvas-runs")
 def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
     target = body.target.model_dump(mode="json", exclude_none=True)
@@ -159,6 +177,8 @@ def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
         if prior.owner_id != user.id or prior.target != target or prior.payload != payload:
             raise ApiError(409, "MODEL_TASK_CONFLICT", "任务编号与本次生成不匹配。")
         return snapshot(prior)
+    if body.target.page == "image" and database.get(ProductSubmission, (user.id, body.taskId)):
+        raise ApiError(409, "SUBMISSION_CLOSED", "本次提交已关闭，请重新报价。")
     config, total = price_for(body, database, user)
     if total != body.confirmed or body.pricing != config["pricing"]:
         raise ApiError(409, "PRICE_CHANGED", f"权益或报价变化，原价款 {body.confirmed} 分，现应付 {total} 分，请重新确认。")

@@ -67,7 +67,7 @@ export function Results({ taskId, busy }: { taskId: string; busy: string }) {
         }
         void load();
         return () => { controller.abort(); window.clearTimeout(timer); };
-    }, [attempt, busy]);
+    }, [attempt, busy, taskId]);
     const current = selected ? runs.find(row => row.taskId === selected) : runs[0];
     const result = current?.result;
     return <section className="min-w-0 space-y-4">

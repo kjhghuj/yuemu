@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ImagePlus, LoaderCircle, ScanEye, Sparkles, X } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
-import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
-import { mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
+import { ModelExecutionError, type ModelTask } from "@infinite-canvas/shared/model-http";
+import { mockMode, relayRequest, useAuthStore, useWalletStore } from "@infinite-canvas/yumu-client";
 import { studioCall } from "@infinite-canvas/yumu-client/adapters/models";
 import { models } from "@workbench/services/api/models/runtime";
 import { storage } from "@workbench/services/storage/runtime";
@@ -45,21 +45,66 @@ export default function ProductImages() {
     const [busy, setBusy] = useState("");
     const [error, setError] = useState("");
     const [taskId, setTaskId] = useState("");
+    const [unresolved, setUnresolved] = useState(true);
+    const [notice, setNotice] = useState("");
+    const pendingKey = "product-submission:" + owner;
     const uploaded = useRef(new Set<string>());
     const running = useRef<AbortController | null>(null);
     const results = useRef<HTMLDivElement>(null);
     const imageReady = useConfigStore(() => !!studioCall("image"));
     const textReady = useConfigStore(() => !!studioCall("text"));
-    useEffect(() => () => running.current?.abort(), [owner]);
+    const resolve = useCallback(async (signal: AbortSignal) => {
+        try {
+            const id = await storage.state.getItem<string>(pendingKey);
+            signal.throwIfAborted();
+            if (id) {
+                const task = await relayRequest<ModelTask | null>("/product-images/" + encodeURIComponent(id) + "/resolve", {}, "POST", signal);
+                signal.throwIfAborted();
+                await storage.state.removeItem(pendingKey);
+                if (signal.aborted) return;
+                if (task) {
+                    setTaskId(task.taskId);
+                    setError("");
+                }
+                setNotice(task ? "已恢复原任务，请查看作图记录。" : "原任务未建单，编号已关闭。可重新报价。");
+                void useWalletStore.getState().refresh();
+            }
+            if (!signal.aborted) setUnresolved(false);
+        } catch {
+            if (!signal.aborted) {
+                setUnresolved(true);
+                setNotice("暂时无法核实提交状态，可继续编辑，核实前请勿重复提交。");
+            }
+        }
+    }, [pendingKey]);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        setUnresolved(true);
+        void resolve(controller.signal);
+        return () => { controller.abort(); running.current?.abort(); };
+    }, [resolve]);
+
+    async function retryResolve() {
+        if (running.current) return;
+        running.current = new AbortController();
+        setBusy("正在核实原任务…");
+        await resolve(running.current.signal);
+        running.current = null;
+        setBusy("");
+    }
 
     async function run(action: "text" | "image") {
-        if (running.current || !photos.length) return;
+        if (running.current || unresolved || !photos.length) return;
         const controller = new AbortController();
         const { signal } = controller;
         running.current = controller;
         setError("");
+        setNotice("");
         setBusy("正在核对模型和报价…");
         const id = crypto.randomUUID();
+        let saved = false;
+        let accepted = false;
         const inputs = logo ? [...photos, logo] : photos;
         const images = inputs.map(({ storageKey }) => ({ storageKey }));
         const prompt = [
@@ -82,8 +127,18 @@ export default function ProductImages() {
                         await storage.images.setItem(storageKey, file);
                         uploaded.current.add(storageKey);
                     }
-                    setBusy(action === "text" ? "正在分析商品…" : "正在生成商品图…");
-                    setTaskId(id);
+                    signal.throwIfAborted();
+                    await storage.state.setItem(pendingKey, id);
+                    saved = true;
+                    setBusy("正在提交任务…");
+                },
+                onTaskSubmission(receipt: Promise<ModelTask>) {
+                    void receipt.then(task => {
+                        if (signal.aborted || task.taskId !== id || task.target?.page !== "image" || task.target.recordId !== id) return;
+                        accepted = true;
+                        setTaskId(id);
+                        setBusy(action === "text" ? "正在分析商品…" : "正在生成商品图…");
+                    }, () => {});
                 },
             };
             if (action === "text") {
@@ -102,6 +157,15 @@ export default function ProductImages() {
                 setError(cause instanceof Error ? cause.message : "请求失败，请先刷新作图记录核对状态。");
             }
         } finally {
+            if (saved && !signal.aborted) {
+                if (accepted) {
+                    try { await storage.state.removeItem(pendingKey); }
+                    catch { setUnresolved(true); setNotice("任务已建立，请核实本地记录。"); }
+                } else {
+                    setBusy("正在核实原任务…");
+                    await resolve(signal);
+                }
+            }
             running.current = null;
             if (!signal.aborted) setBusy("");
         }
@@ -173,12 +237,14 @@ export default function ProductImages() {
                 <div className="space-y-3">
                     <p className="text-xs text-muted-foreground">{mockMode ? "演示模式不调用真实模型。" : !imageReady ? "画图模型暂未开放或尚未定价。" : textReady ? "可以直接作图，也可以先分析商品。两项服务分别报价，确认后提交。" : "暂未开放商品分析，可直接使用实拍图作图。"}</p>
                     <div className="flex gap-2">
-                        <Button variant="outline" className="h-11" disabled={!photos.length || !textReady} onClick={() => void run("text")}><ScanEye />{plan ? "重新分析" : "分析商品"}</Button>
-                        <Button className="h-11 flex-1 bg-brand text-on-brand hover:bg-brand/90" disabled={!photos.length || !imageReady} onClick={() => void run("image")}>
+                        <Button variant="outline" className="h-11" disabled={unresolved || !photos.length || !textReady} onClick={() => void run("text")}><ScanEye />{plan ? "重新分析" : "分析商品"}</Button>
+                        <Button className="h-11 flex-1 bg-brand text-on-brand hover:bg-brand/90" disabled={unresolved || !photos.length || !imageReady} onClick={() => void run("image")}>
                             {busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}生成{scene}
                         </Button>
                     </div>
                     {busy && <p role="status" className="text-sm">{busy}</p>}
+                    {notice && <p role="status" className="text-sm">{notice}</p>}
+                    {unresolved && notice && <Button variant="outline" onClick={() => void retryResolve()}>核实原任务</Button>}
                     {error && <p role="alert" className="break-words text-sm text-destructive">{error}</p>}
                 </div>
             </fieldset>

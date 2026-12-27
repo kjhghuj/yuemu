@@ -521,6 +521,15 @@ class ProviderAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class ProductSubmission(Base):
+    __tablename__ = "product_submissions"
+
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    task_id: Mapped[UUID] = mapped_column(primary_key=True)
+    # 空值表示核实后关闭的编号，不能再用于建单。
+    images: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+
+
 class CanvasRun(Base):
     __tablename__ = "canvas_runs"
 
