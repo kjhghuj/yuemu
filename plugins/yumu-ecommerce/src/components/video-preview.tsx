@@ -38,7 +38,7 @@ export function VideoPreview({ src, poster, className }: Props) {
             <button
                 type="button"
                 aria-label="全屏"
-                className="absolute right-2 top-2 grid size-7 place-items-center rounded-md bg-black/50 text-white opacity-0 transition hover:bg-black/70 group-hover/node:opacity-100"
+                className="absolute right-2 top-2 grid size-7 place-items-center rounded-md bg-black/50 text-white opacity-0 transition focus-visible:opacity-100 any-pointer-coarse:opacity-100 hover:bg-black/70 group-hover/node:opacity-100"
                 onClick={() => void video.current?.requestFullscreen()}
             >
                 <Maximize2 className="size-3.5" />

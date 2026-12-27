@@ -69,12 +69,17 @@ function ProductImagesContent({ ctx }: CanvasNodeContentProps) {
     // 用途标记随画布保存，按已上传图片的顺序写入导演要求。
     const mark = (index: number, purpose: string) => void writeImages(ctx, images.map((image, position) => (position === index ? { ...image, purpose: purpose || undefined } : image)));
     // 第一张即主图，拖动调整顺序。
-    const reorder = (from: number | null, to: number) => {
+    const reorder = async (from: number | null, to: number) => {
         dragFrom.current = null;
         if (from === null || from === to || from < 0 || to < 0 || from >= images.length || to >= images.length) return;
         const next = [...images];
         next.splice(to, 0, ...next.splice(from, 1));
-        void writeImages(ctx, next);
+        try {
+            await save<ProductImagesData>(ctx, { images: next });
+            setZoom(current => current === from ? to : current);
+        } catch (error) {
+            setNotice(errorMessage(error));
+        }
     };
     const fromLibrary = (asset: Asset) => void writeImages(ctx, [...imagesOf(ctx), { assetId: asset.id, filename: asset.filename, width: asset.width, height: asset.height }]);
     const openPicker = () => picker.current?.click();
@@ -114,7 +119,7 @@ function ProductImagesContent({ ctx }: CanvasNodeContentProps) {
                             onZoom={() => setZoom(index)}
                             onRemove={() => remove(index)}
                             onDragStart={() => { dragFrom.current = index; }}
-                            onDrop={() => reorder(dragFrom.current, index)}
+                            onDrop={() => void reorder(dragFrom.current, index)}
                             onMark={index ? (purpose) => mark(index, purpose) : undefined}
                         />
                     ))}
@@ -128,13 +133,18 @@ function ProductImagesContent({ ctx }: CanvasNodeContentProps) {
                 <div className="flex items-center gap-2">
                     <AssetPicker kind="image" onPick={fromLibrary}>从素材库添加</AssetPicker>
                 </div>
-                <p className="text-[11px]" style={muted}>第一张为主图，拖动排序；点角标可标记辅助图片用途</p>
+                <p className="text-[11px]" style={muted}>第一张为主图，可拖动或点开图片排序；点角标标记用途</p>
                 <Dialog open={zoom !== null} onOpenChange={(open) => { if (!open) setZoom(null); }}>
                     <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto p-3" aria-describedby={undefined}>
                         <DialogTitle className="sr-only">查看商品图片</DialogTitle>
                         {zoom !== null && images[zoom] ? (
                             <div className="flex flex-col gap-2">
                                 <Zoomed ctx={ctx} image={images[zoom]} />
+                                {images.length > 1 && <div className="flex flex-wrap justify-center gap-2">
+                                    <Button variant="ghost" disabled={!zoom} onClick={() => void reorder(zoom, 0)}>设为主图</Button>
+                                    <Button variant="ghost" disabled={!zoom} onClick={() => void reorder(zoom, zoom - 1)}>前移</Button>
+                                    <Button variant="ghost" disabled={zoom === images.length - 1} onClick={() => void reorder(zoom, zoom + 1)}>后移</Button>
+                                </div>}
                                 <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                                     <Button type="button" size="icon-sm" variant="ghost" aria-label="上一张" onClick={() => setZoom((zoom - 1 + images.length) % images.length)}><ChevronLeft /></Button>
                                     <span className="min-w-0 truncate">{zoom === 0 ? "主图" : `辅助图片 ${zoom + 1}`}{images[zoom].purpose ? ` · ${images[zoom].purpose}` : ""} · {images[zoom].filename}</span>
@@ -155,7 +165,7 @@ function Zoomed({ ctx, image }: { ctx: CanvasNodeContext; image: ProductImage })
     const checking = asset?.status === "uploaded" || asset?.status === "checking";
     return src ? (
         <div className="flex flex-col gap-2">
-            <img src={src} alt={image.filename} className="max-h-[70vh] w-full rounded-lg object-contain" draggable={false} />
+            <img src={src} alt={image.filename} className="max-h-[max(8rem,calc(100dvh-12rem))] w-full rounded-lg object-contain" draggable={false} />
             {checking ? <p role="status" className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><Spinner />图片校验中…</p> : null}
         </div>
     ) : <p className="py-10 text-center text-xs text-muted-foreground">{asset === null ? "图片不存在或已过期" : checking ? <span className="inline-flex items-center gap-2"><Spinner />图片校验中…</span> : "正在读取…"}</p>;
@@ -210,7 +220,7 @@ function Tile({ ctx, image, index, progress, onZoom, onRemove, onDragStart, onDr
             {src && checking ? <span role="status" className="pointer-events-none absolute bottom-1 left-1 inline-flex items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] leading-4 text-white"><Spinner />校验中</span> : null}
             {src && problem ? <span role="alert" className="pointer-events-none absolute inset-x-1 bottom-1 line-clamp-2 rounded bg-black/70 px-1.5 py-0.5 text-center text-[10px] leading-4 text-red-200">{problem}</span> : null}
             {onMark ? <PurposeTag image={image} index={index} theme={theme} onCommit={onMark} /> : <span className="pointer-events-none absolute left-1 top-1 rounded-md px-1.5 py-0.5 text-[10px] leading-4" style={{ background: theme.toolbar.panel, color: theme.node.text }}>{label}</span>}
-            <button type="button" aria-label={`删除第 ${index + 1} 张图片`} title="删除" className="absolute right-1 top-1 grid size-6 place-items-center rounded-md opacity-0 transition hover:bg-accent group-hover/tile:opacity-100" style={{ background: theme.toolbar.panel, color: theme.node.text }} onClick={onRemove}>
+            <button type="button" aria-label={`删除第 ${index + 1} 张图片`} title="删除" className="absolute right-1 top-1 grid size-6 place-items-center rounded-md opacity-0 transition focus-visible:opacity-100 any-pointer-coarse:opacity-100 hover:bg-accent group-hover/tile:opacity-100" style={{ background: theme.toolbar.panel, color: theme.node.text }} onClick={onRemove}>
                 <X className="size-3.5" />
             </button>
         </div>
