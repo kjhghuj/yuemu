@@ -30,11 +30,12 @@ function deleteProject(projectId: string) {
     return deletion;
 }
 
-export async function createProject(title: string) {
+export async function createProject(title: string, onCreated?: (id: string) => Promise<unknown>) {
     const store = useCanvasStore.getState();
     if (!store.hydrated) throw new PluginError("PLUGIN_OPERATION_FAILED");
     const created = await storage.projects.createProject?.(title);
     const projectId = store.importProject({ id: created?.id, title: created?.title ?? title, createdAt: created?.createdAt });
+    if (onCreated) await onCreated(projectId);
     await useCanvasStore.getState().flush(projectId);
     return projectId;
 }
