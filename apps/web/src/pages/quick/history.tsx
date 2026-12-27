@@ -30,7 +30,7 @@ function JobStatus({ task, detail = false }: { task: VideoJob; detail?: boolean 
 }
 
 export function HistoryRail({ project, selected, select }: {
-    project: string; selected?: string; select: (row: RecordItem) => void;
+    project: string; selected?: string; select: (row: RecordItem | undefined) => void;
 }) {
     const owner = useAuthStore(s => s.user?.id);
     const [local, setLocal] = useState(false);
@@ -53,6 +53,7 @@ export function HistoryRail({ project, selected, select }: {
     }, [owner, local, project]);
     useEffect(() => {
         setRows(undefined);
+        setFailed(false);
         void refresh();
         window.addEventListener("yumu:jobs-changed", refresh);
         window.addEventListener("focus", refresh);
@@ -63,8 +64,7 @@ export function HistoryRail({ project, selected, select }: {
         };
     }, [refresh]);
     useEffect(() => {
-        const latest = rows?.find(item => item.job_id === selected);
-        if (latest) select(latest);
+        if (rows && selected) select(rows.find(item => item.job_id === selected));
     }, [rows, selected, select]);
     const today = day.format(new Date());
     const yesterday = new Date();
@@ -111,7 +111,8 @@ export function HistoryPreview({ item, back, reuse, copying }: {
 }) {
     const output = "cover_url" in item ? item : null;
     const expired = output && expiryOf(output).expired;
-    const url = useOutputUrl(expired ? null : output?.output_id);
+    const [attempt, retry] = useState(0);
+    const url = useOutputUrl(expired ? null : output?.output_id, attempt);
     const [dedup, setDedup] = useState(false);
     const [busy, setBusy] = useState(false);
     return <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
@@ -123,7 +124,8 @@ export function HistoryPreview({ item, back, reuse, copying }: {
         <div className="grid min-h-48 flex-1 grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden">
             {"status" in item ? <JobStatus task={item} detail /> : expired ? "成片已过期" : url ?
                 <video className="h-full min-h-0 max-w-full rounded-xl object-contain" controls playsInline autoPlay src={url} poster={item.cover_url ?? undefined} /> :
-                <p role="status">{url === null ? "暂时无法播放，请重新选择成片" : "正在加载…"}</p>}
+                url === null ? <Button variant="outline" onClick={() => retry(value => value + 1)}><RefreshCw />重新获取播放地址</Button>
+                    : <p role="status">正在加载…</p>}
         </div>
         {output && <>
             <p className="text-center text-sm text-muted-foreground">{output.resolution.toUpperCase()} · {output.ratio} · {formatDuration(output.duration_ms)} · {formatFen(output.charged_fen)} · 保留至 {expiryOf(output).date}</p>

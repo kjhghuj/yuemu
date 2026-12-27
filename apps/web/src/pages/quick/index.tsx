@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { PanelsTopLeft } from "lucide-react";
 import { toast } from "sonner";
@@ -30,6 +30,10 @@ function Studio({ session }: { session: CanvasSession }) {
     const navigate = useNavigate();
     const { reuse, copying } = useReuseOutput();
     const [selected, select] = useState<RecordItem>();
+    const editor = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        if (selected) editor.current?.querySelectorAll("video, audio").forEach(media => (media as HTMLMediaElement).pause());
+    }, [selected]);
     const [actions, setActions] = useState<HTMLDivElement | null>(null);
     const { nodes, connections } = useSyncExternalStore(session.subscribe, session.getSnapshot);
     const theme = canvasThemes[useThemeStore(s => s.theme)];
@@ -77,7 +81,7 @@ function Studio({ session }: { session: CanvasSession }) {
                 <div hidden={!!selected} ref={setActions} className="shrink-0 bg-background px-5 pb-4 xl:px-6 [&_button]:h-11 [&_button]:w-full [&_button]:text-sm" />
             </aside>
             <div className="flex min-w-0 flex-col p-5 xl:p-7" style={{ background: theme.canvas.background }}>
-                <div inert={!!selected} className={selected ? "hidden" : "min-h-0 flex-1"}>
+                <div ref={editor} inert={!!selected} className={selected ? "hidden" : "min-h-0 flex-1"}>
                     <Director ctx={context(flow.review)} />
                 </div>
                 {selected && <HistoryPreview reuse={reuse} copying={copying} key={selected.job_id} item={selected} back={() => select(undefined)} />}

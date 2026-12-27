@@ -56,7 +56,7 @@ export function useOutput(outputId?: string | null) {
 }
 
 /** undefined 读取中，null 暂时无法播放。 */
-export function useOutputUrl(outputId?: string | null) {
+export function useOutputUrl(outputId?: string | null, attempt = 0) {
     const owner = useAuthStore(state => state.user?.id);
     const [state, setState] = useState<{ owner?: string; id?: string | null; url?: string | null }>({});
     useEffect(() => {
@@ -68,6 +68,6 @@ export function useOutputUrl(outputId?: string | null) {
                 .catch(() => { if (active) setState({ owner, id: outputId, url: null }); });
         }
         return () => { active = false; };
-    }, [owner, outputId]);
+    }, [owner, outputId, attempt]);
     return state.owner === owner && state.id === outputId ? state.url : undefined;
 }
