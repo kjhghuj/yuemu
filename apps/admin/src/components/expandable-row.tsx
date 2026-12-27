@@ -7,7 +7,9 @@ import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 export function ExpandableRow({ children, className }: { children: ReactNode; className?: string }) {
     const [expanded, setExpanded] = useState(false);
     return (
-        <TableRow className={cn(
+        <TableRow onFocusCapture={event => {
+            if (event.target.closest("td[data-detail]")) setExpanded(true);
+        }} className={cn(
             "@max-[60rem]/admin:grid @max-[60rem]/admin:grid-cols-1 @max-[60rem]/admin:gap-2 @max-[60rem]/admin:px-3 @max-[60rem]/admin:py-3",
             "@max-[60rem]/admin:[&>td]:min-w-0 @max-[60rem]/admin:[&>td]:max-w-full @max-[60rem]/admin:[&>td]:p-0 @max-[60rem]/admin:[&>td]:text-left @max-[60rem]/admin:[&>td]:whitespace-normal @max-[60rem]/admin:[&>td]:wrap-anywhere",
             "@max-[60rem]/admin:[&>td[data-label]]:before:block @max-[60rem]/admin:[&>td[data-label]]:before:text-xs @max-[60rem]/admin:[&>td[data-label]]:before:text-muted-foreground @max-[60rem]/admin:[&>td[data-label]]:before:content-[attr(data-label)]",

@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Menu, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { PluginLayoutProps } from "@infinite-canvas/plugin-sdk";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@workbench/components/ui/sheet";
 
-export function MobileNavDrawer({ items }: { items: PluginLayoutProps["items"] }) {
+export function MobileNavDrawer({ items, desktopNav }: { items: PluginLayoutProps["items"]; desktopNav?: RefObject<HTMLElement | null> }) {
     const [open, setOpen] = useState(false);
     const content = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -23,6 +23,12 @@ export function MobileNavDrawer({ items }: { items: PluginLayoutProps["items"] }
             </button>
         </SheetTrigger>
         <SheetContent side="left" ref={content} tabIndex={-1} aria-describedby={undefined} showCloseButton={false}
+            onCloseAutoFocus={event => {
+                const active = desktopNav?.current?.querySelector<HTMLElement>('[aria-current="page"]');
+                if (!active?.getClientRects().length) return;
+                event.preventDefault();
+                active.focus();
+            }}
             onOpenAutoFocus={(event) => { event.preventDefault(); content.current?.focus({ preventScroll: true }); }}
             className="max-w-full gap-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] bg-(--workbench-elevated-panel) text-(--workbench-elevated-text) outline-none data-[side=left]:w-[280px] data-[side=left]:border-0"
             overlayClassName="bg-black/45 supports-backdrop-filter:backdrop-blur-none">

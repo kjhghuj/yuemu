@@ -36,7 +36,13 @@ export default function AdminLayout() {
     const { pathname } = useLocation();
     const navigation = useRef<HTMLElement>(null);
     useEffect(() => {
-        navigation.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        const nav = navigation.current;
+        if (!nav) return;
+        const observer = new ResizeObserver(() => {
+            if (nav.clientHeight) nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        });
+        observer.observe(nav);
+        return () => observer.disconnect();
     }, [pathname]);
     const toggleTheme = () => useThemeStore.getState().setTheme(dark ? "light" : "dark");
     const logout = async () => {
@@ -48,7 +54,7 @@ export default function AdminLayout() {
         <div className="flex h-dvh pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] flex-col bg-background text-foreground md:flex-row">
             <aside className="flex min-h-0 w-full shrink-0 flex-col border-b border-border bg-background md:w-52 md:border-r md:border-b-0 lg:w-60">
                 <div className="flex items-center justify-between gap-3 px-4 py-2 md:py-4">
-                    <MobileNavDrawer items={nav.map(({ to, label, icon: Icon }) => ({
+                    <MobileNavDrawer desktopNav={navigation} items={nav.map(({ to, label, icon: Icon }) => ({
                         id: to, to, title: label, active: pathname === "/" + to,
                         label: <><Icon /><span>{label}</span></>,
                     }))} />
