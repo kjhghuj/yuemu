@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 PRIORITY_PAID = 0
 PRIORITY_EXPORT = 1
+PRIORITY_IDLE = 2
 # 独立于 queue.SCHEDULER_LOCK (0x79756D75，事务锁) 的 64 位键。
 # 不导入 queue，避免 media -> jobs.queue -> providers -> media 的循环依赖。
 HEAVY_LOCK = 0x79756D7548454156
@@ -28,6 +29,10 @@ _LOCK_RETRY_SECONDS = 0.2
 
 _local = threading.local()
 _gate: HeavyGate | None = None
+
+
+class HeavyBusy(RuntimeError):
+    """空闲任务只尝试立即取得名额，不阻塞排队。"""
 
 
 class HeavySlotLost(RuntimeError):
@@ -172,6 +177,8 @@ class HeavyPermit:
                         return False
                 if acquired:
                     break
+                if self.priority == PRIORITY_IDLE:
+                    return False
                 time.sleep(_LOCK_RETRY_SECONDS)
         except HeavySlotLost:
             raise
@@ -339,10 +346,12 @@ class HeavyGate:
     def slot(self, priority: int = PRIORITY_PAID) -> Iterator[HeavyPermit]:
         if getattr(_local, "depth", 0):
             raise RuntimeError("heavy.slot() 不能嵌套。")
-        _local.depth = 1
-        _local.permit = None
         permit: HeavyPermit | None = None
         with self._cv:
+            if priority == PRIORITY_IDLE and self._waiters:
+                raise HeavyBusy()
+            _local.depth = 1
+            _local.permit = None
             self._seq += 1
             ticket = _Ticket(int(priority), self._seq)
             self._waiters.append(ticket)
@@ -351,12 +360,16 @@ class HeavyGate:
         try:
             while True:
                 with self._cv:
+                    if priority == PRIORITY_IDLE and self._waiters[0] is not ticket:
+                        raise HeavyBusy()
                     while self._owner is not None or self._waiters[0] is not ticket:
                         self._cv.wait()
                     self._owner = ticket
                 permit = HeavyPermit(self, ticket)
                 if permit._acquire():
                     break
+                if priority == PRIORITY_IDLE:
+                    raise HeavyBusy()
                 # 关闭连接也会释放刚取得的会话锁，保留原排队顺序。
                 permit._close()
                 with self._cv:

@@ -67,6 +67,7 @@ export type YumuApi = {
     listAssets(): Promise<Asset[]>;
     getVideoOptions(): Promise<VideoOptions>;
     quoteVideo(request: VideoQuoteRequest): Promise<VideoQuote>;
+    prepareDirector(projectId: string, videoAssetId: string, signal?: AbortSignal): Promise<{ accepted: boolean }>;
     directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[]; trace_id?: string; previous_call?: string; image_notes?: string; prior_prompts?: string[] }, update: (event: ChatUpdate) => void, signal?: AbortSignal): Promise<DirectorReply>;
     revisePreview(id: string, body: VideoQuoteRequest & { prompts: string[] }, signal?: AbortSignal): Promise<DirectorPreview>;
     startAnalysis(body: DirectorInput): Promise<DirectorTask>;
@@ -182,6 +183,9 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         listAssets: () => request("GET", "/assets"),
         getVideoOptions: () => request("GET", "/videos/options"),
         quoteVideo: (body) => request("POST", "/videos/quote", body),
+        prepareDirector: (projectId, videoAssetId, signal) => request("POST", "/videos/director/prepare", {
+            project_id: projectId, video_asset_id: videoAssetId,
+        }, signal),
         directorChat: async (body, update, signal) => readChat(await requestResponse("POST", "/videos/director/chat", body, signal), update),
         revisePreview: (id, body, signal) => request("POST", "/videos/director/preview/" + encodeURIComponent(id) + "/revision", body, signal),
         startAnalysis: body => request("POST", "/videos/director/tasks", body),

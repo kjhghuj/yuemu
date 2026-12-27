@@ -1,5 +1,7 @@
 """仅复用同一项目内原片全长的对话代理。实裁参考片有独立的时间轴。"""
+import logging
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from sqlalchemy import func, select, update
@@ -7,7 +9,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
-from app.database.models import Asset, DirectorProxy, Project
+from app.database.models import Asset, DirectorProxy, DirectorTask, Project, VideoExport, VideoJob
+from app.director.timing import DirectorTiming
 from app.jobs import heavy
 from app.media.intake import validate_source_video
 from app.media.reference import MAX_PROXY_SIDE, PROXY_FPS, prepare_director_proxy
@@ -32,7 +35,7 @@ def register(db, project_id, asset_id):
     ).on_conflict_do_nothing())
 
 
-def prepare(engine, storage, project_id, video, folder: Path, timing):
+def prepare(engine, storage, project_id, video, folder: Path, timing, *, background=False):
     identity = (project_id, video.id, SPEC)
     with Session(engine) as db:
         row = db.get(DirectorProxy, identity)
@@ -42,12 +45,14 @@ def prepare(engine, storage, project_id, video, folder: Path, timing):
         return cached
 
     # 重型名额本身就是跨 API/Worker 的会话租约。等待时不占事务或连接池。
-    with heavy.slot(heavy.PRIORITY_PAID):
+    with heavy.slot(heavy.PRIORITY_IDLE if background else heavy.PRIORITY_PAID):
         timing.mark("slot")
         with Session(engine) as db, db.begin():
             source_video(db, project_id, video.id, video.owner_id)
             register(db, project_id, video.id)
             row = db.get(DirectorProxy, identity, with_for_update=True)
+            if background and row.status != "queued":
+                return None
             if row.status == "ready" and row.object_key != cached:
                 timing.mark("proxy_shared")
                 return row.object_key
@@ -80,3 +85,34 @@ def prepare(engine, storage, project_id, video, folder: Path, timing):
             with Session(engine) as db, db.begin():
                 db.execute(claim.where(DirectorProxy.status == "building").values(status="failed"))
             raise
+
+
+def next_idle_video(db):
+    now = func.now()
+    return db.execute(select(DirectorProxy.project_id, Asset).join(Asset).where(
+        DirectorProxy.spec == SPEC, DirectorProxy.status == "queued",
+        Asset.status == "ready", Asset.expires_at > now,
+        ~select(VideoJob.id).where(
+            VideoJob.status.in_(("queued", "generating")), VideoJob.available_at <= now,
+        ).exists(),
+        ~select(DirectorTask.id).where(DirectorTask.status == "queued").exists(),
+        ~select(VideoExport.id).where(VideoExport.status == "queued").exists(),
+        ~select(Asset.id).where(Asset.status == "uploaded", Asset.expires_at > now).correlate(None).exists(),
+    ).order_by(DirectorProxy.created_at).limit(1)).first()
+
+
+def run_idle_proxies(engine, storage, settings, stopped):
+    while not stopped.is_set():
+        try:
+            with Session(engine) as db:
+                pending = next_idle_video(db)
+            if pending and not stopped.is_set():
+                project_id, video = pending
+                with TemporaryDirectory(prefix="yumu-director-") as folder:
+                    prepare(engine, storage, project_id, video, Path(folder), DirectorTiming(video.id), background=True)
+                continue
+        except heavy.HeavyBusy:
+            pass
+        except Exception as error:
+            logging.warning("导演代理预处理未完成，保留按需处理：%s", type(error).__name__)
+        stopped.wait(settings.poll_seconds)

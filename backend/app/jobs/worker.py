@@ -17,6 +17,7 @@ from app.jobs import heavy
 from app.jobs.assets import run_asset_validations
 from app.jobs.canvas import recover, run_canvas
 from app.jobs.director import run_director_tasks
+from app.jobs.director_proxy import run_idle_proxies
 from app.jobs.exports import run_exports
 from app.jobs.generate import GenerationServices, process_generation
 from app.jobs.local_temp import cleanup_local_temp
@@ -171,6 +172,7 @@ def main() -> None:
             ]
             if storage:
                 threads.extend((
+                    Thread(target=run_idle_proxies, args=(engine, storage, settings, stopped), name="director-proxy"),
                     Thread(target=run_director_tasks, args=(engine, storage, settings, stopped), name="director"),
                     Thread(target=run_asset_validations, args=(engine, storage, settings, stopped), name="assets"),
                     Thread(target=run_exports, args=(engine, storage, settings, stopped), name="exports"),

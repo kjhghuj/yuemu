@@ -2,7 +2,7 @@ import { Clapperboard, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import type { CanvasNodeContentProps, CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
-import type { Asset } from "@infinite-canvas/yumu-client";
+import { api, type Asset } from "@infinite-canvas/yumu-client";
 import { createPreviewUrl, uploadChecked, usablePreviewUrl, useAsset } from "../lib/assets";
 import { formatDuration, formatSize } from "../lib/media";
 import { errorMessage, read, save, type ReferenceVideoData } from "../lib/node-data";
@@ -41,6 +41,13 @@ function ReferenceVideoContent({ ctx }: CanvasNodeContentProps) {
     useSyncExternalStore(ctx.subscribe, ctx.getSnapshot);
     const data = read<ReferenceVideoData>(ctx.node);
     const asset = useAsset(data.assetId);
+    const projectId = ctx.getSnapshot().projectId;
+    const readyId = asset?.status === "ready" ? asset.id : undefined;
+    useEffect(() => {
+        if (!projectId || !readyId || ctx.scope.signal.aborted) return;
+        // 节点已写入且素材校验通过。预处理不可用时由首次对话按需准备。
+        void api.prepareDirector(projectId, readyId, ctx.scope.signal).catch(() => undefined);
+    }, [projectId, readyId, ctx.scope.signal]);
     const [dragging, setDragging] = useState(false);
     const [progress, setProgress] = useState<number | null>(null);
     const [name, setName] = useState("");

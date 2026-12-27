@@ -45,6 +45,19 @@ def get_director_storage() -> OssStorage:
 DirectorStorage = Annotated[OssStorage, Depends(get_director_storage)]
 
 
+class PrepareInput(BaseModel):
+    project_id: UUID
+    video_asset_id: UUID
+
+
+@router.post("/prepare")
+def prepare(body: PrepareInput, database: DatabaseSession, user: CurrentUser):
+    director_proxy.source_video(database, body.project_id, body.video_asset_id, user.id)
+    director_proxy.register(database, body.project_id, body.video_asset_id)
+    database.commit()
+    return {"accepted": True}
+
+
 class Question(BaseModel):
     question: str = Field(pattern=r"\S")
     options: list[Annotated[str, Field(pattern=r"\S")]] = Field(min_length=1)
