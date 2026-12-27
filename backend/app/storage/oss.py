@@ -64,6 +64,16 @@ class OssStorage:
         except BaseError as error:
             raise _storage_unavailable() from error
 
+    def has_object(self, key: str) -> bool:
+        try:
+            self.client.head_object(oss.HeadObjectRequest(bucket=self.bucket, key=self.prefix + key))
+            return True
+        except BaseError as error:
+            cause = error.unwrap() if isinstance(error, OperationError) else error
+            if isinstance(cause, ServiceError) and (cause.code == "NoSuchKey" or getattr(cause, "status_code", None) == 404):
+                return False
+            raise _storage_unavailable() from error
+
     def delete_object(self, key: str) -> None:
         try:
             self.client.delete_object(oss.DeleteObjectRequest(bucket=self.bucket, key=self.prefix + key))

@@ -162,6 +162,17 @@ class Asset(Base):
         return f"assets/{self.owner_id}/{self.id}"
 
 
+class DirectorProxy(Base):
+    __tablename__ = "director_proxies"
+
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    asset_id: Mapped[UUID] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), primary_key=True)
+    spec: Mapped[str] = mapped_column(Text, primary_key=True)
+    status: Mapped[str] = mapped_column(Text)
+    object_key: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
+
+
 class Wallet(Base):
     __tablename__ = "wallets"
     __table_args__ = (CheckConstraint("available_fen >= 0 AND frozen_fen >= 0", name="ck_wallets_balances"),)

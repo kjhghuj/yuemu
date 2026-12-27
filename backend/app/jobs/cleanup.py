@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ApiError
 from app.config import Settings
 from app.database.models import (
-    Asset, DirectorPreview, DirectorTask, Order, QuoteAsset, VideoExport, VideoJob, VideoOutput, VideoSegment,
+    Asset, DirectorPreview, DirectorProxy, DirectorTask, Order, QuoteAsset, VideoExport, VideoJob, VideoOutput, VideoSegment,
 )
 from app.database.session import create_database_engine
 from app.storage.oss import OssStorage, get_oss_storage
@@ -112,6 +112,13 @@ def _cleanup_job_work(
     count = failures = 0
     for key, _ in candidates:
         try:
+            if key.endswith("/chat-proxy.mp4"):
+                with database.begin():
+                    if database.scalar(select(DirectorProxy.asset_id).join(Asset).where(
+                        DirectorProxy.object_key == key, DirectorProxy.status.in_(("ready", "building")),
+                        Asset.expires_at > func.clock_timestamp(), Asset.status == "ready",
+                    )):
+                        continue
             storage.delete_object(key)
             count += 1
         except ApiError:
@@ -121,7 +128,12 @@ def _cleanup_job_work(
 
 
 def _job_work_references(database: Session, now: datetime) -> tuple[set[str], set[str]]:
-    protected: set[str] = set()
+    protected = set(database.scalars(select(DirectorProxy.object_key).join(
+        Asset, Asset.id == DirectorProxy.asset_id,
+    ).where(
+        DirectorProxy.status.in_(("ready", "building")), DirectorProxy.object_key.is_not(None),
+        Asset.expires_at > now, Asset.status == "ready",
+    )))
     active_projects = {
         str(project_id) for project_id in database.scalars(
             select(DirectorTask.project_id).where(DirectorTask.status.in_(("queued", "running", "review")))

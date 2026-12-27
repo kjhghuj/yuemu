@@ -25,16 +25,14 @@ from app.director.instructions import preserve_voice_request
 from app.director.timing import DirectorTiming
 from app.director.outline import SYSTEM_PROMPT
 from app.editing.timeline import Segment
-from app.jobs import heavy
-from app.jobs.generate import DirectorServices, publish_proxy
+from app.jobs import director_proxy, heavy
+from app.jobs.generate import DirectorServices, director_url
 from app.jobs.policy import GLM_MODEL, lock_catalog, missing_model_keys
 from app.jobs.queue import JOB_LIFETIME
 from app.jobs.settings import WorkerSettings
-from app.media.intake import MediaValidationError, validate_source_video
-from app.media.reference import prepare_director_proxy
+from app.media.intake import MediaValidationError
 from app.providers.glm import DirectorContentFiltered, DirectorRejected, DirectorResponseError, director_events
 from app.providers.wan3 import WanParameters
-from app.jobs.generate import director_url
 from app.storage.oss import OssStorage, get_oss_storage
 
 router = APIRouter(prefix="/videos/director", tags=["AI 导演"])
@@ -189,16 +187,11 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database, timing):
         video_url, image_urls = None, []
         if not text_only:
             yield {"type": "status", "text": "正在准备参考视频和商品图…"}
-            source = folder / "source"
-            with heavy.slot(heavy.PRIORITY_PAID):
-                timing.mark("slot")
-                storage.download_object(video.object_key, source, video.size)
-                timing.mark("download")
-                proxy = prepare_director_proxy(
-                    source, validate_source_video(source, mode), 0, video.duration_ms, folder / "window-1.mp4",
-                )
-            timing.mark("proxy")
-            video_url = publish_proxy(services, prefix, proxy, deadline)
+            try:
+                key = director_proxy.prepare(database.get_bind(), storage, body.project_id, video, folder, timing)
+            except heavy.HeavySlotLost:
+                raise ApiError(503, "DIRECTOR_MEDIA", "视频准备已中断，请重新发送。") from None
+            video_url = director_url(services, key, deadline)
             image_urls = [director_url(services, a.object_key, deadline) for a in assets[1:]]
             timing.mark("media_ready")
         target = config["display"]
