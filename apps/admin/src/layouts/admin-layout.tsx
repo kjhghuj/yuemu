@@ -7,6 +7,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { development, environmentName, mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
+import { MobileNavDrawer } from "@workbench/components/layout/mobile-nav-drawer";
 import { frontUrl } from "../components/admin-ui";
 
 const nav = [
@@ -27,7 +28,7 @@ const nav = [
     { to: "logs", label: "操作日志", icon: ScrollText },
 ] satisfies { to: string; label: string; icon: ComponentType<{ className?: string }> }[];
 
-/** 管理后台独立于客户创作界面：窄屏时导航横向滚动，宽屏时固定在左侧。 */
+/** 管理后台独立于客户创作界面：窄屏时导航收进抽屉，宽屏时固定在左侧。 */
 export default function AdminLayout() {
     const user = useAuthStore((state) => state.user);
     const dark = useThemeStore((state) => state.baseTheme === "dark");
@@ -44,9 +45,13 @@ export default function AdminLayout() {
     };
     const themeTitle = dark ? "切换为浅色主题" : "切换为深色主题";
     return (
-        <div className="flex h-dvh flex-col bg-background text-foreground md:flex-row">
+        <div className="flex h-dvh pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] flex-col bg-background text-foreground md:flex-row">
             <aside className="flex min-h-0 w-full shrink-0 flex-col border-b border-border bg-background md:w-52 md:border-r md:border-b-0 lg:w-60">
-                <div className="flex items-center justify-between gap-3 px-4 pt-3 md:py-4">
+                <div className="flex items-center justify-between gap-3 px-4 py-2 md:py-4">
+                    <MobileNavDrawer items={nav.map(({ to, label, icon: Icon }) => ({
+                        id: to, to, title: label, active: pathname === "/" + to,
+                        label: <><Icon /><span>{label}</span></>,
+                    }))} />
                     <Link to="overview" className="flex min-w-0 items-center gap-2 rounded-md text-base font-medium tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
                         <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-gradient-to-br from-brand to-electric text-white">
                             <Clapperboard className="size-3.5" />
@@ -59,7 +64,7 @@ export default function AdminLayout() {
                         {!development && <Button variant="ghost" size="icon-sm" aria-label="退出登录" onClick={() => void logout()}><LogOut /></Button>}
                     </div>
                 </div>
-                <nav ref={navigation} aria-label="管理导航" className="flex min-h-0 gap-1 overflow-x-auto px-3 py-2 md:flex-col md:overflow-y-auto md:py-3">
+                <nav ref={navigation} aria-label="管理导航" className="hidden min-h-0 gap-1 md:flex px-3 py-2 md:flex-col md:overflow-y-auto md:py-3">
                     {nav.map(({ to, label, icon: Icon }) => (
                         <NavLink
                             key={to}

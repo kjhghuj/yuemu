@@ -43,13 +43,13 @@ export default function LoginPage() {
 
     if (user) return <Navigate to="/canvas" replace />;
     return (
-        <div className="mx-auto flex w-full max-w-sm flex-col justify-center px-4 py-16">
+        <div className="mx-auto flex w-full max-w-sm flex-col justify-center px-4 py-6 sm:py-16">
             <h1 className="text-2xl font-semibold tracking-tight">登录悦目助手</h1>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">使用邮箱接收验证码，未注册的邮箱验证后自动创建账号。</p>
             <form onSubmit={submit} className="mt-8 grid gap-5">
                 <div className="grid gap-2">
                     <Label htmlFor="login-email">邮箱</Label>
-                    <div className="flex gap-2">
+                    <div className="flex flex-col gap-2 min-[400px]:flex-row">
                         <Input id="login-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
                         <Button type="button" variant="outline" className="shrink-0" disabled={!emailValid || busy !== null} onClick={sendCode}>
                             {busy === "send" ? <LoaderCircle className="size-4 animate-spin" /> : null}{sent ? "重新发送" : "获取验证码"}

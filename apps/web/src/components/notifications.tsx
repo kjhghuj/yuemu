@@ -40,13 +40,13 @@ export function Notifications() {
             </Dialog.Trigger>
             <Dialog.Portal>
                 <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/10" />
-                <Dialog.Content aria-describedby={undefined} className="fixed inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-auto rounded-t-xl border bg-popover p-4 text-sm text-popover-foreground shadow-lg sm:inset-auto sm:right-4 sm:top-16 sm:w-96 sm:rounded-xl">
+                <Dialog.Content aria-describedby={undefined} className="fixed inset-x-0 bottom-0 z-50 max-h-[min(80dvh,calc(100dvh-4rem))] pb-[max(1rem,env(safe-area-inset-bottom))] wrap-anywhere overflow-auto rounded-t-xl border bg-popover p-4 text-sm text-popover-foreground shadow-lg sm:inset-auto sm:right-4 sm:top-16 sm:w-96 sm:rounded-xl">
                     <div className="flex items-center gap-3">
                         <Dialog.Title className="mr-auto font-semibold">消息中心</Dialog.Title>
                         <button disabled={!snapshot.length} onClick={() => read(list.filter(r => !r.seen && snapshot.includes(r.key)).map(r => r.key))}>全部已读</button>
                         <Dialog.Close className={iconButton} aria-label="关闭"><X className="size-4" /></Dialog.Close>
                     </div>
-                    <div className="my-3 flex gap-2">{["全部","公告","作品","账户","会员"].map(name =>
+                    <div className="my-3 flex flex-wrap gap-2">{["全部","公告","作品","账户","会员"].map(name =>
                         <button key={name} className="rounded px-2 py-1 hover:bg-accent aria-pressed:bg-accent" aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>
                     {failed ? <button onClick={() => void refresh().then(() => setSnapshot(useSiteStore.getState().messages.map(m => m.key)))}>读取失败，点击重试</button> : !list.length && <p className="py-8 text-center text-muted-foreground">暂无消息</p>}
                     {list.map(row => <section key={row.key} className="border-t py-3">

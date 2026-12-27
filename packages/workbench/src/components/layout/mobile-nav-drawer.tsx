@@ -24,10 +24,10 @@ export function MobileNavDrawer({ items }: { items: PluginLayoutProps["items"] }
         </SheetTrigger>
         <SheetContent side="left" ref={content} tabIndex={-1} aria-describedby={undefined} showCloseButton={false}
             onOpenAutoFocus={(event) => { event.preventDefault(); content.current?.focus({ preventScroll: true }); }}
-            className="max-w-full gap-0 bg-(--workbench-elevated-panel) text-(--workbench-elevated-text) outline-none data-[side=left]:w-[280px] data-[side=left]:border-0"
+            className="max-w-full gap-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] bg-(--workbench-elevated-panel) text-(--workbench-elevated-text) outline-none data-[side=left]:w-[280px] data-[side=left]:border-0"
             overlayClassName="bg-black/45 supports-backdrop-filter:backdrop-blur-none">
             <SheetHeader className="h-[57px] shrink-0 flex-row items-center gap-2 border-b px-6 py-4">
-                <SheetClose className="grid size-6 place-items-center rounded text-current/50 hover:bg-muted hover:text-current" aria-label="关闭">
+                <SheetClose className="grid size-9 place-items-center rounded text-current/50 hover:bg-muted hover:text-current" aria-label="关闭">
                     <X className="size-4" />
                 </SheetClose>
                 <SheetTitle className="text-base font-semibold text-inherit">导航</SheetTitle>

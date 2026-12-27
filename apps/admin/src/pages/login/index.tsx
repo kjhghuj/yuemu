@@ -44,7 +44,7 @@ export default function LoginPage() {
 
     if (user?.is_admin) return <Navigate to={from} replace />;
     return (
-        <div className="grid min-h-dvh grid-cols-1 place-items-center bg-background px-4 py-6 text-foreground sm:py-12">
+        <div className="grid h-dvh overflow-y-auto pt-[max(1.5rem,env(safe-area-inset-top))] pr-[env(safe-area-inset-right)] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] grid-cols-1 place-items-center bg-background px-4 text-foreground sm:py-12">
             <div className="w-full max-w-sm">
                 <a href={frontUrl} className="inline-flex items-center gap-2 rounded-md text-base font-medium tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
                     <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-gradient-to-br from-brand to-electric text-white">

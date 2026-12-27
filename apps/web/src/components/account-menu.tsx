@@ -50,7 +50,7 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                     align="end"
                     sideOffset={8}
                     data-canvas-shortcuts-ignore
-                    className={cn("workbench-dialog z-[1000] w-56 rounded-xl border p-1 shadow-lg", !canvas && "border-border bg-popover text-popover-foreground")}
+                    className={cn("workbench-dialog z-[1000] max-h-[var(--radix-dropdown-menu-content-available-height)] w-56 overflow-y-auto rounded-xl border p-1 shadow-lg", !canvas && "border-border bg-popover text-popover-foreground")}
                     style={canvas ? { background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text } : undefined}
                 >
                     <div className="px-2.5 py-1.5">
