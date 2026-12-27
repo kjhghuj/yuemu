@@ -1258,8 +1258,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 {imageEditors}
 
                 <CanvasDialog title="图片详情" open={Boolean(imagePreview)} onClose={() => imagePreview?.close()}>
-                    <div className="flex max-h-[80vh] items-center justify-center">
-                        {imagePreview?.url ? <img src={imagePreview.url} alt={imagePreview.title} className="max-h-[80vh] max-w-full object-contain" /> : imagePreview && <span className="p-6">正在读取图片…</span>}
+                    <div className="flex max-h-[calc(100dvh-8rem)] items-center justify-center">
+                        {imagePreview?.url ? <img src={imagePreview.url} alt={imagePreview.title} className="max-h-[calc(100dvh-8rem)] max-w-full object-contain" /> : imagePreview && <span className="p-6">正在读取图片…</span>}
                     </div>
                 </CanvasDialog>
 
@@ -1288,7 +1288,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 </section>
             </div>
             {sidebarNode && <aside aria-label={`${sidebarNode.title}侧栏`} data-canvas-no-zoom data-canvas-shortcuts-ignore
-                className="absolute inset-y-0 right-0 z-[70] flex min-h-0 w-[min(80dvw,25rem)] shrink-0 flex-col border-l md:relative md:w-[min(42dvw,25rem)]"
+                className="absolute inset-y-0 right-0 z-[70] flex min-h-0 w-[min(100dvw,25rem)] max-md:pt-[env(safe-area-inset-top)] max-md:pr-[env(safe-area-inset-right)] max-md:pb-[env(safe-area-inset-bottom)] max-md:pl-[env(safe-area-inset-left)] shrink-0 flex-col border-l md:relative md:w-[min(42dvw,25rem)]"
                 style={{ background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}>
                 {renderPluginPanel(sidebarNode)}
             </aside>}

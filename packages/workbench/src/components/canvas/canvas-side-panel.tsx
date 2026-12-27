@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { X } from "lucide-react";
 import { motion } from "motion/react";
 import { canvasSideTabs } from "@infinite-canvas/plugin-sdk/builtin";
 import type { PluginCanvasSideTab } from "@infinite-canvas/plugin-sdk";
@@ -85,18 +86,20 @@ export function CanvasSidePanel({ view }: { view: CanvasViewController }) {
     };
 
     if (!panelMounted) return null;
-    return <motion.div className="relative z-[60] flex h-full shrink-0" initial={{ width: 0, opacity: 0 }} animate={{ width: panelOpen ? width + 1 : 0, opacity: panelOpen ? 1 : 0 }} transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }} style={{ overflow: "clip", pointerEvents: panelClosing ? "none" : undefined }}>
-        <motion.aside className="relative flex h-full shrink-0 flex-col overflow-hidden border-r" initial={{ x: -48 }} animate={{ x: panelClosing ? -28 : 0 }} transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }} style={{ width, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }} data-canvas-no-zoom>
-            <div className="flex items-center gap-5 px-4 pt-3.5">
-                {tabs.map(({ item, entry }) => <button key={entry.id} type="button" onClick={() => useCanvasSidePanelStore.setState({ selectedTab: entry.id })} className="relative flex items-center gap-1.5 pb-1.5 text-sm font-semibold transition-opacity" style={{ color: theme.node.text, opacity: activeId === entry.id ? 1 : 0.45 }}>
+    return <motion.div className="absolute inset-y-0 left-[env(safe-area-inset-left)] z-[60] flex max-w-[calc(100%-env(safe-area-inset-left)-env(safe-area-inset-right))] shrink-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:relative md:left-auto md:h-full md:py-0" initial={{ width: 0, opacity: 0 }} animate={{ width: panelOpen ? width + 1 : 0, opacity: panelOpen ? 1 : 0 }} transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }} style={{ overflow: "clip", pointerEvents: panelClosing ? "none" : undefined }}>
+        <motion.aside className="relative flex h-full max-w-full shrink-0 flex-col overflow-hidden border-r" initial={{ x: -48 }} animate={{ x: panelClosing ? -28 : 0 }} transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }} style={{ width, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }} data-canvas-no-zoom>
+            <div className="flex shrink-0 items-center gap-3 overflow-x-auto px-3 pt-3 md:gap-5 md:px-4 md:pt-3.5">
+                {tabs.map(({ item, entry }) => <button key={entry.id} type="button" onClick={() => useCanvasSidePanelStore.setState({ selectedTab: entry.id })} className="relative flex shrink-0 items-center gap-1.5 pb-1.5 text-sm font-semibold transition-opacity" style={{ color: theme.node.text, opacity: activeId === entry.id ? 1 : 0.45 }}>
                     {item.icon}{item.title}
                     {activeId === entry.id ? <motion.span layoutId="sidePanelTabIndicator" className="absolute inset-x-0 -bottom-px h-0.5 rounded-full" style={{ background: theme.toolbar.activeText }} transition={{ type: "spring", stiffness: 500, damping: 34 }} /> : null}
                 </button>)}
+                <button type="button" aria-label="关闭侧栏" className="sticky right-0 ml-auto grid size-9 shrink-0 place-items-center md:hidden"
+                    style={{ background: theme.toolbar.panel }} onClick={() => useCanvasSidePanelStore.getState().closePanel()}><X className="size-4" /></button>
             </div>
             <div className="mt-2 min-h-0 flex-1 overflow-hidden">
                 {Content && current && contentView ? <PluginBoundary key={`${current.entry.id}:${current.entry.instanceId}`} pluginId={current.ctx.id} contributionId={`${current.entry.point}/${current.entry.id}`} callbackName="Content" resetKey={current.ctx}><Content ctx={current.ctx} view={contentView} /></PluginBoundary> : null}
             </div>
-            <button type="button" className="absolute inset-y-0 right-0 z-40 w-4 translate-x-1/2 cursor-col-resize" onPointerDown={startResize} aria-label="调整左侧面板宽度" />
+            <button type="button" className="absolute inset-y-0 right-0 z-40 hidden w-4 translate-x-1/2 touch-none cursor-col-resize md:block" onPointerDown={startResize} aria-label="调整左侧面板宽度" />
         </motion.aside>
     </motion.div>;
 }
