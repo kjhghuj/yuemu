@@ -21,6 +21,7 @@ from app.database.models import DirectorCall, DirectorPreview, Project
 from app.database.session import DatabaseSession
 from app.director.drafts import PRODUCT_DIRECTION
 from app.director.instructions import preserve_voice_request
+from app.director.timing import DirectorTiming
 from app.director.outline import SYSTEM_PROMPT
 from app.editing.timeline import Segment
 from app.jobs import heavy
@@ -57,6 +58,7 @@ class Turn(BaseModel):
 
 
 class ChatInput(VideoQuoteInput):
+    trace_id: UUID = Field(default_factory=uuid4)
     messages: list[Turn] = Field(min_length=1)
 
 
@@ -142,33 +144,39 @@ def director_session(body: VideoQuoteInput, storage: OssStorage, inputs):
 def chat(body: ChatInput, database: DatabaseSession, user: CurrentUser, storage: DirectorStorage):
     if body.messages[-1].role != "user":
         raise ApiError(422, "DIRECTOR_INPUT", "请先告诉导演你的要求。")
+    timing = DirectorTiming(body.trace_id)
     inputs = director_inputs(body, database, user.id)
+    timing.mark("authorized")
 
     def stream():
         try:
-            for event in chat_events(body, storage, inputs, database):
+            for event in chat_events(body, storage, inputs, database, timing):
                 yield json.dumps(event, ensure_ascii=False) + "\n"
         except ApiError as error:
+            timing.mark("error", status=error.status_code)
             yield json.dumps({"type": "error", "status": error.status_code, **error.detail.model_dump()}, ensure_ascii=False) + "\n"
 
     return StreamingResponse(stream(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
-def chat_events(body: ChatInput, storage: OssStorage, inputs, database):
+def chat_events(body: ChatInput, storage: OssStorage, inputs, database, timing):
     with director_session(body, storage, inputs) as (services, assets, folder, prefix, deadline, config):
         yield {"type": "status", "text": "正在准备参考视频和商品图…"}
         video = assets[0]
         source = folder / "source"
         with heavy.slot(heavy.PRIORITY_PAID):
+            timing.mark("slot")
             storage.download_object(video.object_key, source, video.size)
+            timing.mark("download")
             mode = config["video_mode"]
             proxy = prepare_director_proxy(
                 source, validate_source_video(source, mode), 0, video.duration_ms, folder / "window-1.mp4",
             )
+        timing.mark("proxy")
         target = config["display"]
         layout = "全片时间轴" if mode == "happywan" else "分段五层要求"
-        packet = body.model_dump(exclude={"video_asset_id", "image_asset_ids", "project_id"})
+        packet = body.model_dump(exclude={"trace_id", "video_asset_id", "image_asset_ids", "project_id"})
         packet["duration_ms"] = video.duration_ms
         events = director_events(
             services.client, services.director_key,
@@ -191,10 +199,16 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database):
             image_urls=[director_url(services, a.object_key, deadline) for a in assets[1:]],
         )
         yield {"type": "status", "text": "导演正在分析镜头和商品细节…"}
+        timing.mark("model_start")
+        first = True
         for result in events:
             if isinstance(result, str):
+                if first:
+                    timing.mark("first_reply")
+                    first = False
                 yield {"type": "delta", "text": result}
                 continue
+            timing.usage("model_done", result.usage)
             record_usage(database, body.project_id, config, [
                 {"stage": "chat", "request_id": result.request_id, "tokens": result.usage},
             ])
@@ -205,6 +219,7 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database):
             if any(s in answer.model_dump_json().lower() for s in ("https://", "http://", "data:", "\\u0000")):
                 raise DirectorResponseError("导演回复包含无法保存的链接或内容。")
     answer.brief = preserve_voice_request(answer.brief, body.messages[-1].text, body.brief)
+    timing.mark("done")
     yield {"type": "done", **answer.model_dump()}
 
 

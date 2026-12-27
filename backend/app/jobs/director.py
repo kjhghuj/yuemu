@@ -14,6 +14,7 @@ from app.api.director import director_session, save_preview
 from app.api.errors import ApiError
 from app.api.videos import VideoQuoteInput
 from app.database.models import Asset, DirectorCall, DirectorTask, Project
+from app.director.timing import DirectorTiming
 from app.director.drafts import DirectorSettings
 from app.jobs.generate import prepare_plan_media
 from app.jobs.heavy import HeavySlotLost
@@ -61,11 +62,14 @@ def claim(engine, settings):
         task.status = "running"
         task.lease_token = uuid4()
         task.lease_expires_at = now + timedelta(seconds=settings.lease_seconds)
-        return AnalysisProgress(engine, task.id, task.lease_token)
+        progress = AnalysisProgress(engine, task.id, task.lease_token)
+        progress.timing.mark("claim", age_ms=round((now - task.created_at).total_seconds() * 1000))
+        return progress
 
 
 class AnalysisProgress:
     def __init__(self, engine, task_id, token):
+        self.timing = DirectorTiming(task_id)
         self.engine, self.task_id, self.token = engine, task_id, token
 
     def heartbeat(self, settings, done):
@@ -111,6 +115,7 @@ class AnalysisProgress:
         part = {"stage": stage, "ordinal": ordinal, "attempt": attempt, "complete": False}
         with self.locked(catalog=True) as (db, task):
             if cached := task.checkpoints.get(step):
+                self.timing.mark(step + ":cached")
                 if "error" in cached:
                     raise DirectorResponseError(cached["error"])
                 return DirectorResponse(**cached)
@@ -122,19 +127,28 @@ class AnalysisProgress:
             task.parts = {**task.parts, slot: part}
             changed(db, task)
 
+        self.timing.mark(step + ":start")
+        first = True
+
         def publish(fields):
+            nonlocal first
+            if first and (fields.get("summary") or fields.get("shots")):
+                first = False
+                self.timing.mark(step + ":visible")
             with self.locked(lightweight=True) as (db, current):
                 current.parts = {**current.parts, slot: {**part, **fields}}
                 changed(db, current)
 
         try:
             result = send(channel, publish if stage in ("window", "draft") else None)
+            self.timing.usage(step + ":done", result.usage)
             visible = visible_fields(result.document, channel.api_key, partial=False)
         except DirectorTransportError as error:
             raise ReceiptUnknown from error
         except DirectorRejected:
             raise
         except DirectorResponseError as error:
+            self.timing.mark(step + ":invalid")
             # 已收到明确的格式错误，保留该步结论，由原分镜流程决定是否再试。
             with self.locked() as (db, current):
                 current.sending = None
@@ -180,9 +194,11 @@ class AnalysisProgress:
     def execute(self, storage, settings):
         try:
             self.process(storage, settings)
+            self.timing.mark("saved")
         except (LeaseLost, HeavySlotLost, SQLAlchemyError):
             raise
         except Exception as error:
+            self.timing.mark("failed")
             logger.warning("导演任务 %s 中断，异常类型 %s", self.task_id, type(error).__name__)
             with self.locked() as (db, task):
                 if task.sending and not isinstance(error, ApiError):

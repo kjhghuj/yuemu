@@ -88,8 +88,15 @@ def prepare_plan_media(
     services: DirectorServices, settings: DirectorSettings, assets: tuple[Asset, ...],
     folder: Path, prefix: str, deadline: datetime,
 ) -> tuple[PreparedVideoPlan, dict[int, str]]:
+    progress = (services.channel or {}).get("progress")
+    if progress:
+        progress.timing.mark("prepare")
     with heavy.slot(heavy.PRIORITY_PAID):
+        if progress:
+            progress.timing.mark("slot")
         paths = _download_assets(services.storage, assets, folder)
+    if progress:
+        progress.timing.mark("download")
     plan = prepare_video_plan(
         services.client, services.director_key, source=paths[0],
         product_paths=paths[1:], product_image_urls=_image_urls(services, assets[1:], deadline),
@@ -105,6 +112,8 @@ def prepare_plan_media(
         key = f"{prefix}/ref-{segment.ordinal}.mp4"
         services.storage.store_verified(key, segment.reference.path, "video/mp4")
         references[segment.ordinal] = key
+    if progress:
+        progress.timing.mark("references_uploaded")
     return plan, references
 
 

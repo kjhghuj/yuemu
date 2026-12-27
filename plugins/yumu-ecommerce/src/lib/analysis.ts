@@ -7,7 +7,7 @@ import { TYPES } from "./types";
 import { enableJobSound, playJobSound } from "./jobs";
 
 type View = { tasks: DirectorTask[]; errors: Record<string, string>; loading: boolean };
-type Entry = { key: string; view: View; listeners: Set<() => void>; streams: Map<string, AbortController>; pending?: DirectorInput };
+type Entry = { key: string; submitted?: Map<string, number>; view: View; listeners: Set<() => void>; streams: Map<string, AbortController>; pending?: DirectorInput };
 const empty: View = { tasks: [], errors: {}, loading: true };
 const entries = new Map<string, Entry>();
 const requested = new Set<string>();
@@ -40,6 +40,11 @@ function merge(entry: Entry, tasks: DirectorTask[], submittedId?: string) {
     const all = new Map(entry.view.tasks.map(t => [t.id, t]));
     const errors = { ...entry.view.errors };
     for (const task of tasks) {
+        const start = entry.submitted?.get(task.id);
+        if (start != null && !active(task)) {
+            console.debug("director", task.id, task.status, performance.now() - start);
+            entry.submitted?.delete(task.id);
+        }
         const previous = all.get(task.id);
         if ((previous?.version ?? 0) > task.version) continue;
         if (task.status === "completed" && task.result?.preview_id && (previous ? active(previous) : task.id === submittedId)) {
@@ -195,6 +200,7 @@ export function startAnalysis(ctx: CanvasNodeContext, nodeId: string, brief: str
     const request = withImageNotes({ ...input, brief });
     const id = entry.pending && JSON.stringify(entry.pending.source) === JSON.stringify(source)
         ? entry.pending.id : crypto.randomUUID();
+    const started = performance.now();
     const body = { id, request, node_id: nodeId, source };
     entry.pending = body;
     const action = (async () => {
@@ -209,6 +215,7 @@ export function startAnalysis(ctx: CanvasNodeContext, nodeId: string, brief: str
         if (task.id !== id && read<GeneratorData>(ctx.getNode(nodeId)).analysisId === id) {
             await saveNode<GeneratorData>(ctx, nodeId, { analysisId: task.id });
         }
+        (entry.submitted ??= new Map()).set(task.id, started);
         merge(entry, [task], id);
         watch(entry, task);
     })().catch(error => {

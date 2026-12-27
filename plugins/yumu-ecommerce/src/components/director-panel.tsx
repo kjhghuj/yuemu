@@ -198,6 +198,9 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         const controller = new AbortController();
         const signal = AbortSignal.any([scope, controller.signal]);
         running.current = controller;
+        const started = performance.now();
+        const traceId = crypto.randomUUID();
+        const mark = (stage: string) => console.debug("director", traceId, stage, performance.now() - started);
         setBusy(action);
         setError("");
         setNotice("");
@@ -244,15 +247,21 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
             if (action === "chat") {
                 const guidance = [creativeBrief, ...(preview ? prompts : [])].filter(Boolean).join("\n");
                 const messages: DirectorTurn[] = [...draft.messages, { role: "user", text: message }];
-                const result = await api.directorChat({ ...withImageNotes({ ...current, brief: guidance }), messages }, (event) => {
+                let first = true;
+                const result = await api.directorChat({ trace_id: traceId, ...withImageNotes({ ...current, brief: guidance }), messages }, (event) => {
                     if (signal.aborted) return;
                     if (event.type === "status") setStatus(event.text);
                     else {
+                        if (first && event.text) {
+                            first = false;
+                            mark("first_reply");
+                        }
                         setStatus("导演正在回复…");
                         setPartial((value) => value + event.text);
                     }
                 }, signal);
                 signal.throwIfAborted();
+                mark("reply");
                 setPartial(result.reply);
                 setStatus("正在保存…");
                 const reply: DirectorTurn = { role: "assistant", text: result.reply, questions: result.questions };
@@ -277,16 +286,21 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
             if (next.preview) setVideo({ video_mode: next.preview.video_mode, model_id: next.preview.segments[0].parameters.model });
             setDraft(next);
             if (action === "chat") {
+                mark("saved");
                 setAnswers({});
                 setStep(0);
                 setFreeChat(false);
             }
         } catch (cause) {
             if (!signal.aborted) {
-                if (action === "chat") setText(text);
+                if (action === "chat") {
+                    mark("error");
+                    setText(text);
+                }
                 setError(errorMessage(cause));
             }
         } finally {
+            if (signal.aborted && action === "chat") mark("cancelled");
             running.current = null;
             if (!signal.aborted) {
                 setSent("");
