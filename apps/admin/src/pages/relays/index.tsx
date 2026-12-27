@@ -133,11 +133,22 @@ export default function RelaysPage() {
                         const preset = await relayRequest<RelayModel>("/admin/relays/" + row.id + "/image-preset", row);
                         const existing = row.models.find(m => m.model === preset.model);
                         setFilter(preset.model);
-                        if (existing && (existing.public_id || existing.capability !== "other")) {
-                            setNotice("模型已存在，已保留原配置。请核对画图类型、公共 ID 和计费单位。");
+                        if (existing) {
+                            if (existing.capability !== "other" && existing.capability !== "image") {
+                                setNotice("该模型已配置为其他能力，已保留原配置。请手动核对模型能力。");
+                                return;
+                            }
+                            if (!existing.public_id || existing.capability === "other") {
+                                change(existing, {
+                                    capability: "image",
+                                    public_id: existing.public_id || preset.public_id,
+                                    name: existing.name.trim() || preset.name,
+                                });
+                            }
+                            setNotice("已保留手工配置，仅补齐缺失的画图信息。请核对公共 ID 和计费单位。");
                             return;
                         }
-                        patch({ models: [preset, ...row.models.filter(m => m !== existing)] });
+                        patch({ models: [preset, ...row.models] });
                         setNotice("已填入赏心画图模型，请核对成本、发布并保存渠道，再配置售价和默认画图模型。");
                     })}><RefreshCw />拉取电商画图模型</Button>}
                     {row.provider === "savorheart" && <Button variant="outline" onClick={() => void run(async () => {
