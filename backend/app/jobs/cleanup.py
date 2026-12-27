@@ -26,7 +26,11 @@ def cleanup(
     for model in (Asset, VideoOutput, VideoExport):
         expired = select(model).where(model.expires_at <= func.now(), model.cleaned_at.is_(None))
         if model is VideoExport:
-            expired = expired.where(VideoExport.status == "ready", VideoExport.result_key.is_not(None))
+            # 上传完成后可能还没写回 ready，或在核验 OSS 回执时失败。
+            expired = expired.where(
+                VideoExport.started_at.is_not(None),
+                VideoExport.lease_expires_at.is_(None) | (VideoExport.lease_expires_at <= func.now()),
+            )
         with database.begin():
             ids = database.scalars(expired.with_only_columns(model.id)).all()
         for item_id in ids:
@@ -55,7 +59,7 @@ def cleanup(
                     elif isinstance(item, VideoOutput):
                         keys = item.video_key, item.cover_key
                     else:
-                        keys = (item.result_key,)
+                        keys = (item.object_key,)
                     if details is not None:
                         details.extend(keys)
                     if apply and storage is not None:
