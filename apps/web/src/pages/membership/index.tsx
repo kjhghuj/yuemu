@@ -124,9 +124,9 @@ export default function MembershipPage() {
                 <Button variant="ghost" asChild><Link to="/recharge#redeem-code">兑换充值码</Link></Button></div>
         </section>
         <p>电商视频与普通画布共用权益，普通价、折后价和专属价取最低。换级立即生效，原有各期结清，抵扣余款留在会员专用余额。</p>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{account.plans.map(plan => <section key={plan.id} className="flex flex-col gap-4 rounded-xl border p-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{account.plans.map(plan => <section key={plan.id} className="flex min-w-0 flex-col gap-4 rounded-xl border p-4 wrap-anywhere sm:p-5">
             <Benefits terms={plan.terms} />
-            <Button disabled={busy} variant="outline" className="mt-auto" onClick={() => estimate({plan:plan.id})}>
+            <Button disabled={busy} variant="outline" className="mt-auto h-auto whitespace-normal" onClick={() => estimate({plan:plan.id})}>
                 {formatFen(plan.terms.price)} / {plan.terms.duration}{plan.terms.unit} · 预览
             </Button>
         </section>)}</div>
@@ -134,7 +134,7 @@ export default function MembershipPage() {
         <h2 className="text-lg font-semibold">会员订单</h2>
         {account.orders.map(o => <details key={o.id} className="break-words border-b pb-3">
             <summary className="cursor-pointer">{o.terms.name} · {o.receipt.source}{o.receipt.operation} · {o.state} · 已省 {formatFen(o.saved)} · {date(o.ends)} 到期</summary>
-            <p className="my-2">{o.id} · 钱包支付 {formatFen(o.receipt.cash)} · 抵扣 {formatFen(o.receipt.used)} · {date(o.starts)} 生效</p>
+            <p className="my-2"><span className="select-all break-all">{o.id}</span> · 钱包支付 {formatFen(o.receipt.cash)} · 抵扣 {formatFen(o.receipt.used)} · {date(o.starts)} 生效</p>
             <Benefits terms={o.terms} />
             {o.refund ? <p>{o.refund.status} {o.refund.decision} {o.refund.status === "已退款" && "钱包 " + formatFen(o.refund.cash ?? 0) + " · 专用余额 " + formatFen(o.refund.special ?? 0)}</p> : <Button variant="ghost" disabled={busy} onClick={() => {
                 const reason = window.prompt("请填写退款或撤销原因，提交后由管理员审核");

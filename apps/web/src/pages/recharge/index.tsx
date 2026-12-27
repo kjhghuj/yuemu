@@ -66,11 +66,11 @@ export default function RechargePage() {
                 <WalletStats />
             </section>
 
-            <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
+            <div className="mt-5 grid grid-cols-1 gap-5 wrap-anywhere lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
                 {environment === "production" && <section className="rounded-2xl border border-border bg-card p-6">
                     <h2 className="font-medium">购买兑换码</h2>
                     <p className="mt-1 text-sm text-muted-foreground">前往链动小铺购买，付款后把兑换码填到右侧兑换。</p>
-                    <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
+                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
                         {products === null ? (
                             <ErrorView className="sm:col-span-3" message="兑换码商品暂时无法读取，请检查网络后重试。" onRetry={loadProducts} />
                         ) : !products ? (
@@ -115,7 +115,7 @@ export default function RechargePage() {
             </div>
 
             <section className="mt-8">
-                <div className="mb-3 flex items-center justify-between gap-3">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                     <Tabs value={record} onValueChange={(value) => setRecord(value as Record)}>
                         <TabsList>
                             {records.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}

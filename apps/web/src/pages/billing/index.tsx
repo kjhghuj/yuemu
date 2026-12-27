@@ -31,11 +31,11 @@ export default function BillingPage() {
             <PageHeader title="消费明细" description="充值、消费、冻结与退回记录，金额以元展示。">
                 <Button asChild variant="outline"><Link to="/recharge">充值中心</Link></Button>
             </PageHeader>
-            <section className="rounded-2xl border border-border bg-card p-6">
+            <section className="rounded-2xl border border-border bg-card p-4 sm:p-6">
                 <WalletStats />
             </section>
             <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)} className="mt-6">
-                <TabsList className="max-w-full overflow-x-auto">
+                <TabsList className="max-w-full justify-start overflow-x-auto [&>button]:shrink-0">
                     {filters.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
                 </TabsList>
             </Tabs>

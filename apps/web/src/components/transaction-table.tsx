@@ -9,7 +9,24 @@ export const isIncoming = (type: Transaction["type"]) => type !== "consume" && t
 export function TransactionTable({ transactions, className }: { transactions: Transaction[]; className?: string }) {
     return (
         <div className={cn("rounded-2xl border border-border bg-card", className)}>
-            <Table>
+            <div className="divide-y md:hidden">
+                {transactions.map(item => (
+                    <details key={item.id} className="p-3 text-sm wrap-anywhere">
+                        <summary className="cursor-pointer">
+                            <span className={cn("float-right ml-2 font-medium tabular-nums", isIncoming(item.type) && "text-success")}>
+                                {item.type === "freeze" ? "" : isIncoming(item.type) ? "+" : "−"}{formatFen(item.amount_fen)}
+                            </span>
+                            {transactionLabels[item.type]}
+                            <span className="mt-1 block text-xs text-muted-foreground">{formatTime(item.created_at)}</span>
+                        </summary>
+                        <p className="mt-2">可用余额 {formatFen(item.balance_after_fen)}</p>
+                        <p className="select-text text-muted-foreground">{item.note}</p>
+                        <p className="mt-1 select-all text-xs text-muted-foreground">流水号 {item.id}</p>
+                    </details>
+                ))}
+                {!transactions.length && <p className="py-10 text-center text-muted-foreground">暂无记录</p>}
+            </div>
+            <Table className="hidden md:table">
                 <TableHeader>
                     <TableRow className="hover:bg-transparent">
                         <TableHead className="pl-4">时间</TableHead>

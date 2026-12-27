@@ -23,7 +23,7 @@ export default function AccountPage() {
     return (
         <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
             <PageHeader title="个人中心" description="账号信息、余额与登录状态。" />
-            <section className="flex flex-col gap-5 rounded-2xl border border-border bg-card p-6 sm:flex-row sm:items-center">
+            <section className="flex flex-col gap-5 rounded-2xl border border-border bg-card p-4 sm:p-6 sm:flex-row sm:items-center">
                 <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-full bg-primary text-2xl font-semibold text-primary-foreground">
                     {user?.avatar_url ? <img src={user.avatar_url} alt="" className="size-full object-cover" /> : (user?.nickname || user?.email || "").slice(0, 1).toUpperCase()}
                 </span>
@@ -37,7 +37,7 @@ export default function AccountPage() {
                 </div>
             </section>
 
-            <section className="mt-5 rounded-2xl border border-border bg-card p-6">
+            <section className="mt-5 rounded-2xl border border-border bg-card p-4 sm:p-6">
                 <h2 className="font-medium">账户余额</h2>
                 <div className="mt-4">
                     <WalletStats />
@@ -49,7 +49,7 @@ export default function AccountPage() {
             </section>
 
             {user?.is_admin || support ? (
-                <ul className="mt-5 rounded-2xl border border-border bg-card px-6">
+                <ul className="mt-5 rounded-2xl border border-border bg-card px-4 sm:px-6">
                     {user?.is_admin ? (
                         <li>
                             <a href={`${import.meta.env.BASE_URL}admin/`} className={cn(row, "hover:text-brand-ink")}>
@@ -68,7 +68,7 @@ export default function AccountPage() {
                 </ul>
             ) : null}
 
-            {!development && <section className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-6">
+            {!development && <section className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 sm:p-6">
                 <div>
                     <h2 className="font-medium">退出登录</h2>
                     <p className="mt-1 text-sm text-muted-foreground">画布内容保存到云端后退出，下次需要重新验证邮箱。</p>
