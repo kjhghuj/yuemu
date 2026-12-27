@@ -56,10 +56,11 @@ export function NodeEditor({ title, theme, locked, children, onClose }: {
         {!onClose && <DialogTrigger className="flex shrink-0 items-center justify-center gap-2 rounded-md py-2 hover:bg-black/5 dark:hover:bg-white/10 lg:hidden lg:any-pointer-coarse:flex">
             <Maximize2 className="size-4" />展开{title}
         </DialogTrigger>}
-        {!open && children}
+        {open ? <span hidden data-canvas-editor-open /> : children}
         <DialogContent data-canvas-no-zoom data-canvas-shortcuts-ignore aria-describedby={undefined}
             className="flex h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[calc(100%-2rem-env(safe-area-inset-left)-env(safe-area-inset-right))] flex-col gap-2 overflow-hidden p-4 text-sm sm:max-w-2xl"
             style={{ top: view?.top, maxHeight: view && view.height - 24, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
+            onContextMenu={event => event.stopPropagation()}
             onInteractOutside={event => event.preventDefault()}
             onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}
             onEscapeKeyDown={event => { if (event.isComposing || locked) event.preventDefault(); }}>

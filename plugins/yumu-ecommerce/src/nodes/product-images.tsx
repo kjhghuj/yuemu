@@ -37,6 +37,7 @@ function ProductImagesContent({ ctx }: CanvasNodeContentProps) {
     const images = read<ProductImagesData>(ctx.node).images ?? [];
     const [progress, setProgress] = useState<Record<string, number>>({});
     const [notice, setNotice] = useState("");
+    const [sortError, setSortError] = useState("");
     const [zoom, setZoom] = useState<number | null>(null);
     const uploads = useRef(new Map<string, AbortController>());
     const picker = useRef<HTMLInputElement>(null);
@@ -76,9 +77,10 @@ function ProductImagesContent({ ctx }: CanvasNodeContentProps) {
         next.splice(to, 0, ...next.splice(from, 1));
         try {
             await save<ProductImagesData>(ctx, { images: next });
+            setSortError("");
             setZoom(current => current === from ? to : current);
         } catch (error) {
-            setNotice(errorMessage(error));
+            setSortError(errorMessage(error));
         }
     };
     const fromLibrary = (asset: Asset) => void writeImages(ctx, [...imagesOf(ctx), { assetId: asset.id, filename: asset.filename, width: asset.width, height: asset.height }]);
@@ -129,16 +131,19 @@ function ProductImagesContent({ ctx }: CanvasNodeContentProps) {
                         </button>
                     ) : null}
                 </div>
+                {zoom === null && sortError && <p role="alert" className="text-destructive">{sortError}</p>}
                 {notice ? <p role="alert" className="text-destructive">{notice}</p> : null}
                 <div className="flex items-center gap-2">
                     <AssetPicker kind="image" onPick={fromLibrary}>从素材库添加</AssetPicker>
                 </div>
                 <p className="text-[11px]" style={muted}>第一张为主图，可拖动或点开图片排序；点角标标记用途</p>
                 <Dialog open={zoom !== null} onOpenChange={(open) => { if (!open) setZoom(null); }}>
-                    <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto p-3" aria-describedby={undefined}>
+                    {zoom !== null && <span hidden data-canvas-editor-open />}
+                    <DialogContent data-canvas-shortcuts-ignore onContextMenu={event => event.stopPropagation()} className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto p-3" aria-describedby={undefined}>
                         <DialogTitle className="sr-only">查看商品图片</DialogTitle>
                         {zoom !== null && images[zoom] ? (
                             <div className="flex flex-col gap-2">
+                                {sortError && <p role="alert" className="text-destructive">{sortError}</p>}
                                 <Zoomed ctx={ctx} image={images[zoom]} />
                                 {images.length > 1 && <div className="flex flex-wrap justify-center gap-2">
                                     <Button variant="ghost" disabled={!zoom} onClick={() => void reorder(zoom, 0)}>设为主图</Button>

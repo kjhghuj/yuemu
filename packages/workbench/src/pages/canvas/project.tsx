@@ -468,10 +468,14 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         // `nodes` keeps the container rect re-read on node changes, matching the previous behaviour when the container resizes without a size update.
     }, [nodes, size.height, size.width, viewport.k, viewport.x, viewport.y]);
 
-    const visibleNodes = useMemo(
-        () => nodes.filter((node) => node.position.x + node.width > viewBounds.left && node.position.x < viewBounds.right && node.position.y + node.height > viewBounds.top && node.position.y < viewBounds.bottom),
-        [nodes, viewBounds],
-    );
+    const visibleNodes = useMemo(() => {
+        // Portal 仍依赖原节点挂载，转屏时保留正在编辑的节点。
+        const editing = containerRef.current?.querySelector("[data-canvas-editor-open]")?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
+        return nodes.filter((node) => node.id === editing || (
+            node.position.x + node.width > viewBounds.left && node.position.x < viewBounds.right &&
+            node.position.y + node.height > viewBounds.top && node.position.y < viewBounds.bottom
+        ));
+    }, [nodes, viewBounds]);
 
     const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
 
@@ -959,7 +963,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
             const target = event.target instanceof Element ? event.target : null;
-            if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || target?.closest("[contenteditable='true'],[data-canvas-no-zoom],[data-canvas-shortcuts-ignore],[role='dialog'][aria-modal='true']")) return;
+            if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || target?.closest("[contenteditable='true'],[data-canvas-no-zoom],[data-canvas-shortcuts-ignore],[role='dialog']")) return;
 
             const key = event.key.toLowerCase();
             const isModifierShortcut = event.metaKey || event.ctrlKey;
