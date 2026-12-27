@@ -1,6 +1,8 @@
 import { Download, Film, LoaderCircle, Play, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useReuseOutput } from "../../hooks/use-reuse-output";
+import { useCompactLayout } from "../../hooks/use-compact-layout";
+import { quickFlow } from "canvas-plugin-yumu-ecommerce/lib/quick";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -15,9 +17,8 @@ import { DedupDialog } from "canvas-plugin-yumu-ecommerce/components/dedup-dialo
 import { PageHeader } from "../../components/page-header";
 import { ErrorView, LoadingView, StateView } from "../../components/state-views";
 
-const canvasPath = (projectId: string) => `/canvas/${encodeURIComponent(projectId)}`;
-
 export default function HistoryPage() {
+    const compact = useCompactLayout();
     const { list: outputs, refresh } = useOutputList();
     const hydrated = useCanvasStore((state) => state.hydrated);
     const projects = useCanvasStore((state) => state.projects);
@@ -83,7 +84,7 @@ export default function HistoryPage() {
                                     </p>
                                     <p className="truncate text-xs text-muted-foreground">
                                         {project ? (
-                                            <>来自项目 <Link to={canvasPath(project.id)} className="text-foreground underline-offset-4 hover:underline">{project.title || "未命名项目"}</Link></>
+                                            <>来自项目 <Link to={`/${compact && quickFlow(project.nodes, project.connections) ? "quick" : "canvas"}/${encodeURIComponent(project.id)}`} className="text-foreground underline-offset-4 hover:underline">{project.title || "未命名项目"}</Link></>
                                         ) : output.project_id ? (
                                             "原项目已删除"
                                         ) : (
@@ -121,7 +122,7 @@ export default function HistoryPage() {
                     <span className="grid size-12 place-items-center rounded-full bg-muted"><Film className="size-5" /></span>
                     <p className="text-base font-medium text-foreground">还没有成片</p>
                     <p>生成完成的视频会保存在这里，保留期内可以随时预览和下载。</p>
-                    <Button asChild className="mt-2"><Link to="/canvas">去创作</Link></Button>
+                    <Button asChild className="mt-2"><Link to={compact ? "/quick" : "/canvas"}>去创作</Link></Button>
                 </StateView>
             )}
 

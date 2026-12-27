@@ -2,6 +2,7 @@ import { Film, Sparkles, FolderClosed, House, Images } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { MobileNavDrawer } from "@infinite-canvas/workbench/components/layout/mobile-nav-drawer";
+import { useCompactLayout } from "../hooks/use-compact-layout";
 
 const destinations = [
     { to: "/canvas", title: "我的项目", icon: FolderClosed },
@@ -14,8 +15,12 @@ export function MainNav({ variant = "bar" }: { variant?: "bar" | "canvas" }) {
     const { pathname } = useLocation();
     const home = { to: "/", title: "首页", icon: House };
     const quick = { to: "/quick", title: "快速创作", icon: Sparkles };
-    const links = variant === "canvas" ? destinations : [pathname === "/" ? home : quick, ...destinations];
-    const items = (variant === "canvas" ? destinations : [home, quick, ...destinations]).map(({ icon: Icon, ...link }) => ({
+    const compact = useCompactLayout();
+    const pages = compact && variant !== "canvas"
+        ? destinations.map(link => link.to === "/canvas" ? { ...link, title: "专业画布" } : link)
+        : destinations;
+    const links = variant === "canvas" ? pages : [pathname === "/" && !compact ? home : quick, ...pages];
+    const items = (variant === "canvas" ? pages : [home, quick, ...pages]).map(({ icon: Icon, ...link }) => ({
         id: link.to,
         to: link.to,
         title: link.title,

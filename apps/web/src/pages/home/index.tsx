@@ -2,6 +2,7 @@ import { Clapperboard, Film, FolderClosed, Images, Plus, ReceiptText, Shirt, Sli
 import { api, formatFen, useAuthStore, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useVideoProjects } from "../../hooks/use-video-projects";
+import { useCompactLayout } from "../../hooks/use-compact-layout";
 import dusk from "./dusk.svg?url";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -38,6 +39,7 @@ function Section({ id, title, description, children }: { id?: string; title: str
 }
 
 export default function HomePage() {
+    const compact = useCompactLayout();
     const user = useAuthStore((state) => state.user);
     const ready = useCanvasStore((state) => state.hydrated);
     const error = useCanvasStore((state) => state.loadError);
@@ -82,7 +84,7 @@ export default function HomePage() {
                             const content = <>{title}<span className={`grid size-9 rotate-6 place-items-center rounded-lg bg-gradient-to-br ${color} text-black/65 shadow-lg transition-transform group-hover:rotate-0 sm:size-11`}><Icon className="size-5 sm:size-6" /></span></>;
                             const className = `${tile} min-h-[74px] justify-between gap-1 px-2 min-[400px]:px-4 text-sm font-medium sm:px-8`;
                             return to === "#price" ? <a key={to} href={to} className={className}>{content}</a>
-                                : <Link key={to} to={to} className={className}>{content}</Link>;
+                                : <Link key={to} to={compact && to === "/canvas" ? "/quick" : to} className={className}>{content}</Link>;
                         })}
                     </div>
                 </div>
