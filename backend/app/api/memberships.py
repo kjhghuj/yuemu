@@ -1,7 +1,7 @@
 import secrets
 from datetime import UTC, datetime
 from pydantic import SecretStr, NonNegativeInt
-from sqlalchemy import func
+from sqlalchemy import BigInteger, func
 from sqlalchemy.dialects.postgresql import insert
 from app.billing.memberships import BEIJING, expiry, discounted, credit, periods, preview, purchase, residual, fen
 from app.billing.wallets import lock_wallet
@@ -278,36 +278,50 @@ def account(database: DatabaseSession, user: CurrentUser):
 
 
 
-def usage(db, row):
-    saved = pending = 0
-    for order, pricing in db.execute(select(Order, Quote.pricing).join(Quote, Order.quote_id == Quote.id)
-            .where(Order.owner_id == row.owner, Quote.pricing["period"].astext == str(row.id))):
-        if order.status == "frozen":
-            pending += 1
-        if order.status == "settled" and not db.scalar(select(WalletTransaction.id).where(
-                WalletTransaction.order_id == order.id, WalletTransaction.type == "refund")):
-            saved += pricing["saving"]
-    for status, config in db.execute(select(CanvasRun.status, CanvasRun.config).where(
-            CanvasRun.owner_id == row.owner, CanvasRun.config["pricing"]["period"].astext == str(row.id))):
-        if status == "completed":
-            saved += config["pricing"]["saving"]
-        elif status not in ("failed", "cancelled", "canceled"):
-            pending += 1
-    return dict(saved=saved, pending=pending)
+def usage(db, owner):
+    refunded = select(WalletTransaction.id).where(
+        WalletTransaction.order_id == Order.id, WalletTransaction.type == "refund").exists()
+    video_period = Quote.pricing["period"].astext
+    video = select(
+        Order.owner_id, video_period.label("period"),
+        func.sum(Quote.pricing["saving"].astext.cast(BigInteger)).filter(
+            Order.status == "settled", ~refunded).label("saved"),
+        func.count().filter(Order.status == "frozen").label("pending"),
+    ).join_from(Order, Quote, Order.quote_id == Quote.id).where(video_period.is_not(None)).group_by(
+        Order.owner_id, video_period)
+    pricing = CanvasRun.config["pricing"]
+    canvas_period = pricing["period"].astext
+    canvas = select(
+        CanvasRun.owner_id, canvas_period.label("period"),
+        func.sum(pricing["saving"].astext.cast(BigInteger)).filter(CanvasRun.status == "completed"),
+        func.count().filter(CanvasRun.status.not_in(("completed", "failed", "cancelled", "canceled"))),
+    ).where(canvas_period.is_not(None)).group_by(CanvasRun.owner_id, canvas_period)
+    if owner:
+        video = video.where(Order.owner_id == owner)
+        canvas = canvas.where(CanvasRun.owner_id == owner)
+    totals = {}
+    for user, period, saved, pending in db.execute(video.union_all(canvas)):
+        item = totals.setdefault((user, period), dict(saved=0, pending=0))
+        item["saved"] += int(saved or 0)
+        item["pending"] += pending
+    return totals
 
 
 def orders(db, owner=None):
     now = datetime.now(UTC)
-    query = select(Period, Plan, User.email).join(Plan, Plan.id == Period.plan).join(User, User.id == Period.owner)
+    totals = usage(db, owner)
+    query = (select(Period, Plan, User.email, Code.batch).join(Plan, Plan.id == Period.plan)
+             .join(User, User.id == Period.owner).outerjoin(Code, Code.digest == Period.code))
     if owner:
         query = query.where(Period.owner == owner)
     results = []
-    for row, plan, email in db.execute(query.order_by(Period.created.desc())):
+    for row, plan, email, batch in db.execute(query.order_by(Period.created.desc())):
         state = "已结清" if row.closed else "已到期" if row.ends <= now else "待生效" if row.starts > now else "生效中"
         results.append(dict(id=row.id, owner=row.owner, email=email, terms=plan.terms, starts=row.starts,
                             ends=row.ends, state=state, receipt=row.receipt, unsubscribed_at=row.unsubscribed_at,
-                            batch=db.get(Code, row.code).batch if row.code else None,
-                            residual=0 if row.closed else fen(residual(row, now)), **usage(db, row)))
+                            batch=batch,
+                            residual=0 if row.closed else fen(residual(row, now)),
+                            **totals.get((row.owner, str(row.id)), dict(saved=0, pending=0))))
     return results
 
 
