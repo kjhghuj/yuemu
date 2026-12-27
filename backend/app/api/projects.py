@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Response
-from pydantic import BaseModel, Field, JsonValue, StringConstraints, field_validator
+from pydantic import BaseModel, JsonValue, StringConstraints, field_validator
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import DataError
 
@@ -15,7 +15,6 @@ from app.database.session import DatabaseSession
 
 router = APIRouter(prefix="/projects", tags=["云端画布"], responses={401: {"model": ErrorResponse}})
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\x00]+$")]
-Version = Annotated[int, Field(strict=True, ge=1)]
 Document = dict[str, JsonValue]
 NOT_FOUND = {404: {"model": ErrorResponse}}
 
@@ -57,7 +56,6 @@ class CreateProjectInput(DocumentInput):
 
 class UpdateProjectInput(DocumentInput):
     title: Title | None = None
-    version: Version
 
 
 class DuplicateProjectInput(BaseModel):
@@ -83,7 +81,7 @@ def get_project(project_id: UUID, database: DatabaseSession, user: CurrentUser) 
     return _response(project, document)
 
 
-@router.put("/{project_id}", operation_id="updateProject", responses={**NOT_FOUND, 409: {"model": ErrorResponse}})
+@router.put("/{project_id}", operation_id="updateProject", responses=NOT_FOUND)
 def update_project(
     project_id: UUID, body: UpdateProjectInput, database: DatabaseSession, user: CurrentUser,
 ) -> ProjectResponse:
@@ -94,17 +92,12 @@ def update_project(
         changes["title"] = body.title
     updated = database.scalar(
         update(Project)
-        .where(Project.id == project_id, Project.owner_id == user.id, Project.version == body.version)
+        .where(Project.id == project_id, Project.owner_id == user.id)
         .values(**changes)
         .returning(Project)
     )
     if updated is None:
-        owner_version = database.scalar(
-            select(Project.version).where(Project.id == project_id, Project.owner_id == user.id)
-        )
-        if owner_version is None:
-            raise _not_found()
-        raise ApiError(409, "PROJECT_VERSION_CONFLICT", "画布已有更新，请重新读取最新版本后再保存。")
+        raise _not_found()
     return _save_snapshot(database, updated, body.document)
 
 

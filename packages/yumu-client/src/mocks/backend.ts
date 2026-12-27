@@ -247,7 +247,6 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             const user = await currentUser();
             const project = state.projects[id];
             if (!project || project.owner !== user.id) fail(404, "项目不存在或已被删除");
-            if (project.version !== input.version) fail(409, "画布已有更新，请重新读取最新版本后再保存。");
             project.version++;
             if (input.title !== undefined) project.title = input.title;
             if (input.document !== undefined) project.document = input.document;

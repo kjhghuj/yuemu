@@ -104,7 +104,7 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 ## 云端画布
 
-`GET /api/v1/projects` 和 `GET /api/v1/projects/{id}` 返回所属账号的当前画布快照及 `version`。`POST /api/v1/projects` 创建项目，`PUT /api/v1/projects/{id}` 保存画布，包括自动保存场景。保存应在请求体中提交上次读取或保存返回的整数 `version`。服务端在同一事务内更新项目版本并追加快照。版本冲突返回 409 和 `PROJECT_VERSION_CONFLICT`，客户端重新读取画布后再处理本地修改。
+`GET /api/v1/projects` 和 `GET /api/v1/projects/{id}` 返回所属账号的当前画布快照及 `version`。`POST /api/v1/projects` 创建项目，`PUT /api/v1/projects/{id}` 保存画布，包括自动保存场景。服务端在同一事务内递增版本并追加快照，最后一次保存的内容生效。保存响应丢失后可以直接重存当前本地文档。
 
 `POST /api/v1/projects/{id}/duplicate` 可选传入副本标题。副本保留画布内容、视口及已有成品，生成独立项目编号并从版本 1 开始。原项目的运行任务与待提交标识会从副本中移除。`DELETE /api/v1/projects/{id}` 删除所属账号的项目。本组接口使用 Bearer 会话。
 
