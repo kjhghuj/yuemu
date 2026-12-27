@@ -24,7 +24,7 @@ const backgroundOptions = [
     { value: "blank", label: "空白", Icon: Square },
 ] as const;
 
-export function CanvasToolbar({ session, view }: { session: CanvasSession; view: CanvasViewController }) {
+export function CanvasToolbar({ session, view, compact }: { compact: boolean; session: CanvasSession; view: CanvasViewController }) {
     const rootRef = useRef<HTMLDivElement>(null);
     const project = useCanvasStore((state) => state.projects.find((item) => item.id === session.projectId));
     const colorTheme = useThemeStore((state) => state.theme);
@@ -69,9 +69,9 @@ export function CanvasToolbar({ session, view }: { session: CanvasSession; view:
     if (!project) return null;
 
     return (
-        <div ref={rootRef} className="pointer-events-none absolute bottom-2 right-2 left-2 md:bottom-5 md:right-4 z-50 flex justify-center md:left-[300px]" data-canvas-bottom-toolbar>
+        <div ref={rootRef} className="pointer-events-none absolute bottom-2 right-2 left-2 md:bottom-5 md:right-4 z-50 flex justify-center @min-[48rem]/canvas:left-[300px]" data-canvas-bottom-toolbar>
             <div className="thin-scrollbar pointer-events-auto flex h-12 max-w-full md:h-14 items-center gap-1 overflow-x-auto rounded-xl border px-2 shadow-lg backdrop-blur [&>*]:shrink-0" style={dockStyle}>
-                <CanvasToolbarContent target={{ location: "canvas.toolbar" }} items={[]} showLabels={false} />
+                <CanvasToolbarContent compact={compact} target={{ location: "canvas.toolbar" }} items={[]} showLabels={false} />
             </div>
 
             {panel === "extensions" ? (

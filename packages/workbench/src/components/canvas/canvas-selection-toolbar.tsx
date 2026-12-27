@@ -40,7 +40,7 @@ export function CanvasSelectionToolbar({ nodes, viewport, showToolbar }: { nodes
             </svg>
             {showActions ? (
                 <div
-                    className="absolute z-[70] flex h-12 -translate-x-1/2 -translate-y-full items-center overflow-visible max-md:max-w-[calc(100dvw-2rem)] max-md:overflow-x-auto max-md:[&>*]:shrink-0 rounded-[18px] border text-[15px] shadow-[0_8px_28px_rgba(15,23,42,.12)]"
+                    className="absolute z-[70] flex h-12 @max-[48rem]/canvas:left-1/2! @max-[48rem]/canvas:top-2! @max-[48rem]/canvas:translate-y-0 @max-[48rem]/canvas:max-w-[calc(100%-1rem)] @max-[48rem]/canvas:overflow-x-auto @max-[48rem]/canvas:[&>*]:shrink-0 -translate-x-1/2 -translate-y-full items-center overflow-visible rounded-[18px] border text-[15px] shadow-[0_8px_28px_rgba(15,23,42,.12)]"
                     style={{ left: left + width / 2, top: top - 8, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item }}
                     onMouseDown={(event) => event.stopPropagation()}
                     onPointerDown={(event) => event.stopPropagation()}

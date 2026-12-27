@@ -73,7 +73,7 @@ export function CanvasNodeHoverToolbar({ node, viewport, onKeep, onLeave, extraT
     return (
         <>
             <div
-                className="absolute z-[70] flex h-12 -translate-x-1/2 -translate-y-full items-center overflow-visible rounded-[18px] border text-[15px] shadow-lg"
+                className="absolute z-[70] flex h-12 @max-[48rem]/canvas:left-1/2! @max-[48rem]/canvas:top-2! @max-[48rem]/canvas:translate-y-0 @max-[48rem]/canvas:max-w-[calc(100%-1rem)] @max-[48rem]/canvas:overflow-x-auto @max-[48rem]/canvas:[&>*]:shrink-0 -translate-x-1/2 -translate-y-full items-center overflow-visible rounded-[18px] border text-[15px] shadow-lg"
                 data-node-toolbar={node.id}
                 style={{ left, top, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
                 onMouseEnter={() => onKeep(node.id)}
@@ -133,7 +133,7 @@ export function CanvasNodeInfoModal({ node, open, onClose }: { node: CanvasNodeD
                     options={[{ label: "信息", value: "info" }, { label: "JSON", value: "json" }]} />
             </div>
             {node ? (
-                <div className="h-[56vh] min-h-[360px] select-text text-sm" data-canvas-shortcuts-ignore>
+                <div className="h-[56dvh] min-h-[min(360px,calc(100dvh-10rem))] select-text text-sm" data-canvas-shortcuts-ignore>
                     {view === "info" ? (
                         <div className="thin-scrollbar h-full space-y-3 overflow-auto pr-1">
                             <InfoRow label="ID" value={node.id} />

@@ -1120,7 +1120,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
             {view ? <CanvasSidePanel view={view} /> : null}
             <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                 {view ? <CanvasChrome session={session} view={view} /> : null}
-                <section className="relative min-h-0 flex-1 overflow-hidden">
+                <section className="@container/canvas relative min-h-0 flex-1 overflow-hidden">
 
                 <InfiniteCanvas
                     containerRef={containerRef}
@@ -1210,8 +1210,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                             <rect width="100%" height="100%" fill={theme.canvas.selectionFill} stroke={theme.canvas.selectionStroke} strokeOpacity={0.55} strokeWidth={1 / viewport.k} strokeDasharray={`${6 / viewport.k} ${4 / viewport.k}`} />
                         </svg>
                     ) : null}
-                    {pendingConnectionCreate ? <ConnectionCreateMenu pending={pendingConnectionCreate} scale={viewport.k} onClose={cancelPendingConnectionCreate} /> : null}
-                    {nodeCreatePosition ? (
+                    {pendingConnectionCreate && size.width >= 768 ? <ConnectionCreateMenu pending={pendingConnectionCreate} scale={viewport.k} onClose={cancelPendingConnectionCreate} /> : null}
+                    {nodeCreatePosition && size.width >= 768 ? (
                         <NodeCreateMenu
                             position={nodeCreatePosition}
                             scale={viewport.k}
@@ -1219,6 +1219,19 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                         />
                     ) : null}
                 </InfiniteCanvas>
+
+                {size.width < 768 && (pendingConnectionCreate || nodeCreatePosition) && (
+                    <div className="absolute inset-0 z-[120] grid place-items-center p-3" data-canvas-no-zoom
+                        onPointerDown={event => {
+                            if (event.target !== event.currentTarget) return;
+                            cancelPendingConnectionCreate();
+                            setNodeCreatePosition(null);
+                        }}>
+                        {pendingConnectionCreate
+                            ? <ConnectionCreateMenu pending={pendingConnectionCreate} compact onClose={cancelPendingConnectionCreate} />
+                            : nodeCreatePosition && <NodeCreateMenu position={nodeCreatePosition} compact onClose={() => setNodeCreatePosition(null)} />}
+                    </div>
+                )}
 
                 {referencePickerNodeId ? <button type="button" className="absolute left-1/2 top-4 z-[90] -translate-x-1/2 rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border }} onClick={exitNodeReferenceSelection}>从画布选择参考 · ESC 返回输入框</button> : null}
 
@@ -1242,7 +1255,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
                 {fullscreenNode && renderPluginPanel(fullscreenNode)}
                 <PluginPanels />
-                {view ? <CanvasToolbar session={session} view={view} /> : null}
+                {view ? <CanvasToolbar compact={size.width < 768} session={session} view={view} /> : null}
 
                 {isMiniMapOpen ? <Minimap nodes={nodes} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /> : null}
 
