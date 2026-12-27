@@ -19,7 +19,7 @@ export default function SitePage() {
             <Panel>
                 <ListState data={form} failed={failed} onRetry={reload}>
                     {form ? (
-                        <div className="grid gap-6 px-5 py-5">
+                        <div className="grid grid-cols-1 gap-6 px-3 py-5 wrap-anywhere sm:px-5">
                             <Field label="Logo 地址" htmlFor="site-logo" hint="留空时前台显示品牌图标，建议使用正方形图片。">
                                 <Input id="site-logo" type="url" placeholder="https://example.com/logo.png" value={form.logo_url ?? ""} onChange={(event) => setForm({ ...form, logo_url: event.target.value || null })} />
                             </Field>
@@ -30,7 +30,7 @@ export default function SitePage() {
                             <Field label="充值商品购买链接" hint="用户在充值中心点击购买时打开的地址。">
                                 <div className="grid gap-3">
                                     {form.products.map((product, index) => (
-                                        <div key={product.id} className="grid gap-2 sm:grid-cols-[10rem_1fr] sm:items-center">
+                                        <div key={product.id} className="grid grid-cols-1 gap-2 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-center">
                                             <p className="text-sm">
                                                 <span className="font-medium">{product.name}</span>
                                                 <span className="ml-2 text-muted-foreground">{formatFen(product.price_fen)}</span>

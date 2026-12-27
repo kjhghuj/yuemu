@@ -61,9 +61,9 @@ export default function MembershipPage() {
     }
     return <AdminPage title="会员套餐" description="同一等级可设置多种期限。所有金额以分填写，折扣以万分比填写，9500 表示 95 折。">
         <ListState data={data} failed={failed} onRetry={reload}>
-            <div className="grid gap-4 rounded-xl border p-5 text-sm [&_select]:rounded-md [&_select]:border [&_select]:bg-popover [&_select]:p-2">
+            <div className="grid grid-cols-1 gap-4 rounded-xl border p-3 text-sm wrap-anywhere sm:p-5 [&_select]:rounded-md [&_select]:border [&_select]:bg-popover [&_select]:p-2">
                 <h2 className="font-semibold">{source ? "编辑版本" : tier ? "新增同等级套餐" : "新建等级"}</h2>
-                <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 [&>label]:min-w-0">
                     <label>等级名称<Input value={terms.name} onChange={e => patch({name:e.target.value})} /></label>
                     <label>展示顺序<Input type="number" value={terms.rank} onChange={e => patch({rank:+e.target.value})} /></label>
                     <label>标识<div className="flex gap-1"><input type="color" value={terms.color} onChange={e => patch({color:e.target.value})} />

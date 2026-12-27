@@ -96,7 +96,7 @@ export default function PricesPage() {
                             </div>
                         ))}
                     </div>}
-                    <Table className="table-fixed">
+                    <Table className="table-fixed max-sm:[&_th]:whitespace-normal max-sm:[&_td]:px-1">
                         <TableHeader><TableRow>
                             <TableHead className="w-1/4">规格</TableHead>
                             <TableHead>当前售价<span className="hidden sm:inline">（元/{label}）</span></TableHead>
@@ -108,7 +108,7 @@ export default function PricesPage() {
                                 <TableCell className="tabular-nums break-all whitespace-normal">{saved === null ? "未定价" : formatFen(saved)}
                                     <div className="text-xs text-muted-foreground">{savedMode === "disabled" ? "已停用" : savedMode === "manual" ? "手动" : "自动"}</div>
                                 </TableCell>
-                                <TableCell><Input className="max-w-44" inputMode="decimal" disabled={busy} placeholder="未定价"
+                                <TableCell><Input className="min-w-0 max-w-44" inputMode="decimal" disabled={busy} placeholder="未定价"
                                     aria-invalid={!valid} aria-label={`${resolution} 单位售价（元）`} value={value}
                                     onChange={(event) => setDraft({ ...draft, [resolution]: event.target.value })} />
                                     <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">

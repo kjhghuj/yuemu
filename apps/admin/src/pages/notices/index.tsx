@@ -36,7 +36,7 @@ export default function NoticesPage() {
             publish ? "公告已发布" : "已存草稿", () => { edit(blank); reload(); });
     }
     return <AdminPage title="公告管理" description="正文使用纯文本。预约时间按当前设备时区填写。">
-        <div className="grid gap-4 rounded-xl border p-5 text-sm">
+        <div className="grid grid-cols-1 gap-4 rounded-xl border p-3 text-sm wrap-anywhere sm:p-5 [&_select]:max-w-full">
             <Input placeholder="公告标题" aria-label="公告标题" value={form.title} onChange={e => set({ ...form, title: e.target.value })} />
             <Textarea placeholder="公告正文" aria-label="公告正文" value={form.body} onChange={e => set({ ...form, body: e.target.value })} />
             <div className="flex flex-wrap items-center gap-4 [&_select]:rounded-md [&_select]:border [&_select]:bg-popover [&_select]:p-2">
@@ -54,10 +54,10 @@ export default function NoticesPage() {
                     <Input type="datetime-local" value={local(form[k])} onChange={e => set({ ...form, [k]: e.target.value ? new Date(e.target.value).toISOString() : null })} /></label>)}
                 {(["banner","pinned"] as const).map(k => <label key={k}><input type="checkbox" checked={form[k]} onChange={e => set({ ...form, [k]: e.target.checked })} /> {k === "banner" ? "顶部横幅" : "置顶"}</label>)}
             </div>
-            <div className="grid gap-3 lg:grid-cols-[1fr_20rem]">{["桌面预览","手机预览"].map(label => <div key={label} className="min-w-0 rounded-lg bg-muted p-3 text-center">
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_20rem]">{["桌面预览","手机预览"].map(label => <div key={label} className="min-w-0 rounded-lg bg-muted p-3 text-center">
                 <small>{label}</small><strong className="block break-words">{form.title}</strong><p className="whitespace-pre-wrap break-words">{form.body}</p>
             </div>)}</div>
-            <div className="flex gap-2"><Button disabled={busy} onClick={() => save(true)}>发布公告</Button>
+            <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => save(true)}>发布公告</Button>
                 <Button variant="outline" disabled={busy} onClick={() => save(false)}>保存草稿</Button>
                 <Button variant="ghost" onClick={() => edit(blank)}>清空</Button></div>
         </div>

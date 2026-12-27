@@ -25,7 +25,7 @@ export default function ModelsPage() {
             <ListState data={data} failed={failed} onRetry={reload}>
                 {development && <p className="text-sm text-muted-foreground">开发环境可试用未发布的已关联模型。免费导演不要求设置普通画布售价。</p>}
                 {data?.channels.map((channel) => (
-                    <Panel key={channel.id} className="space-y-3 p-5">
+                    <Panel key={channel.id} className="space-y-3 p-3 wrap-anywhere sm:p-5">
                         <div className="flex flex-wrap items-center gap-3">
                             <h2 className="font-medium">{channel.name}</h2>
                             <span className="text-sm text-muted-foreground">{!channel.configured ? "未配置密钥" : !channel.enabled ? "渠道停用" : channel.models.length ? "已启用" : "尚未添加模型"}</span>

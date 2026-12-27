@@ -1,3 +1,4 @@
+import { ExpandableRow } from "../../components/expandable-row";
 import { SavorSync } from "../../components/savor-sync";
 import { CanvasRuns } from "./components/canvas-runs";
 import { SavorPrices } from "./components/savor-prices";
@@ -61,7 +62,7 @@ export default function RelaysPage() {
         setNotice("新增 " + added.length + " 个模型。请填写公共 ID 并确认分类后保存。");
     };
     return (
-        <section className="mx-auto w-full max-w-6xl space-y-5">
+        <section className="mx-auto w-full max-w-6xl space-y-5 wrap-anywhere [&_select]:max-w-full">
             <div>
                 <h1 className="text-xl font-semibold">渠道管理</h1>
                 <p className="mt-1 text-sm text-muted-foreground">分别配置渠道密钥与模型。开发环境可以试用已分类的模型，测试和生产只提供已发布模型。</p>
@@ -73,11 +74,11 @@ export default function RelaysPage() {
                 {!usage.length && !busy && <p>暂无调用记录</p>}
                 {usage.map(item => <p key={item.model}>{item.model} · {item.calls} 次 · 已知成本 {item.estimate ?? 0} 分 · {item.unknown} 次待核对</p>)}
             </details>
-            {routing && <fieldset disabled={busy} className="space-y-2">
+            {routing && <fieldset disabled={busy} className="min-w-0 space-y-2">
                 <legend className="text-sm font-medium">电商导演与视频生成</legend>
                 <p className="text-xs text-muted-foreground">先保存渠道，再选择支持视频理解的文本模型和支持参考视频的生成模型。测试与生产仅列出已验证导演能力的文本模型。公共 ID 关联统一售价。同一公共 ID 只能有一个启用的发布渠道。</p>
                 <div className="flex flex-wrap items-end gap-4">
-                    {(["glm", "wan"] as const).map((role) => <label key={role} className="grid gap-1 text-sm">
+                    {(["glm", "wan"] as const).map((role) => <label key={role} className="grid min-w-0 max-w-full grid-cols-1 gap-1 text-sm">
                         {role === "glm" ? "导演" : "视频"}
                         <select className="h-9 max-w-xs rounded-md border border-input bg-background px-2" value={routing[role]}
                             onChange={(e) => setRouting({ ...routing, [role]: e.target.value })}>
@@ -168,14 +169,14 @@ export default function RelaysPage() {
                     <SavorPrices models={row.models} />
                 </>}
                 <div className="overflow-x-auto">
-                    <table className="w-full min-w-[960px] text-left text-sm">
-                        <thead className="text-muted-foreground"><tr>{["上游 ID", "公共 ID", "发布名称", "能力", "单位", "单位采购价（分）", "发布"].map((s) => <th key={s} className="py-3 font-medium">{s}</th>)}</tr></thead>
-                        <tbody>{row.models.filter((m) => (m.model + m.name + (m.public_id ?? "")).toLowerCase().includes(filter.toLowerCase())).map((m) =>
-                            <tr key={m.model} className="border-t border-border [&>td]:py-2 [&>td]:pr-2">
-                                <td className="max-w-56 break-all">{m.model}</td>
-                                <td><Input aria-label="公共模型 ID" placeholder="待关联" value={m.public_id ?? ""} onChange={e => change(m, { public_id: e.target.value.trim() })} /></td>
-                                <td><Input aria-label="发布名称" value={m.name} onChange={(e) => change(m, { name: e.target.value })} /></td>
-                                <td><select className="bg-background" aria-label="模型能力" value={m.capability} onChange={(e) => {
+                    <table className="w-full text-left text-sm max-lg:block lg:min-w-[960px]">
+                        <thead className="text-muted-foreground max-lg:hidden"><tr>{["上游 ID", "公共 ID", "发布名称", "能力", "单位", "单位采购价（分）", "发布"].map((s) => <th key={s} className="py-3 font-medium">{s}</th>)}</tr></thead>
+                        <tbody className="max-lg:block">{row.models.filter((m) => (m.model + m.name + (m.public_id ?? "")).toLowerCase().includes(filter.toLowerCase())).map((m) =>
+                            <ExpandableRow key={m.model} className="border-t border-border lg:[&>td]:py-2 lg:[&>td]:pr-2">
+                                <td data-label="上游 ID" className="max-w-56 break-all">{m.model}</td>
+                                <td data-label="公共 ID" data-detail=""><Input aria-label="公共模型 ID" placeholder="待关联" value={m.public_id ?? ""} onChange={e => change(m, { public_id: e.target.value.trim() })} /></td>
+                                <td data-label="发布名称" data-detail=""><Input aria-label="发布名称" value={m.name} onChange={(e) => change(m, { name: e.target.value })} /></td>
+                                <td data-label="能力" data-detail=""><select className="bg-background" aria-label="模型能力" value={m.capability} onChange={(e) => {
                                     const capability = e.target.value as RelayModel["capability"];
                                     change(m, { capability, video_mode: null, unit: capability === "image" ? "image" : capability === "video" ? "second" : "call", published: false });
                                 }}>{Object.entries(types).map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select>
@@ -208,10 +209,10 @@ export default function RelaysPage() {
                                             <option value="synthesize">语音合成</option><option value="generate">音乐生成</option>
                                         </select>}
                                 </td>
-                                <td><select className="bg-background" aria-label="计费单位" value={m.unit} onChange={(e) => change(m, { unit: e.target.value as RelayModel["unit"] })}>
+                                <td data-label="单位" data-detail=""><select className="bg-background" aria-label="计费单位" value={m.unit} onChange={(e) => change(m, { unit: e.target.value as RelayModel["unit"] })}>
                                     <option value="call">次</option>{m.capability === "image" && <option value="image">张</option>}{m.capability === "video" && <><option value="second">秒</option><option value="video_call">次（分辨率）</option></>}
                                 </select></td>
-                                <td>{(m.unit === "second" || m.unit === "video_call" ? ["480p", "720p", "1080p"] : [""]).map(spec =>
+                                <td data-label="单位采购价（分）" data-detail="">{(m.unit === "second" || m.unit === "video_call" ? ["480p", "720p", "1080p"] : [""]).map(spec =>
                                     <label key={spec} className="flex items-center gap-1 text-xs">{spec}
                                         <Input className="w-24" aria-label={spec + "采购价"} type="number" min="0" placeholder="待核对"
                                             value={(spec ? m.costs?.[spec] : m.cost) ?? ""}
@@ -224,8 +225,8 @@ export default function RelaysPage() {
                                                 change(m, { costs });
                                             }} />
                                     </label>)}</td>
-                                <td><Switch aria-label={"发布 " + m.name} checked={m.published} disabled={!(["text", "image", "video", "audio"].includes(m.capability))} onCheckedChange={(published) => change(m, { published })} /></td>
-                            </tr>)}</tbody>
+                                <td data-label="发布"><Switch aria-label={"发布 " + m.name} checked={m.published} disabled={!(["text", "image", "video", "audio"].includes(m.capability))} onCheckedChange={(published) => change(m, { published })} /></td>
+                            </ExpandableRow>)}</tbody>
                     </table>
                     {!row.models.length && <p className="py-8 text-center text-sm text-muted-foreground">填写密钥后拉取列表，或手动添加模型。</p>}
                 </div>

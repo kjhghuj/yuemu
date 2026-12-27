@@ -32,7 +32,7 @@ export default function DirectorsPage() {
                                     {director.markets.map((code) => <Badge key={code} variant="outline">{code}</Badge>)}
                                 </div>
                             </div>
-                            <div className="flex shrink-0 items-center gap-3">
+                            <div className="flex max-w-full flex-wrap items-center gap-3">
                                 <Switch
                                     aria-label={`启用 ${director.name}`}
                                     checked={director.enabled}
