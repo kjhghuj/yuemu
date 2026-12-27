@@ -79,12 +79,12 @@ def _explicit_subtitle_mode(*texts):
 
 def unambiguous_no_subtitles(brief: str, instruction: str) -> bool:
     """只识别明确取消全部字幕的要求。未说明、仅禁止某种语言或仍需对齐时保留复核。"""
-    if _explicit_subtitle_mode(brief) != "none" or _explicit_subtitle_mode(instruction) == "replace":
+    if _explicit_subtitle_mode(brief) != "none":
         return False
     remaining = re.sub(
         r"(?:^|[。；，、：\s,;:])(?:请)?(?:(?:不要|无需|不需要|禁止|不添加|不加|取消|不生成)"
         r"(?:任何|新|新的)?(?:(?:口播|配音|旁白|画外音)\s*[和与或、及]\s*)?字幕|no (?:new )?(?:subtitles|captions))"
-        r"(?=$|[。；，、！\s,;.!])", " ", brief, flags=re.I,
+        r"(?=$|[。；，、！\s,;.!])", " ", f"{brief}\n{instruction}", flags=re.I,
     )
     return not _CAPTION_LABEL.search(remaining) and not _operator_subtitles(brief, instruction)
 

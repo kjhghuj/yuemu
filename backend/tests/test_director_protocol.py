@@ -3,12 +3,26 @@ import unittest
 
 import httpx
 
-from app.director.outline import ReviewClip, plan_director_outline
+from app.director.outline import ReviewClip, plan_director_outline, single_pass_allowed
 from app.media.analysis import SourceCues
 from app.providers.glm import DirectorContentFiltered
 
 
 class DirectorOutlineProtocolTest(unittest.TestCase):
+    def test_single_pass_requires_uncontested_no_subtitles(self):
+        self.assertTrue(single_pass_allowed(36_000, "happywan", "不要字幕。", "请不要字幕。"))
+        for brief, rules in [
+            ("不要字幕。", "保留中文字幕"),
+            ("不要字幕。", "不要字幕，添加英文字幕"),
+            ("不要字幕，翻译原字幕。", ""),
+            ("不要口播。", "不要字幕。"),
+            ("删除旧字幕。", ""),
+        ]:
+            with self.subTest(brief=brief, rules=rules):
+                self.assertFalse(single_pass_allowed(36_000, "happywan", brief, rules))
+        self.assertFalse(single_pass_allowed(36_001, "happywan", "不要字幕。", ""))
+        self.assertFalse(single_pass_allowed(12_000, "wan3", "不要字幕。", ""))
+
     def test_selects_only_reviewed_candidates_and_retains_usage(self):
         result, calls = self.outline(12_000)
         self.assertEqual(result.strategy, "glm_reviewed_candidates")
