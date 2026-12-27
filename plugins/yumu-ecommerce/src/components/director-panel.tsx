@@ -181,8 +181,9 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
             window.removeEventListener("yumu-routing", refresh);
         };
     }, [request.video_choice]);
-    const preview = video && draft.preview?.video_mode === video.video_mode
-        && draft.preview.segments.every((s) => s.parameters?.model === video.model_id) ? draft.preview : undefined;
+    const preview = draft.preview;
+    const modelChanged = !!preview && (preview.video_mode !== video?.video_mode
+        || preview.segments.some(s => s.parameters?.model !== video?.model_id));
     const prompts = draft.edits ?? preview?.segments.map(s => s.prompt ?? "") ?? [];
     function editPrompt(index: number, value: string) {
         const next = { ...draft, edits: prompts.map((text, i) => i === index ? value : text) };
@@ -190,10 +191,10 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         setNotice("");
         void save<GeneratorData>(ctx, { director: next }).catch(e => setError(errorMessage(e)));
     }
-    const whole = video?.video_mode === "happywan";
+    const whole = (preview?.video_mode ?? video?.video_mode) === "happywan";
     const target = video?.model_id ?? "视频";
     const submitted = !!preview?.preview_id && data.submittedPreviewId === preview.preview_id;
-    const keepPrompts = !!preview?.preview_id && !!(quick || draft.edits || draft.revised || submitted);
+    const keepPrompts = !!preview?.preview_id;
     const { theme } = ctx;
     const scope = ctx.scope.signal;
     const currentQuestion = !stale && !freeChat && !sent ? questions[step] : undefined;
@@ -237,7 +238,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         if (action === "chat" && (!message || (currentQuestion && (!lastQuestion || replies.includes(""))))) return;
         if ((action === "preview" || action === "replan") && (!draft.brief.trim() || message)) return;
         if (action === "submit") {
-            if (!retry && (analysis.running || draft.edits || !preview?.preview_id || message || submitted)) return;
+            if (!retry && (modelChanged || analysis.running || draft.edits || !preview?.preview_id || message || submitted)) return;
             enableJobSound();
         }
         if (action === "chat") {
@@ -375,7 +376,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         setNotice(changed ? "默认模型已调整，原稿已保留。使用新模型前请重新预览。" : "导演设置已保存。");
     }
 
-    const designLabel = draft.edits ? (draft.restored && quick ? "确认方案并重新核价" : "保存修改并重新核价")
+    const designLabel = modelChanged ? "保留原稿并重新核价" : draft.edits ? (draft.restored && quick ? "确认方案并重新核价" : "保存修改并重新核价")
         : submitted ? "已提交 · 重新核价"
         : !quick ? "生成提示词"
         : data.director?.preview || data.director?.restored ? "按新设置重新分镜" : "设计视频";
@@ -393,15 +394,15 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                 <Button size="xs" variant="ghost" onClick={() => { setAnswers({}); setStep(0); }}>清空旧选答</Button>
             </div>}
             {!retry && issue && <p role="status" className="w-full text-xs">{issue}</p>}
-            {inline && !retry && (!preview?.preview_id || draft.edits || submitted) ?
+            {inline && !retry && (!preview?.preview_id || draft.edits || submitted || modelChanged) ?
                 <Button size="sm" className={quick ? primaryAction + " w-full" : "w-full"} disabled={locked || analysis.running || !!message || (!preview && !creativeBrief.trim())} onClick={() => void run("preview")}>
                     {busy === "preview" && <Spinner />}
                     {designLabel}
                 </Button> : <>
-            {(draft.edits || submitted) && !retry && <Button size="sm" disabled={locked || !!message} onClick={() => void run("preview")}>重新预览并核对</Button>}
+            {(draft.edits || submitted || modelChanged) && !retry && <Button size="sm" disabled={locked || !!message} onClick={() => void run("preview")}>重新预览并核对</Button>}
             {submitted ? <Button type="button" size="sm" disabled={locked} onClick={() => void run("next")}>新对话，制作下一条</Button> :
                 <Button type="button" size="sm" className={primaryAction} onClick={() => void run("submit")}
-                    disabled={!!busy || (!retry && (analysis.running || !!draft.edits || locked || !!message || !preview?.preview_id))}>
+                    disabled={!!busy || (!retry && (modelChanged || analysis.running || !!draft.edits || locked || !!message || !preview?.preview_id))}>
                     {busy === "submit" ? <Spinner /> : <Sparkles />}
                     {busy === "submit" ? "正在提交…" : retry ? "核实上次订单" : preview?.preview_id && preview.estimated_fen == null ? "获取最新报价"
                         : quick && preview?.estimated_fen != null ? "确认生成视频" : `确认并生成视频${preview?.estimated_fen != null ? " · " + formatFen(preview.estimated_fen) : ""}`}
@@ -565,20 +566,23 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                             </div>
                             {!!message && !sent && <p className="text-xs" style={{ color: theme.node.muted }}>请先发送或清空对话里的草稿和选项。</p>}
                             {!preview && !message && <p className="text-xs" style={{ color: theme.node.muted }}>
-                                {video && draft.preview ? "视频模型已切换，请重新预览。" : "根据原片整理商品替换、文字清除、字幕、声音和画面约束。"}
+                                根据原片整理商品替换、文字清除、字幕、声音和画面约束。
                             </p>}
                             {preview && <p className="text-xs leading-relaxed" style={{ color: theme.node.muted }}>
                                 {whole ? "全片一次生成，@视频1 为完整无声参考视频，@图1 为商品主图。" : "每段单独使用。视频 1 为对应的无声片段，图片 1 为商品主图，段内时间从零开始。"}
                                 {draft.restored ? "历史方案需重新预览并核对最新报价。" : preview.estimated_fen == null ? "预览时未定价，可在后台「价格管理」设置后获取报价。" : `${preview.pricing?.saving ? "原价 " + formatFen(preview.pricing.base) + "，会员优惠 " + formatFen(preview.pricing.saving) + "，" : ""}预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
                             </p>}
                             </>}
+                            {modelChanged && <p role="status">视频模型已变化，以下为原稿。请重新核价，生成方式不兼容时可恢复原设置或重新分镜。</p>}
+                            {inline && keepPrompts && <Button type="button" size="xs" variant="ghost" disabled={locked || analysis.running || !!message}
+                                onClick={() => void run("replan")}>重新分镜并替换原稿</Button>}
                             {preview?.preview_id && <details className="break-all text-xs" style={{ color: theme.node.muted }}>
                                 <summary className="cursor-pointer">核对素材与参数 · 主图及辅图 {request.image_asset_ids.length} 张</summary>
                                 <p>预览编号 {preview.preview_id}</p>
                                 <p>参考视频 {request.video_asset_id}</p>
                                 {request.image_asset_ids.map((id, i) => <p key={id}>{i ? "辅图 " + i : "主图"} · {id}</p>)}
                                 <p>{request.market || "未指定市场"} · {request.language} · {request.resolution} · {request.ratio}</p>
-                                <p>导演 {request.director_choice || model || "平台默认"} · 视频 {target}</p>
+                                <p>导演 {request.director_choice || model || "平台默认"} · 视频 {preview.segments[0]?.parameters.model ?? target}</p>
                             </details>}
                             {preview?.warnings.map((warning, index) => <p key={index} className="text-xs" style={{ color: theme.node.muted }}>{warning}</p>)}
                             {preview?.segments.some((segment) => segment.issue?.includes("口播")) &&
@@ -622,7 +626,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                             ))}
                         </div>
                         {quick && tab === "plan" ? quick(<>
-                            {preview?.estimated_fen != null && !draft.edits && !submitted && <div className="flex items-center justify-between py-2">
+                            {!modelChanged && preview?.estimated_fen != null && !draft.edits && !submitted && <div className="flex items-center justify-between py-2">
                                 本次费用<strong className="text-xl tabular-nums">{formatFen(preview.estimated_fen)}</strong>
                             </div>}
                             {actions}
