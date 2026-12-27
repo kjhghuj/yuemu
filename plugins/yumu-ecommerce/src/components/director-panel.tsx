@@ -230,7 +230,20 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         return () => { active = false; };
     }, []);
     useEffect(() => {
-        if (tab === "chat" && history.current) history.current.scrollTop = history.current.scrollHeight;
+        const log = history.current;
+        if (tab !== "chat" || !log) return;
+        if (log.clientHeight) {
+            log.scrollTop = log.scrollHeight;
+            return;
+        }
+        // 隐藏时收到回复，等对话区重新参与布局再定位。
+        const observer = new ResizeObserver(() => {
+            if (!log.clientHeight) return;
+            log.scrollTop = log.scrollHeight;
+            observer.disconnect();
+        });
+        observer.observe(log);
+        return () => observer.disconnect();
     }, [tab, draft.messages, busy, partial, status]);
 
     async function run(action: NonNullable<typeof busy>, withoutVoice = false) {
@@ -335,9 +348,9 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                 next = { ...draft, brief, edits: undefined, restored: false, revised, preview: plan };
             }
             signal.throwIfAborted();
-            if (directorContext(generationInput(ctx)) !== context) throw new Error("素材或参数已变化，本次结果未写入画布。");
+            if (directorContext(generationInput(ctx)) !== context) throw new Error("素材或参数已变化，本次结果未保存到项目。");
             const latest = read<GeneratorData>(ctx.getNode(ctx.node.id));
-            if (JSON.stringify(latest.director) !== JSON.stringify(data.director) || latest.pendingKey || latest.jobId !== data.jobId) throw new Error("节点已提交生成，本次导演结果未写入画布。");
+            if (JSON.stringify(latest.director) !== JSON.stringify(data.director) || latest.pendingKey || latest.jobId !== data.jobId) throw new Error("方案已更改或已提交生成，本次导演结果未保存到项目。");
             await save<GeneratorData>(ctx, { director: next }, signal);
             if (signal.aborted) return;
             if (next.preview) setVideo({ video_mode: next.preview.video_mode, model_id: next.preview.segments[0].parameters.model });
@@ -465,7 +478,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                             style={{ borderColor: theme.node.stroke, background: theme.canvas.background }}>
                             <div className="flex items-center justify-between gap-2" style={{ color: theme.node.muted }}>
                                 <span role="status" className="tabular-nums">待确认 · 第 {step + 1} / {questions.length} 题</span>
-                                {jobActive ? <span>生成中，已暂停</span> : !assetReady ? <span>请连接素材</span> :
+                                {jobActive ? <span>生成中，已暂停</span> : !assetReady ? <span>{quick ? "请先添加素材" : "请连接素材"}</span> :
                                     <Button type="button" variant="ghost" size="xs" disabled={locked} onClick={() => setFreeChat(true)}>自由对话</Button>}
                             </div>
                             <div key={step} className="thin-scrollbar min-h-0 space-y-2 overflow-y-auto overscroll-contain p-1">
@@ -502,11 +515,11 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                                 {jobActive ? "正在生成，导演操作已暂停" : assetReady ? <>
                                     <Film className="size-3.5" />参考视频
                                     <Images className="ml-2 size-3.5" />{request.image_asset_ids.length} 张商品图
-                                </> : "请连接参考视频和商品图"}
+                                </> : quick ? "请在创作设置中添加参考视频和商品图" : "请连接参考视频和商品图"}
                             </p>
                             <Textarea ref={input} aria-label="给导演的消息" value={text} readOnly={locked} rows={3}
                                 className="max-h-28 min-h-12 resize-none overflow-y-auto overscroll-contain border-0 bg-transparent px-1 py-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
-                                placeholder={!assetReady ? "连接素材后就可以对话" : sent ? "正在等待导演回复…" : "说说你想怎么拍…"} onChange={(event) => setText(event.target.value)}
+                                placeholder={!assetReady ? (quick ? "添加素材后就可以对话" : "连接素材后就可以对话") : sent ? "正在等待导演回复…" : "说说你想怎么拍…"} onChange={(event) => setText(event.target.value)}
                                 onKeyDown={(event) => {
                                     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                                         event.preventDefault();
@@ -522,7 +535,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                         </div>}
                     </TabsContent>
                     <TabsContent value="plan" className="min-h-40 data-[state=active]:flex flex-col">
-                        {analysis.creating && !analysis.running ? <div role="status" className="flex items-center gap-2 py-4"><Spinner />正在保存画布并提交导演分析…</div> :
+                        {analysis.creating && !analysis.running ? <div role="status" className="flex items-center gap-2 py-4"><Spinner />正在保存项目并提交导演分析…</div> :
                         analysis.task && analysis.running && !editing ? <>
                             <AnalysisDetail task={analysis.task} theme={theme} error={analysis.errors[analysis.task.id]} />
                             <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setEditing(true)}>修改要求，保留本次分析</Button>
