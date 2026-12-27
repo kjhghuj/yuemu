@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { environmentName, mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
@@ -8,13 +9,42 @@ import { MainNav } from "../components/main-nav";
 import { Notifications } from "../components/notifications";
 import { ThemeToggle } from "../components/theme-toggle";
 import { WalletBadge } from "../components/wallet-badge";
+import { useCompactLayout } from "../hooks/use-compact-layout";
 
 /** 首页、登录页与各业务页面共用的顶栏布局；创作画布是全屏页面，不经过这里。 */
 export default function AppLayout() {
-    const home = useLocation().pathname === "/";
+    const { pathname } = useLocation();
+    const home = pathname === "/";
+    const mobileStudio = useCompactLayout() && pathname.startsWith("/quick/");
+    const shell = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const viewport = window.visualViewport;
+        const root = shell.current;
+        if (!mobileStudio || !viewport || !root) return;
+        // 部分软键盘只缩小可视视口，保留双指缩放时的原生滚动。
+        const update = (event?: Event) => {
+            const resize = viewport.scale === 1 && viewport.height < window.innerHeight;
+            root.style.height = resize ? viewport.height + "px" : "";
+            root.style.top = resize ? viewport.offsetTop + "px" : "";
+            root.style.position = resize ? "fixed" : "";
+            root.style.width = resize ? "100%" : "";
+            const input = document.activeElement;
+            if (event?.type === "resize" && viewport.scale === 1 && input instanceof HTMLTextAreaElement && root.contains(input)) {
+                input.scrollIntoView({ block: "nearest" });
+            }
+        };
+        update();
+        viewport.addEventListener("resize", update);
+        viewport.addEventListener("scroll", update);
+        return () => {
+            viewport.removeEventListener("resize", update);
+            viewport.removeEventListener("scroll", update);
+            root.style.height = root.style.top = root.style.position = root.style.width = "";
+        };
+    }, [mobileStudio]);
     const announcement = useSiteStore(state => state.messages.find(item => item.banner && !item.hidden));
     return (
-        <div className={home ? "h-dvh pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] overflow-y-auto bg-background text-foreground" : "flex h-dvh pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] flex-col bg-background text-foreground"}>
+        <div ref={shell} className={home ? "h-dvh pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] overflow-y-auto bg-background text-foreground" : "flex h-dvh pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] flex-col bg-background text-foreground"}>
             <header className={home && !mockMode && !announcement
                 ? "relative z-10 -mb-16 grid h-16 shrink-0 grid-cols-[auto_auto_1fr] items-center gap-2 bg-gradient-to-b from-black/60 to-transparent px-3 text-white sm:px-6 md:grid-cols-[1fr_auto_1fr] [&_button]:text-white"
                 : "grid h-14 shrink-0 grid-cols-[auto_auto_1fr] items-center gap-2 px-3 sm:px-6 md:grid-cols-[1fr_auto_1fr]"}>

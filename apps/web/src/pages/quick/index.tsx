@@ -17,6 +17,7 @@ import { quickFlow } from "canvas-plugin-yumu-ecommerce/lib/quick";
 import { QuickView } from "canvas-plugin-yumu-ecommerce/components/node-frame";
 import { referenceVideo, productImages, generator, review } from "canvas-plugin-yumu-ecommerce/nodes/index";
 import { useReuseOutput } from "../../hooks/use-reuse-output";
+import { useCompactLayout } from "../../hooks/use-compact-layout";
 import { HistoryPreview, HistoryRail, type RecordItem } from "./history";
 import { ErrorView } from "../../components/state-views";
 
@@ -33,17 +34,14 @@ function Studio({ session }: { session: CanvasSession }) {
     const { reuse, copying } = useReuseOutput();
     const [selected, select] = useState<RecordItem>();
     const [section, setSection] = useState<typeof sections[number]>("创作设置");
+    const compact = useCompactLayout();
     const studio = useRef<HTMLDivElement>(null);
     const directorButton = useRef<HTMLButtonElement>(null);
     useLayoutEffect(() => {
-        const layout = window.matchMedia("(min-width: 64rem)");
-        const pauseHidden = () => studio.current?.querySelectorAll<HTMLMediaElement>("video, audio").forEach(media => {
+        studio.current?.querySelectorAll<HTMLMediaElement>("video, audio").forEach(media => {
             if (!media.getClientRects().length) media.pause();
         });
-        pauseHidden();
-        layout.addEventListener("change", pauseHidden);
-        return () => layout.removeEventListener("change", pauseHidden);
-    }, [section, selected?.job_id]);
+    }, [compact, section, selected?.job_id]);
     const [actions, setActions] = useState<HTMLDivElement | null>(null);
     const { nodes, connections } = useSyncExternalStore(session.subscribe, session.getSnapshot);
     const theme = canvasThemes[useThemeStore(s => s.theme)];
@@ -75,8 +73,10 @@ function Studio({ session }: { session: CanvasSession }) {
     const Products = productImages.Content!;
     const Settings = generator.Content!;
     const Director = review.Content!;
+    const footer = <div hidden={!!selected || (compact && section !== "AI 导演")} ref={setActions}
+        className="max-h-[40dvh] shrink-0 overflow-y-auto bg-background px-4 pb-3 empty:hidden lg:px-5 lg:pb-4 xl:px-6 [&_button]:h-11 [&_button]:w-full [&_button]:text-sm" />;
     return <QuickView.Provider value={buttons => actions ? createPortal(buttons, actions) : buttons}>
-        <div ref={studio} inert={copying} aria-busy={copying} className="grid h-full grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] border-t lg:grid-cols-[clamp(320px,25vw,395px)_minmax(0,1fr)_clamp(240px,21vw,360px)] lg:grid-rows-[minmax(0,1fr)]">
+        <div ref={studio} inert={copying} aria-busy={copying} className="grid h-full grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] border-t max-lg:[&_textarea]:text-base lg:grid-cols-[clamp(320px,25vw,395px)_minmax(0,1fr)_clamp(240px,21vw,360px)] lg:grid-rows-[minmax(0,1fr)]">
             <nav aria-label="快速创作" className="grid grid-cols-3 border-b lg:hidden">
                 {sections.map(name => <Button key={name} variant="ghost" ref={name === "AI 导演" ? directorButton : undefined}
                     aria-pressed={(selected ? "历史成片" : section) === name}
@@ -100,7 +100,7 @@ function Studio({ session }: { session: CanvasSession }) {
                     下一步，进入 AI 导演<ArrowRight />
                 </Button>}
                 {selected && <Button className="mx-5 my-4 max-lg:hidden" variant="outline" onClick={() => select(undefined)}>返回当前创作</Button>}
-                <div hidden={!!selected} ref={setActions} className={`row-start-3 max-h-[40dvh] shrink-0 overflow-y-auto bg-background px-4 pb-3 empty:hidden lg:px-5 lg:pb-4 xl:px-6 [&_button]:h-11 [&_button]:w-full [&_button]:text-sm ${section !== "AI 导演" ? "max-lg:hidden" : ""}`} />
+                {!compact && footer}
             </aside>
             <div className={`flex min-h-0 min-w-0 flex-col p-3 lg:p-5 xl:p-7 ${!selected && section !== "AI 导演" ? "max-lg:hidden" : ""}`} style={{ background: theme.canvas.background }}>
                 <div inert={!!selected} className={selected ? "hidden" : "min-h-0 flex-1"}>
@@ -111,6 +111,7 @@ function Studio({ session }: { session: CanvasSession }) {
                     select(undefined);
                 }} />}
             </div>
+            {compact && footer}
             <div className={selected || section !== "历史成片" ? "hidden lg:contents" : "contents"}>
                 <HistoryRail project={session.projectId} selected={selected?.job_id} select={select} />
             </div>

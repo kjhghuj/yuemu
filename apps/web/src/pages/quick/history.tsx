@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CopyPlus, ArrowLeft, ChevronRight, Download, Film, LoaderCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import { isWatchedJob, notifyFinishedJobs, useJob } from "canvas-plugin-yumu-eco
 import { formatDuration } from "canvas-plugin-yumu-ecommerce/lib/media";
 import { downloadOutput, expiryOf, useOutputUrl } from "canvas-plugin-yumu-ecommerce/lib/outputs";
 import { errorMessage } from "canvas-plugin-yumu-ecommerce/lib/node-data";
+import { useCompactLayout } from "../../hooks/use-compact-layout";
 
 export type RecordItem = VideoOutput | VideoJob;
 const day = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium" });
@@ -38,6 +39,14 @@ export function HistoryRail({ project, selected, select }: {
     project: string; selected?: string; select: (row: RecordItem | undefined) => void;
 }) {
     const owner = useAuthStore(s => s.user?.id);
+    const origin = useRef<HTMLButtonElement>(null);
+    const refreshButton = useRef<HTMLButtonElement>(null);
+    useLayoutEffect(() => {
+        if (selected || !origin.current) return;
+        const target = origin.current.isConnected ? origin.current : refreshButton.current;
+        if (target?.getClientRects().length) target.focus();
+        origin.current = null;
+    }, [selected]);
     const [local, setLocal] = useState(false);
     const [rows, setRows] = useState<RecordItem[]>();
     const [failed, setFailed] = useState(false);
@@ -119,7 +128,7 @@ export function HistoryRail({ project, selected, select }: {
         <div className="sticky top-0 z-10 space-y-4 bg-background pt-5 pb-3">
             <div className="flex items-center justify-between">
                 <h2 className="text-lg font-semibold">历史成片</h2>
-                <Button variant="ghost" size="icon-sm" aria-label="刷新历史成片" onClick={() => void refresh()}><RefreshCw /></Button>
+                <Button ref={refreshButton} variant="ghost" size="icon-sm" aria-label="刷新历史成片" onClick={() => void refresh()}><RefreshCw /></Button>
                 <Link className="flex items-center text-xs text-muted-foreground hover:text-foreground" to="/history">查看全部<ChevronRight className="size-4" /></Link>
             </div>
             <div className="grid grid-cols-2 rounded-lg bg-muted p-1">
@@ -137,7 +146,10 @@ export function HistoryRail({ project, selected, select }: {
                 const expired = output && expiryOf(output).expired;
                 return <div key={row.job_id} className="contents">
                     {heading && <h3 className="col-span-2 mt-2 text-sm font-semibold">{date === today ? "今天" : date === day.format(yesterday) ? "昨天" : date}</h3>}
-                    <button type="button" aria-pressed={selected === row.job_id} className="group text-left" onClick={() => select(row)}>
+                    <button type="button" aria-pressed={selected === row.job_id} className="group scroll-mt-32 text-left" onClick={event => {
+                        origin.current = event.currentTarget;
+                        select(row);
+                    }}>
                         <div className="relative grid aspect-[5/7] place-items-center overflow-hidden rounded-xl bg-muted group-hover:ring-2 group-hover:ring-border group-aria-pressed:ring-2 group-aria-pressed:ring-brand group-aria-pressed:ring-offset-2 group-aria-pressed:ring-offset-background">
                             {"cover_url" in row ? <>
                                 {row.cover_url && !expired ? <img loading="lazy" alt="成片预览" src={row.cover_url} className="absolute size-full object-cover" /> : <Film className="text-muted-foreground" />}
@@ -155,6 +167,7 @@ export function HistoryRail({ project, selected, select }: {
 export function HistoryPreview({ item, back, reuse, copying }: {
     item: RecordItem; back: () => void; reuse: (id: string) => Promise<void>; copying: boolean;
 }) {
+    const compact = useCompactLayout();
     const output = "cover_url" in item ? item : null;
     const expired = output && expiryOf(output).expired;
     const [attempt, retry] = useState(0);
@@ -165,7 +178,7 @@ export function HistoryPreview({ item, back, reuse, copying }: {
         <header className="flex items-center gap-3">
             <h2 className="text-lg font-semibold">成片预览</h2>
             <span className="hidden rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground lg:inline">历史成片</span>
-            <Button variant="ghost" className="ml-auto" onClick={back}><ArrowLeft /><span className="lg:hidden">返回列表</span><span className="max-lg:hidden">返回当前创作</span></Button>
+            <Button autoFocus={compact} variant="ghost" className="ml-auto" onClick={back}><ArrowLeft />{compact ? "返回列表" : "返回当前创作"}</Button>
         </header>
         <div className="grid min-h-48 flex-1 grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden">
             {"status" in item ? <JobStatus task={item} detail /> : expired ? "成片已过期" : url ?
