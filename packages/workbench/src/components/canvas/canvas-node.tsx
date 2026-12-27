@@ -186,7 +186,9 @@ export const CanvasNode = React.memo(function CanvasNode({
     const resizeListeners = useRef<AbortController | null>(null);
     useEffect(() => () => resizeListeners.current?.abort(), []);
 
-    const handleResizeMouseDown = (event: React.MouseEvent, corner: ResizeCorner) => {
+    const handleResizeMouseDown = (event: React.PointerEvent, corner: ResizeCorner) => {
+        if (event.button !== 0) return;
+        const { pointerId } = event;
         event.stopPropagation();
         event.preventDefault();
         let keepRatio: boolean;
@@ -217,9 +219,14 @@ export const CanvasNode = React.memo(function CanvasNode({
             resizeRef.current.isResizing = false;
             onResizeEnd(data.id, event.type !== "pointerup");
         };
-        window.addEventListener("pointermove", handleResizeMove, { signal });
-        window.addEventListener("pointerup", finish, { signal });
-        window.addEventListener("pointercancel", finish, { signal });
+        const endPointer = (event: PointerEvent) => {
+            if (event.pointerId === pointerId) finish(event);
+        };
+        window.addEventListener("pointermove", event => {
+            if (event.pointerId === pointerId) handleResizeMove(event);
+        }, { signal });
+        window.addEventListener("pointerup", endPointer, { signal });
+        window.addEventListener("pointercancel", endPointer, { signal });
         window.addEventListener("pointerdown", finish, { signal, capture: true });
         window.addEventListener("blur", finish, { signal });
     };
@@ -400,7 +407,7 @@ function MissingPluginContent({ theme, type }: Pick<NodeContentRendererProps, "t
     );
 }
 
-function ResizeHandle({ corner, onMouseDown }: { corner: ResizeCorner; onMouseDown: (event: React.MouseEvent, corner: ResizeCorner) => void }) {
+function ResizeHandle({ corner, onMouseDown }: { corner: ResizeCorner; onMouseDown: (event: React.PointerEvent, corner: ResizeCorner) => void }) {
     const positionClass = {
         "top-left": "-left-[14px] -top-[14px] cursor-nwse-resize",
         "top-right": "-right-[14px] -top-[14px] cursor-nesw-resize",

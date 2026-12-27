@@ -728,11 +728,11 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         [selectNodeByEvent],
     );
 
-    const handleNodeMouseDown = useCallback((event: ReactMouseEvent, nodeId: string) => {
+    const handleNodeMouseDown = useCallback((event: ReactMouseEvent) => {
         event.stopPropagation();
-        // Capture already selected the node; this only starts dragging, with a fallback selection if capture did not run.
+        const nextSelected = pendingSelectionRef.current;
+        if (event.button !== 0 || gesturePointer.current === null || !nextSelected) return;
         const currentNodes = nodesRef.current;
-        const nextSelected = pendingSelectionRef.current ?? selectNodeByEvent(event, nodeId).nextSelected;
         pendingSelectionRef.current = null;
         const dragIds = new Set(nextSelected);
         currentNodes.forEach((node) => {
@@ -900,6 +900,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         (event: PointerEvent) => {
             if (gesturePointer.current !== event.pointerId) return;
             gesturePointer.current = null;
+            pendingSelectionRef.current = null;
             finishNodeDrag(event.clientX, event.clientY);
 
             selectionBoxRef.current = null;
@@ -1050,6 +1051,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const handleConnectStart = useCallback(
         (event: ReactPointerEvent, nodeId: string, handleType: "source" | "target") => {
             event.stopPropagation();
+            if (event.button !== 0) return;
             gesturePointer.current = event.pointerId;
             setMouseWorld(screenToCanvas(event.clientX, event.clientY));
             setConnecting({ nodeId, handleType });
