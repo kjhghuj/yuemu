@@ -1,10 +1,10 @@
 import { Bot, MessageSquare, MoveUpRight } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CanvasNodeContentProps, CanvasNodeDefinition, Position } from "@infinite-canvas/plugin-sdk";
 import { AnalysisProgress } from "../components/analysis-progress";
 import { consumeReview, matches, useAnalysis } from "../lib/analysis";
 import { DirectorConversation, DirectorPopover } from "../components/director-panel";
-import { NodeFrame } from "../components/node-frame";
+import { NodeFrame, QuickView } from "../components/node-frame";
 import { directorContext, generationInput } from "../lib/generation";
 import { save, errorMessage, read, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
@@ -13,6 +13,7 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
     useSyncExternalStore(ctx.subscribe, ctx.getSnapshot);
     const start = useRef<Position | null>(null);
     const { theme, node } = ctx;
+    const quick = useContext(QuickView);
     const request = generationInput(ctx);
     const openPlan = useRef<() => void>(null);
     const command = read<GeneratorData>(node).openReview;
@@ -41,7 +42,7 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
     if (node.type === TYPES.review) {
         const context = directorContext(request);
         return (
-            <NodeFrame ctx={ctx} icon={<Bot className="size-4" />} label={node.title}
+            <NodeFrame ctx={ctx} icon={<Bot className="size-4" />} label={quick ? "AI 导演" : node.title}
                 status={<span>{request.resolution} · {request.ratio}</span>}>
                 {writeError && <p role="alert" className="text-destructive">{writeError}</p>}
                 <DirectorConversation key={context} ctx={ctx} request={request} context={context}

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { QuickView } from "./node-frame";
+import { useContext, useState } from "react";
 import { Layers, RotateCw } from "lucide-react";
 import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -12,6 +13,7 @@ const labels = { queued: "排队中", running: "分析中", completed: "可审�
 export function AnalysisHistory({ ctx, analysis, onClose }: {
     ctx: CanvasNodeContext; analysis: ReturnType<typeof useAnalysis>; onClose: () => void;
 }) {
+    const quick = useContext(QuickView);
     const [selection, select] = useState("");
     const [confirm, setConfirm] = useState("");
     const [busy, setBusy] = useState(false);
@@ -56,10 +58,10 @@ export function AnalysisHistory({ ctx, analysis, onClose }: {
                         <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{segment.prompt}</p>
                     </article>)}
                 </div>
-                <p style={{ color: theme.node.muted }}>保留当前画布。新组需核对素材、重新预览并确认最新报价。</p>
-                <Button size="sm" disabled={busy} onClick={() => void run(true)}><Layers />恢复为新节点组</Button>
+                {!quick && <><p style={{ color: theme.node.muted }}>保留当前画布。新组需核对素材、重新预览并确认最新报价。</p>
+                <Button size="sm" disabled={busy} onClick={() => void run(true)}><Layers />恢复为新节点组</Button></>}
             </> : <AnalysisDetail key={task.id} task={task} theme={theme} error={errors[task.id]} />}
-            {!!failedShots(task).length && <>
+            {!quick && !!failedShots(task).length && <>
                 <p style={{ color: theme.node.muted }}>分镜写入新组的创作要求，可修改后重新预览。原组不变。</p>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(true)}><Layers />恢复为可编辑草稿</Button>
             </>}

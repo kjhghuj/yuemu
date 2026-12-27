@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { PanelsTopLeft } from "lucide-react";
 import { toast } from "sonner";
@@ -25,6 +26,7 @@ export default function QuickPage() {
 
 function Studio({ session }: { session: CanvasSession }) {
     const navigate = useNavigate();
+    const [actions, setActions] = useState<HTMLDivElement | null>(null);
     const { nodes, connections } = useSyncExternalStore(session.subscribe, session.getSnapshot);
     const theme = canvasThemes[useThemeStore(s => s.theme)];
     const host = useMemo<CanvasPluginHost>(() => ({
@@ -55,7 +57,7 @@ function Studio({ session }: { session: CanvasSession }) {
     const Products = productImages.Content!;
     const Settings = generator.Content!;
     const Director = review.Content!;
-    return <QuickView.Provider value={true}>
+    return <QuickView.Provider value={buttons => actions ? createPortal(buttons, actions) : buttons}>
         <div className="grid h-full min-w-[980px] grid-cols-[clamp(320px,25vw,395px)_minmax(0,1fr)_clamp(240px,21vw,360px)] grid-rows-[minmax(0,1fr)] border-t">
             <aside className="thin-scrollbar space-y-5 overflow-y-auto border-r px-5 py-5 xl:px-6">
                 <div className="flex items-center justify-between">
@@ -65,10 +67,11 @@ function Studio({ session }: { session: CanvasSession }) {
                 <div className="h-64"><Video ctx={context(flow.video)} /></div>
                 <div className="[&_.grid-cols-3]:grid-cols-4"><Products ctx={context(flow.images)} /></div>
                 <Settings ctx={context(flow.settings)} />
+                <div ref={setActions} className="sticky bottom-0 bg-background py-2 [&_button]:h-11 [&_button]:w-full [&_button]:text-sm" />
             </aside>
-            <main className="flex min-w-0 flex-col p-5 xl:p-7" style={{ background: theme.canvas.background }}>
+            <div className="flex min-w-0 flex-col p-5 xl:p-7" style={{ background: theme.canvas.background }}>
                 <Director ctx={context(flow.review)} />
-            </main>
+            </div>
             <aside className="border-l p-5"><Link to="/history">历史成片</Link></aside>
         </div>
     </QuickView.Provider>;

@@ -119,7 +119,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             </details> : advanced}
             {quick && <span className="font-semibold">创作要求</span>}
             {options && !valid && <p role="alert">{durationError || "请重新选择可用模型和支持的分辨率、比例。"}</p>}
-            <Textarea aria-label="创作要求" placeholder="输入创作要求" value={data.brief ?? ""} onChange={e => {
+            <Textarea aria-label="创作要求" placeholder={quick ? "如：突出保冷效果，展示户外使用场景" : "输入创作要求"} value={data.brief ?? ""} onChange={e => {
                 const brief = e.target.value;
                 const target = requestedLanguage(brief);
                 patch(target && target !== requestedLanguage(data.brief ?? "") ? { brief, language: target } : { brief });
@@ -131,11 +131,11 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                 + (estimate.saving ? " · 已省 " + formatFen(estimate.saving) : "") : "正在获取报价"}</p>}
         </fieldset>
         </NodeEditor>
-        {analysis.task && <div className="shrink-0">
+        {!quick && analysis.task && <div className="shrink-0">
             <AnalysisProgress compact task={analysis.task} theme={theme} error={analysis.errors[analysis.task.id]} />
             <Button variant="ghost" size="xs" className="w-full" onClick={() => void openReview(ctx, plans[0].id).catch(e => setError(errorMessage(e)))}>查看详情</Button>
         </div>}
-        {!analysis.running && <Button className={primaryAction} disabled={analysis.creating || busy || !valid} onClick={() => void generate()}>{busy ? "正在打开…" : currentDraft ? "查看提示词审核" : draft ? "按新设置重新分镜" : "生成提示词 · 免费"}</Button>}
+        {!quick && !analysis.running && <Button className={primaryAction} disabled={analysis.creating || busy || !valid} onClick={() => void generate()}>{busy ? "正在打开…" : currentDraft ? "查看提示词审核" : draft ? "按新设置重新分镜" : "生成提示词 · 免费"}</Button>}
     </NodeFrame>;
 }
 

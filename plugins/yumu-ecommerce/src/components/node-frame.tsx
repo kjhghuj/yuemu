@@ -7,7 +7,7 @@ import type { VideoJob } from "@infinite-canvas/yumu-client";
 import { JOB_STAGES } from "@infinite-canvas/yumu-client";
 import { Spinner } from "./asset-picker";
 
-export const QuickView = createContext(false);
+export const QuickView = createContext<null | ((actions: ReactNode) => ReactNode)>(null);
 
 type FrameProps = { ctx: CanvasNodeContext; icon: ReactNode; label: string; status?: ReactNode; children: ReactNode };
 
