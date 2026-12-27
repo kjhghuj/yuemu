@@ -3,7 +3,7 @@ import { api, formatFen, useAuthStore, type VideoOptions } from "@infinite-canva
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useVideoProjects } from "../../hooks/use-video-projects";
 import { useCompactLayout } from "../../hooks/use-compact-layout";
-import { Eclipse } from "./eclipse";
+import { Water } from "./water";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -64,9 +64,10 @@ export default function HomePage() {
         <>
             <section className="relative isolate overflow-clip bg-[#060914] text-white">
                 <div className="relative">
-                    <Eclipse />
+                    <Water />
                     <div className="flex h-[320px] flex-col items-center justify-center gap-5 px-4 pt-14 text-center drop-shadow-[0_2px_10px_#030619] sm:h-[360px] [@media(orientation:landscape)_and_(max-height:500px)]:h-auto [@media(orientation:landscape)_and_(max-height:500px)]:py-20">
-                        <h1 className="text-[clamp(2rem,5vw,4rem)] font-semibold tracking-wider" style={{ fontFamily: 'STKaiti, KaiTi, "Noto Serif SC", serif' }}>让商品成为主角</h1>
+                        <h1 className="bg-linear-to-b from-white via-white to-sky-200 bg-clip-text text-[clamp(2rem,5vw,4rem)] font-bold tracking-[0.1em] text-transparent"
+                            style={{ fontFamily: '"HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif', transform: "skewX(-7deg) scaleX(1.06)" }}>让商品成为主角</h1>
                         <p className="text-sm tracking-wide text-white/90">用商品实拍图制作<span className="inline-block">封面、副图、详情图和短片</span></p>
                     </div>
                 </div>
