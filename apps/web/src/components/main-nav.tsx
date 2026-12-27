@@ -12,15 +12,14 @@ const destinations = [
 /** 站点主导航：宽屏横向展示，窄屏收进抽屉。画布顶栏沿用画布的扁平按钮反馈。 */
 export function MainNav({ variant = "bar" }: { variant?: "bar" | "canvas" }) {
     const { pathname } = useLocation();
-    const links = variant === "canvas" ? destinations : [
-        pathname === "/" || !window.matchMedia("(min-width: 64rem)").matches ? { to: "/", title: "首页", icon: House } : { to: "/quick", title: "快速创作", icon: Sparkles },
-        ...destinations,
-    ];
-    const items = links.map(({ icon: Icon, ...link }) => ({
+    const home = { to: "/", title: "首页", icon: House };
+    const quick = { to: "/quick", title: "快速创作", icon: Sparkles };
+    const links = variant === "canvas" ? destinations : [pathname === "/" ? home : quick, ...destinations];
+    const items = (variant === "canvas" ? destinations : [home, quick, ...destinations]).map(({ icon: Icon, ...link }) => ({
         id: link.to,
         to: link.to,
         title: link.title,
-        active: pathname === link.to,
+        active: pathname === link.to || pathname.startsWith(link.to + "/"),
         label: <><Icon className="size-4" /><span>{link.title}</span></>,
     }));
     return (

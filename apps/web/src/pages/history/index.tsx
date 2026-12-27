@@ -1,7 +1,7 @@
 import { Download, Film, LoaderCircle, Play, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useReuseOutput } from "../../hooks/use-reuse-output";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
@@ -21,8 +21,6 @@ export default function HistoryPage() {
     const { list: outputs, refresh } = useOutputList();
     const hydrated = useCanvasStore((state) => state.hydrated);
     const projects = useCanvasStore((state) => state.projects);
-    const desktop = window.matchMedia("(min-width: 64rem)").matches;
-    const navigate = useNavigate();
     const { reuse, copying } = useReuseOutput();
     const [preview, setPreview] = useState<VideoOutput | null>(null);
     const [dedup, setDedup] = useState<VideoOutput | null>(null);
@@ -105,12 +103,12 @@ export default function HistoryPage() {
                                             type="button"
                                             size="sm"
                                             variant="outline"
-                                            disabled={!hydrated || copying || (desktop ? !output.can_reuse : !project)}
-                                            title={!desktop ? "打开原项目" : output.can_reuse ? "按生成时的方案创建独立草稿" : "缺少完整定稿，无法使用同款"}
-                                            onClick={() => desktop ? void reuse(output.output_id) : project && navigate(canvasPath(project.id))}
+                                            disabled={!hydrated || copying || !output.can_reuse}
+                                            title={output.can_reuse ? "按生成时的方案创建独立草稿" : "缺少完整定稿，无法使用同款"}
+                                            onClick={() => void reuse(output.output_id)}
                                         >
                                             <RefreshCw />
-                                            {desktop ? "使用同款" : "重新制作"}
+                                            使用同款
                                         </Button>
                                     </div>
                                 </div>
