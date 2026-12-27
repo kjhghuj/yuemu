@@ -3,7 +3,7 @@
 import localforage from "localforage";
 import { nanoid } from "nanoid";
 import type { AdminLog, AdminOverview, AdminSiteSettings, AdminTransaction, AdminUser, AdminVideoJob, DirectorInfo, Price, YumuAdminApi } from "../api/admin";
-import type { Asset, DirectorTask, Project, RedeemCode, Transaction, User, VideoJob, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet } from "../api/types";
+import type { Asset, OutputDraft, DirectorTask, Project, RedeemCode, Transaction, User, VideoJob, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet } from "../api/types";
 import { ApiError, type YumuApi } from "../api/http";
 import { isToday, JOB_STAGES, VIDEO_LANGUAGES, VIDEO_MARKETS, VIDEO_RATIOS, VIDEO_RESOLUTIONS } from "../constants";
 
@@ -14,6 +14,7 @@ type MockTransaction = Transaction & { owner: string };
 type MockOutput = VideoOutput & { owner: string; review: "pending" | "approved" | "rejected" };
 type MockQuote = { request: VideoQuoteRequest; quote: VideoQuote; userId: string; createdAt: number; used: boolean };
 type MockJob = {
+    draft?: OutputDraft;
     data: VideoJob;
     userId: string;
     idempotencyKey: string;
@@ -176,6 +177,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             }] };
     }
     const analyses = new Map<string, DirectorTask>();
+    const previews = new Map<string, OutputDraft>();
     const api: YumuApi = {
         async service<T>(path: string, body?: unknown): Promise<T> {
             await ready;
@@ -306,6 +308,9 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             const result = await mockPreview(input.request);
             const task: DirectorTask = { ...input, result, status: "completed", stage: "validate", version: 1,
                 parts: {}, message: null, created_at: now(), finished_at: now() };
+            const { brief, generator_brief, purposes } = input.source;
+            previews.set(result.preview_id, { request: input.request, source: { brief, generator_brief, purposes },
+                preview: result, prompts: result.segments.map(s => s.prompt), issue: null });
             analyses.set(input.id, task);
             return task;
         },
@@ -316,7 +321,10 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         async resumeAnalysis(id) { return analyses.get(id)!; },
         async revisePreview(_id, { prompts, ...body }) {
             const plan = await mockPreview(body);
-            return { ...plan, segments: plan.segments.map((segment, i) => ({ ...segment, prompt: prompts[i] })) };
+            const preview = { ...plan, segments: plan.segments.map((segment, i) => ({ ...segment, prompt: prompts[i] })) };
+            const draft = previews.get(_id) ?? Object.values(state.jobs).find(j => j.draft?.preview?.preview_id === _id)?.draft;
+            if (draft) previews.set(plan.preview_id, { ...draft, request: body, prompts, preview });
+            return preview;
         },
         async quoteVideo(request) {
             const { user, duration, seconds, model, video_mode, price } = await videoInputs(request);
@@ -354,11 +362,25 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             };
             addTransaction(user.id, "freeze", entry.quote.total_fen, "生成任务冻结", job.job_id);
             state.jobs[job.job_id] = {
-                data: job, userId: user.id, idempotencyKey, createdAt: Date.now(), settled: false, settledAt: null, totalFen: entry.quote.total_fen, costFen: Math.round(entry.quote.total_fen * COST_RATE),
+                draft: previews.get(previewId), data: job, userId: user.id, idempotencyKey, createdAt: Date.now(), settled: false, settledAt: null, totalFen: entry.quote.total_fen, costFen: Math.round(entry.quote.total_fen * COST_RATE),
                 videoAssetId: entry.request.video_asset_id, durationMs, resolution: entry.request.resolution, ratio: entry.request.ratio, segments,
             };
             save();
             return { ...job };
+        },
+        async reuseOutput(id, project) {
+            await ready;
+            const user = await currentUser();
+            const output = state.outputs[id];
+            if (!output || output.owner !== user.id || output.review === "rejected" || state.projects[project]?.owner !== user.id) {
+                fail(404, "作品或目标项目不可用");
+            }
+            const draft = state.jobs[output.job_id]?.draft;
+            if (!draft?.preview) fail(422, "该成片缺少完整方案");
+            const preview = { ...draft.preview, preview_id: nanoid(), estimated_fen: null };
+            const copy = { ...draft, preview, request: { ...draft.request, project_id: project } };
+            previews.set(preview.preview_id, copy);
+            return copy;
         },
         async listOpenJobs(projectId) {
             await ready;

@@ -16,6 +16,7 @@ import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { quickFlow } from "canvas-plugin-yumu-ecommerce/lib/quick";
 import { QuickView } from "canvas-plugin-yumu-ecommerce/components/node-frame";
 import { referenceVideo, productImages, generator, review } from "canvas-plugin-yumu-ecommerce/nodes/index";
+import { useReuseOutput } from "../../hooks/use-reuse-output";
 import { HistoryPreview, HistoryRail, type RecordItem } from "./history";
 import { ErrorView } from "../../components/state-views";
 
@@ -27,6 +28,7 @@ export default function QuickPage() {
 
 function Studio({ session }: { session: CanvasSession }) {
     const navigate = useNavigate();
+    const { reuse, copying } = useReuseOutput();
     const [selected, select] = useState<RecordItem>();
     const [actions, setActions] = useState<HTMLDivElement | null>(null);
     const { nodes, connections } = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -60,7 +62,7 @@ function Studio({ session }: { session: CanvasSession }) {
     const Settings = generator.Content!;
     const Director = review.Content!;
     return <QuickView.Provider value={buttons => actions ? createPortal(buttons, actions) : buttons}>
-        <div className="grid h-full min-w-[980px] grid-cols-[clamp(320px,25vw,395px)_minmax(0,1fr)_clamp(240px,21vw,360px)] grid-rows-[minmax(0,1fr)] border-t">
+        <div inert={copying} aria-busy={copying} className="grid h-full min-w-[980px] grid-cols-[clamp(320px,25vw,395px)_minmax(0,1fr)_clamp(240px,21vw,360px)] grid-rows-[minmax(0,1fr)] border-t">
             <aside className="thin-scrollbar space-y-5 overflow-y-auto border-r px-5 py-5 xl:px-6">
                 <div className="flex items-center justify-between">
                     <h1 className="text-lg font-semibold">创作设置</h1>
@@ -76,7 +78,7 @@ function Studio({ session }: { session: CanvasSession }) {
                 <div className={selected ? "hidden" : "min-h-0 flex-1"}>
                     <Director ctx={context(flow.review)} />
                 </div>
-                {selected && <HistoryPreview key={selected.job_id} item={selected} back={() => select(undefined)} />}
+                {selected && <HistoryPreview reuse={reuse} copying={copying} key={selected.job_id} item={selected} back={() => select(undefined)} />}
             </div>
             <HistoryRail project={session.projectId} selected={selected?.job_id} select={select} />
         </div>

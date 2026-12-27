@@ -1,6 +1,7 @@
 import { Download, Film, LoaderCircle, Play, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useReuseOutput } from "../../hooks/use-reuse-output";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
@@ -20,7 +21,7 @@ export default function HistoryPage() {
     const { list: outputs, refresh } = useOutputList();
     const hydrated = useCanvasStore((state) => state.hydrated);
     const projects = useCanvasStore((state) => state.projects);
-    const navigate = useNavigate();
+    const { reuse, copying } = useReuseOutput();
     const [preview, setPreview] = useState<VideoOutput | null>(null);
     const [dedup, setDedup] = useState<VideoOutput | null>(null);
     const url = useOutputUrl(preview?.output_id ?? null);
@@ -35,10 +36,6 @@ export default function HistoryPage() {
         } finally {
             setBusy(false);
         }
-    };
-    // 重新制作回到成片所属的项目：素材与参数都保存在画布上，确认报价后即可再次生成。
-    const remake = (output: VideoOutput) => {
-        if (output.project_id) navigate(canvasPath(output.project_id));
     };
 
     return (
@@ -106,12 +103,12 @@ export default function HistoryPage() {
                                             type="button"
                                             size="sm"
                                             variant="outline"
-                                            disabled={!output.project_id || (hydrated && !project)}
-                                            title={output.project_id && (!hydrated || project) ? "打开原项目，确认报价后再次生成" : "原项目已删除，无法重新制作"}
-                                            onClick={() => remake(output)}
+                                            disabled={!hydrated || copying}
+                                            title="按生成时的方案创建独立草稿"
+                                            onClick={() => void reuse(output.output_id)}
                                         >
                                             <RefreshCw />
-                                            重新制作
+                                            使用同款
                                         </Button>
                                     </div>
                                 </div>

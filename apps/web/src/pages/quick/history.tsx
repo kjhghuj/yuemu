@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ChevronRight, Download, Film, LoaderCircle, RefreshCw } from "lucide-react";
+import { CopyPlus, ArrowLeft, ChevronRight, Download, Film, LoaderCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { api, formatFen, JOB_ACTIVE, mockMode, useAuthStore, type VideoJob, type VideoOutput } from "@infinite-canvas/yumu-client";
@@ -106,7 +106,9 @@ export function HistoryRail({ project, selected, select }: {
     </aside>;
 }
 
-export function HistoryPreview({ item, back }: { item: RecordItem; back: () => void }) {
+export function HistoryPreview({ item, back, reuse, copying }: {
+    item: RecordItem; back: () => void; reuse: (id: string) => Promise<void>; copying: boolean;
+}) {
     const output = "cover_url" in item ? item : null;
     const expired = output && expiryOf(output).expired;
     const url = useOutputUrl(expired ? null : output?.output_id);
@@ -131,9 +133,12 @@ export function HistoryPreview({ item, back }: { item: RecordItem; back: () => v
                     try { await downloadOutput(output); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
                 }}><Download />下载原片</Button>
                 {!mockMode && <Button variant="outline" disabled={!!expired} onClick={() => setDedup(true)}>去重下载</Button>}
+                <Button variant="outline" disabled={copying} onClick={() => void reuse(output.output_id)}>
+                    <CopyPlus />{copying ? "正在创建草稿…" : "使用同款"}
+                </Button>
             </div>
             {dedup && <DedupDialog output={output} onClose={() => setDedup(false)} />}
         </>}
-        <p className="mt-3 rounded-xl border bg-background p-5 text-sm text-muted-foreground">AI 导演　历史预览仅供查看，返回当前创作可继续编辑。</p>
+        <p className="mt-3 rounded-xl border bg-background p-5 text-sm text-muted-foreground">AI 导演　历史预览仅供查看。使用同款后可在新草稿中修改方案。</p>
     </div>;
 }

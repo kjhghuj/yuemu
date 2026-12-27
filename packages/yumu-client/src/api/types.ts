@@ -91,6 +91,7 @@ export type DirectorInput = {
 };
 export type OutputDraft = {
     request: VideoQuoteRequest;
+    prompts: string[];
     source: Pick<DirectorInput["source"], "brief" | "generator_brief" | "purposes">;
     preview: DirectorPreview | null;
     issue: string | null;

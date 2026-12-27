@@ -15,10 +15,11 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 
 from app.api.errors import ApiError
-from app.api.videos import VideoQuoteInput
+from app.api.videos import VideoQuoteInput, available_models
 from app.auth.session import CurrentUser
 from app.billing.generation import generation_inputs, preview_inputs, video_price
-from app.database.models import DirectorCall, DirectorPreview, Project
+from app.database.models import DirectorCall, DirectorPlan, DirectorPreview, Order, Project, QuoteAsset, VideoOutput, VideoSegment
+from app.jobs.publication import output_details
 from app.database.session import DatabaseSession
 from app.director.drafts import PRODUCT_DIRECTION
 from app.director.instructions import is_text_edit, preserve_voice_request
@@ -30,7 +31,8 @@ from app.jobs.generate import DirectorServices, director_url
 from app.jobs.policy import GLM_MODEL, lock_catalog, missing_model_keys
 from app.jobs.queue import JOB_LIFETIME
 from app.jobs.settings import WorkerSettings
-from app.media.intake import MediaValidationError
+from app.media.intake import MediaValidationError, validate_source_video
+from app.media.reference import prepare_wan_reference
 from app.providers.glm import DirectorContentFiltered, DirectorRejected, DirectorResponseError, director_events
 from app.providers.wan3 import WanParameters
 from app.storage.oss import OssStorage, get_oss_storage
@@ -304,6 +306,91 @@ def save_preview(database, owner_id, body, config, data, duration_ms, *, commit=
         if commit:
             database.commit()
     return result
+
+
+def restore_references(storage, body, video, segments, mode):
+    missing = [s for s in segments if not storage.has_object(s["reference_key"])]
+    if not missing:
+        return
+    prefix = f"job-work/{body.project_id}/{uuid4()}"
+    with heavy.slot(heavy.PRIORITY_PAID), TemporaryDirectory(prefix="yumu-reuse-") as temp:
+        source = Path(temp) / str(video.id)
+        storage.download_object(video.object_key, source, video.size)
+        info = validate_source_video(source, mode)
+        for part in missing:
+            span = Segment(part["start_ms"], part["end_ms"], mode)
+            name = f"ref-{part['ordinal']}.mp4"
+            clip = prepare_wan_reference(source, info, span, Path(temp) / name)
+            part["reference_key"] = f"{prefix}/{name}"
+            storage.store_verified(part["reference_key"], clip.path, "video/mp4")
+
+
+@router.post("/reuse/{output_id}")
+def reuse_output(output_id: UUID, project_id: UUID, database: DatabaseSession, user: CurrentUser, storage: DirectorStorage):
+    row = database.execute(output_details().where(
+        VideoOutput.id == output_id, Order.owner_id == user.id, Order.status == "settled",
+        VideoOutput.review != "rejected",
+    )).one_or_none()
+    if not row or not database.scalar(select(Project.id).where(Project.id == project_id, Project.owner_id == user.id)):
+        raise ApiError(404, "REUSE_MISSING", "作品或目标项目不可用。")
+    _, job, quote = row
+    plan = database.get(DirectorPlan, job.id)
+    parts = list(database.scalars(select(VideoSegment).where(
+        VideoSegment.job_id == job.id,
+    ).order_by(VideoSegment.ordinal)))
+    ids = list(database.scalars(select(QuoteAsset.asset_id).where(
+        QuoteAsset.quote_id == quote.id,
+    ).order_by(QuoteAsset.position)))
+    if not plan or "creation" not in plan.outline or len(parts) != job.total_segments or not all(s.prompt for s in parts):
+        raise ApiError(422, "PLAN_MISSING", "这条作品没有完整定稿，无法使用同款。")
+    choices = {(role, route): item.value for role, route, item in available_models(database)}
+
+    def choice(role):
+        group, _, model = quote.routing["routes"][role]
+        return choices.get((role, f"{group}::{model}"), "")
+
+    body = VideoQuoteInput(
+        project_id=project_id, video_asset_id=ids[0], image_asset_ids=ids[1:], market=quote.market,
+        language=quote.language, resolution=quote.resolution, ratio=quote.ratio, brief=quote.brief,
+        director_choice=choice("glm"), video_choice=choice("wan"),
+    )
+    draft = dict(request=body, source=plan.outline["creation"], prompts=[s.prompt for s in parts],
+                 preview=None, issue=None)
+    if not body.director_choice or not body.video_choice:
+        return {**draft, "issue": "原模型已下架，请选择可用模型并重新确认方案。"}
+    segments = [{key: getattr(s, key) for key in (
+        "ordinal", "start_ms", "end_ms", "reference_key", "prompt", "voiceover", "edit_spec",
+    )} for s in parts]
+    data = {"outline": plan.outline, "segments": segments}
+    try:
+        config, assets = generation_inputs(database, user.id, project_id, ids, body.resolution, body.market,
+                                           body.language, body.selection(database))
+        if config["video_mode"] != quote.video_mode or config["display"] != quote.model_id:
+            return {**draft, "issue": "模型规格已变更，请核对后重新分镜。"}
+        # 下载和转码期间不持有项目、素材行锁。写入前重新核对归属和可用性。
+        owner = user.id
+        mode = quote.video_mode
+        video = assets[0]
+        database.expunge(video)
+        database.commit()
+        restore_references(storage, body, video, segments, mode)
+        if not database.scalar(output_details().where(
+            VideoOutput.id == output_id, Order.owner_id == owner, Order.status == "settled",
+            VideoOutput.review != "rejected",
+        )):
+            raise ApiError(404, "REUSE_MISSING", "作品不可用。")
+        current, assets = generation_inputs(database, owner, project_id, ids, body.resolution, body.market,
+                                            body.language, body.selection(database))
+        if current["video_mode"] != mode or current["display"] != config["display"]:
+            return {**draft, "issue": "模型规格已变更，请核对后重新分镜。"}
+        draft["preview"] = save_preview(database, owner, body, current, data, assets[0].duration_ms)
+    except MediaValidationError as error:
+        raise ApiError(422, "REFERENCE_INVALID", "无法恢复参考片，请核对原视频。") from error
+    except ApiError as error:
+        if error.status_code not in (409, 422):
+            raise
+        draft["issue"] = error.detail.message
+    return draft
 
 
 class Revision(VideoQuoteInput):

@@ -1,6 +1,6 @@
 // 后端接口统一入口：所有请求带 /api/v1 前缀，已登录时附带令牌。
 import type { YumuAdminApi } from "./admin";
-import type { DirectorInput, DirectorTask, DirectorPreview, DirectorReply, DirectorTurn } from "./types";
+import type { OutputDraft, DirectorInput, DirectorTask, DirectorPreview, DirectorReply, DirectorTurn } from "./types";
 import type {
     Asset, Project, RechargeProduct, SiteSettings, Transaction, User, VideoExport, VideoJob, VideoOptions, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet,
 } from "./types";
@@ -76,6 +76,7 @@ export type YumuApi = {
     resumeAnalysis(id: string, version: number): Promise<DirectorTask>;
     createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
+    reuseOutput(id: string, project: string): Promise<OutputDraft>;
     listOpenJobs(projectId?: string): Promise<VideoJob[]>;
     listOutputs(): Promise<VideoOutput[]>;
     startOutputVariant(id: string): Promise<VideoExport>;
@@ -203,6 +204,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
             quote_id: quoteId, idempotency_key: idempotencyKey, preview_id: previewId,
         }),
         getJob: (id) => request("GET", `/videos/jobs/${param(id)}`),
+        reuseOutput: (id, project) => request("POST", "/videos/director/reuse/" + param(id) + "?project_id=" + param(project)),
         listOpenJobs: project => request("GET", "/videos/jobs" + (project ? "?project_id=" + param(project) : "")),
         listOutputs: () => request("GET", "/videos/outputs"),
         startOutputVariant: (id) => request("POST", `/videos/outputs/${param(id)}/variant`),
