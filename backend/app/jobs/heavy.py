@@ -155,7 +155,7 @@ class HeavyPermit:
             self._mark_lost("无法连接重型名额协调数据库。")
             raise self._error() from error
 
-    def _acquire(self) -> None:
+    def _acquire(self) -> bool:
         conn = self._connect()
         self._conn = conn
         self._backend_pid = conn.info.backend_pid
@@ -166,6 +166,10 @@ class HeavyPermit:
                     with conn.cursor() as cursor:
                         cursor.execute("SELECT pg_try_advisory_lock(%s)", (HEAVY_LOCK,))
                         acquired = bool(cursor.fetchone()[0])
+                # API 可能正占用数据库锁。等待期间到达的高优先级任务先行。
+                with self.gate._cv:
+                    if self.gate._waiters[0].priority < self.priority:
+                        return False
                 if acquired:
                     break
                 time.sleep(_LOCK_RETRY_SECONDS)
@@ -178,6 +182,7 @@ class HeavyPermit:
         monitor = threading.Thread(target=self._monitor_loop, name="heavy-slot-monitor", daemon=True)
         self._monitor = monitor
         monitor.start()
+        return True
 
     def _monitor_loop(self) -> None:
         while not self._stop.wait(_MONITOR_SECONDS):
@@ -344,14 +349,20 @@ class HeavyGate:
             self._waiters.sort(key=lambda item: (item.priority, item.seq))
             self._cv.notify_all()
         try:
-            with self._cv:
-                while self._owner is not None or not self._waiters or self._waiters[0] is not ticket:
-                    self._cv.wait()
-                self._owner = ticket
-                self._waiters.remove(ticket)
-            permit = HeavyPermit(self, ticket)
+            while True:
+                with self._cv:
+                    while self._owner is not None or self._waiters[0] is not ticket:
+                        self._cv.wait()
+                    self._owner = ticket
+                permit = HeavyPermit(self, ticket)
+                if permit._acquire():
+                    break
+                # 关闭连接也会释放刚取得的会话锁，保留原排队顺序。
+                permit._close()
+                with self._cv:
+                    self._owner = None
+                    self._cv.notify_all()
             _local.permit = permit
-            permit._acquire()
             try:
                 yield permit
             except BaseException as error:

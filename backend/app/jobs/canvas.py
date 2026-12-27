@@ -112,9 +112,10 @@ def execute(run, services, token, confirm_submission):
 
     if not outputs or kind == "image" and len(outputs) != params["count"]:
         raise ValueError("渠道产物数量与请求不符。")
-    media = [relay.read_output(item) for item in outputs]
-    with heavy.slot(heavy.PRIORITY_PAID):
-        results = [save_output(storage, run.owner_id, kind, data, mime) for data, mime in media]
+    results = []
+    for item in outputs:
+        with heavy.slot(heavy.PRIORITY_PAID):
+            results.append(save_output(storage, run.owner_id, kind, *relay.read_output(item)))
     return results if kind == "image" else results[0]
 
 

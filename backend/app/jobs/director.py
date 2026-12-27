@@ -16,6 +16,7 @@ from app.api.videos import VideoQuoteInput
 from app.database.models import Asset, DirectorCall, DirectorTask, Project
 from app.director.drafts import DirectorSettings
 from app.jobs.generate import prepare_plan_media
+from app.jobs.heavy import HeavySlotLost
 from app.jobs.policy import channel_token, lock_catalog, model_key, route_active
 from app.jobs.queue import LeaseLost
 from app.jobs.segments import plan_data
@@ -179,7 +180,7 @@ class AnalysisProgress:
     def execute(self, storage, settings):
         try:
             self.process(storage, settings)
-        except (LeaseLost, SQLAlchemyError):
+        except (LeaseLost, HeavySlotLost, SQLAlchemyError):
             raise
         except Exception as error:
             logger.warning("导演任务 %s 中断，异常类型 %s", self.task_id, type(error).__name__)
@@ -207,7 +208,7 @@ def run_director_tasks(engine, storage, settings, stopped):
                     done.set()
                     heartbeat.join()
                 continue
-        except LeaseLost:
+        except (LeaseLost, HeavySlotLost):
             continue
         except Exception as error:
             logger.error("导演调度异常 %s", type(error).__name__)
