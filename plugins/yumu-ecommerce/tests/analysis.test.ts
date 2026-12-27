@@ -81,6 +81,27 @@ test("重复点击只创建一次，先展开审核并保存编号，迟到的�
     assert.equal(matches(ctx, task), false);
 });
 
+test("校验失败的分镜只恢复为新组创作要求，不携带定稿或自动禁用口播", async t => {
+    const { ctx, nodes } = canvas();
+    await startAnalysis(ctx, "r", "慢推", true);
+    const task = await start.mock.calls.at(-1)!.result!;
+    task.status = "failed";
+    task.stage = "validate";
+    task.source.generator_brief = "创作马来语字幕，女声朗读字幕";
+    task.source.brief = task.source.generator_brief + "\n不生成口播，保留环境音。";
+    task.parts = { "draft:1": { stage: "draft", ordinal: 1, attempt: 1, complete: true,
+        shots: [{ start_ms: 0, end_ms: 1000, direction: "手持手机", replacement: "替换为紫色挂绳" }] } };
+    Object.defineProperty(globalThis, "document", { configurable: true, value: { querySelector: () => null } });
+    t.after(() => Reflect.deleteProperty(globalThis, "document"));
+    await restoreAnalysis(ctx, task);
+    const input = generationInput(ctx, nodes[7].id);
+    assert.equal(input.language, "ms");
+    assert.match(input.brief, /紫色挂绳/);
+    assert.doesNotMatch(input.brief, /不生成口播/);
+    assert.equal(read<GeneratorData>(nodes[7]).director, undefined);
+    assert.equal(read<GeneratorData>(nodes[2]).brief, "慢推");
+});
+
 test("恢复新组保留顺序、用途和原稿，缺失主图时不提交辅图", async t => {
     const { ctx, nodes, edges, transact } = canvas();
     await startAnalysis(ctx, "r", "慢推", true);

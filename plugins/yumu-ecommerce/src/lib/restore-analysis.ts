@@ -1,12 +1,22 @@
 import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import type { DirectorTask } from "@infinite-canvas/yumu-client";
 import { listAssets } from "./assets";
-import { directorContext, generationSettings, imageNotes } from "./generation";
+import { directorContext, generationSettings, imageNotes, requestedLanguage } from "./generation";
 import { write, type GeneratorData, type ProductImagesData, type ReferenceVideoData } from "./node-data";
+
+export function failedShots(task: DirectorTask) {
+    if (task.status !== "failed" || task.stage !== "validate") return [];
+    return Object.values(task.parts)
+        .filter(part => part.stage === "draft" && part.complete)
+        .sort((a, b) => a.ordinal - b.ordinal)
+        .flatMap(part => (part.shots ?? []).filter(s => s.direction && s.replacement).map((s, i) =>
+            `第${part.ordinal}段镜头${i + 1}（段内 ${s.start_ms}–${s.end_ms} ms）${s.direction}\n${s.replacement}`));
+}
 
 export async function restoreAnalysis(ctx: CanvasNodeContext, task: DirectorTask) {
     const { request, source, result } = task;
-    if (task.status !== "completed" || !result?.preview_id) throw new Error("仅可恢复已校验的完整分镜。");
+    const shots = failedShots(task);
+    if (!shots.length && (task.status !== "completed" || !result?.preview_id)) throw new Error("当前分析没有可恢复的分镜。");
     const { signal } = ctx.scope;
     const [{ insertGroup }, assets] = await Promise.all([import("../commands/add-group"), listAssets(true)]);
     signal.throwIfAborted();
@@ -21,8 +31,12 @@ export async function restoreAnalysis(ctx: CanvasNodeContext, task: DirectorTask
             : { lid: crypto.randomUUID(), purpose, error: "原图已失效，请补齐并核对顺序" };
     });
     const { market, language, resolution, ratio } = request;
+    const original = source.generator_brief.trim();
+    const brief = source.brief === original + "\n不生成口播，保留环境音。" ? original : source.brief;
     const settings = {
-        market, language, resolution, ratio, brief: source.generator_brief,
+        market, resolution, ratio,
+        language: shots.length ? requestedLanguage(brief) ?? language : language,
+        brief: shots.length ? [brief, "以下为待复核的分镜草稿，以创作要求和实际素材为准。", ...shots].join("\n") : source.generator_brief,
         directorChoice: request.director_choice, videoChoice: request.video_choice,
     };
     const context = directorContext({ ...request, ...generationSettings(settings), imageNotes: imageNotes(images) });
@@ -33,6 +47,7 @@ export async function restoreAnalysis(ctx: CanvasNodeContext, task: DirectorTask
         } : { error: "参考视频已失效，请重新上传" });
         products.metadata = write<ProductImagesData>(products, { images });
         generator.metadata = write<GeneratorData>(generator, settings);
+        if (shots.length || !result?.preview_id) return;
         review.metadata = write<GeneratorData>(review, {
             director: {
                 context, messages: [], brief: source.brief, restored: true, revised: true,
