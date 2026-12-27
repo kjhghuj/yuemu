@@ -20,7 +20,7 @@ export function CanvasToolbarContent({ target, items: defaults, showLabels }: { 
             onClick={() => execute(item)}
         >
             {item.icon ?? <Puzzle />}
-            {(item.showLabel ?? showLabels) ? <span>{item.title}</span> : null}
+            {(item.showLabel ?? showLabels) ? <span className={target.location === "canvas.toolbar" ? "max-md:sr-only" : undefined}>{item.title}</span> : null}
         </button>;
         return <Tooltip key={item.id}>
             <TooltipTrigger asChild data-canvas-no-zoom>

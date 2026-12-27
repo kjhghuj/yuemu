@@ -133,6 +133,10 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
         const target = event.target;
         if (event.pointerType !== "touch" || !(target instanceof Element) || !event.currentTarget.contains(target)) return;
         if (target.closest(navigationBoundary + ",[data-node-panel],[data-connection-create-menu],input,textarea,select")) return;
+        if (event.isPrimary) {
+            touches.current.clear();
+            pinch.current = null;
+        }
         touches.current.set(event.pointerId, event.nativeEvent);
         if (touches.current.size < 2) return;
         event.stopPropagation();
@@ -236,12 +240,12 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
         };
 
         window.addEventListener("pointermove", handlePointerMove);
-        window.addEventListener("pointerup", handlePointerUp);
-        window.addEventListener("pointercancel", handlePointerUp);
+        window.addEventListener("pointerup", handlePointerUp, true);
+        window.addEventListener("pointercancel", handlePointerUp, true);
         return () => {
             window.removeEventListener("pointermove", handlePointerMove);
-            window.removeEventListener("pointerup", handlePointerUp);
-            window.removeEventListener("pointercancel", handlePointerUp);
+            window.removeEventListener("pointerup", handlePointerUp, true);
+            window.removeEventListener("pointercancel", handlePointerUp, true);
             document.body.style.cursor = "";
         };
     }, [onCanvasDeselect, onViewportChange]);
