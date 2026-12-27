@@ -283,8 +283,10 @@ def create_video_job(
 
 @router.get("/jobs")
 def list_open_video_jobs(response: Response, database: DatabaseSession, user: CurrentUser,
-                         project_id: UUID | None = None) -> list[VideoJobResponse]:
+                         project_id: UUID | None = None, active_only: bool = False) -> list[VideoJobResponse]:
     query = job_details().where(Order.owner_id == user.id, VideoJob.status != "completed")
+    if active_only:
+        query = query.where(VideoJob.status.in_(("queued", "generating", "review")))
     if project_id:
         query = query.where(Quote.project_id == project_id)
     response.headers["Cache-Control"] = "no-store"
@@ -308,13 +310,17 @@ def get_video_job(job_id: UUID, response: Response, database: DatabaseSession, u
 })
 def list_video_outputs(
     response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage,
+    project_id: UUID | None = None,
 ) -> list[VideoOutputResponse]:
-    rows = database.execute(
+    query = (
         output_details().outerjoin(DirectorPlan, DirectorPlan.job_id == VideoJob.id)
         .add_columns(DirectorPlan.outline["creation"].is_not(None))
         .where(Order.owner_id == user.id, Order.status == "settled", VideoOutput.review != "rejected")
         .order_by(VideoOutput.created_at.desc(), VideoOutput.id.desc())
     )
+    if project_id:
+        query = query.where(Quote.project_id == project_id)
+    rows = database.execute(query)
     now = datetime.now(UTC)
     response.headers["Cache-Control"] = "no-store"
     return [VideoOutputResponse(

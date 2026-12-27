@@ -403,11 +403,11 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             if (!entry || entry.userId !== user.id) fail(404, "任务不存在");
             return { ...(await advance(entry)) };
         },
-        async listOutputs() {
+        async listOutputs(projectId) {
             await ready;
             const userId = (await currentUser()).id;
             await settleDue();
-            return owned(state.outputs, userId).filter((item) => item.review !== "rejected")
+            return owned(state.outputs, userId).filter(item => item.review !== "rejected" && (!projectId || item.project_id === projectId))
                 .map(({ owner: _owner, review: _review, ...output }) => ({ ...output, can_reuse: !!state.jobs[output.job_id]?.draft })).sort((a, b) => b.created_at.localeCompare(a.created_at));
         },
         async startOutputVariant() { throw new ApiError(503, "演示模式不提供视频转码，请下载原视频。"); },

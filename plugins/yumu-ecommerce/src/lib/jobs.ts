@@ -98,6 +98,8 @@ function getEntry(id: string, job?: VideoJob) {
     return entry;
 }
 
+export const isWatchedJob = (id: string) => !!entries.get(id)?.watching;
+
 export function watchJob(job: VideoJob) {
     if (JOB_ACTIVE.includes(job.status)) getEntry(job.job_id, job);
     window.dispatchEvent(new Event("yumu:jobs-changed"));

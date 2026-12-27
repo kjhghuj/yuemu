@@ -3,9 +3,9 @@ import { Link } from "react-router-dom";
 import { CopyPlus, ArrowLeft, ChevronRight, Download, Film, LoaderCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
-import { api, formatFen, JOB_ACTIVE, mockMode, useAuthStore, type VideoJob, type VideoOutput } from "@infinite-canvas/yumu-client";
+import { api, formatFen, JOB_ACTIVE, JOB_POLL_MS, mockMode, useAuthStore, type VideoJob, type VideoOutput } from "@infinite-canvas/yumu-client";
 import { DedupDialog } from "canvas-plugin-yumu-ecommerce/components/dedup-dialog";
-import { useJob } from "canvas-plugin-yumu-ecommerce/lib/jobs";
+import { isWatchedJob, useJob } from "canvas-plugin-yumu-ecommerce/lib/jobs";
 import { formatDuration } from "canvas-plugin-yumu-ecommerce/lib/media";
 import { downloadOutput, expiryOf, useOutputUrl } from "canvas-plugin-yumu-ecommerce/lib/outputs";
 import { errorMessage } from "canvas-plugin-yumu-ecommerce/lib/node-data";
@@ -15,8 +15,13 @@ const day = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium" });
 const time = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" });
 const labels = { queued: "排队中", generating: "生成中", failed: "生成失败", closed: "已关闭", review: "核账中", completed: "已完成" };
 
+// 已提交并跟踪的任务沿用结果节点订阅，历史中的其他活跃任务共用一次查询。
+function batchJob(item: RecordItem): item is VideoJob {
+    return !mockMode && "status" in item && JOB_ACTIVE.includes(item.status) && !isWatchedJob(item.job_id);
+}
+
 function JobStatus({ task, detail = false }: { task: VideoJob; detail?: boolean }) {
-    const { job, error } = useJob(JOB_ACTIVE.includes(task.status) ? task.job_id : null);
+    const { job, error } = useJob(JOB_ACTIVE.includes(task.status) && !batchJob(task) ? task.job_id : null);
     const current = job ?? task;
     return <div className="flex flex-col items-center gap-2 px-2 text-center text-sm">
         {JOB_ACTIVE.includes(current.status) && <LoaderCircle className="size-5 animate-spin" />}
@@ -41,7 +46,8 @@ export function HistoryRail({ project, selected, select }: {
         const id = ++revision.current;
         try {
             const jobs = await api.listOpenJobs(local ? project : undefined);
-            const outputs = await api.listOutputs();
+            if (revision.current !== id) return;
+            const outputs = await api.listOutputs(local ? project : undefined);
             if (revision.current !== id) return;
             const items = new Map<string, RecordItem>();
             for (const item of [...jobs, ...outputs]) {
@@ -66,6 +72,32 @@ export function HistoryRail({ project, selected, select }: {
     useEffect(() => {
         if (rows && selected) select(rows.find(item => item.job_id === selected));
     }, [rows, selected, select]);
+    useEffect(() => {
+        const snapshot = rows;
+        if (!snapshot?.some(batchJob)) return;
+        let active = true;
+        let timer: number;
+        const poll = async () => {
+            const id = revision.current;
+            try {
+                const jobs = await api.listOpenJobs(local ? project : undefined, true);
+                if (!active) return;
+                if (revision.current === id) {
+                    const current = new Map(jobs.map(job => [job.job_id, job]));
+                    if (snapshot.some(row => batchJob(row) && !current.has(row.job_id))) {
+                        await refresh();
+                    } else {
+                        setFailed(false);
+                        setRows(snapshot.map(row => current.get(row.job_id) ?? row));
+                        return;
+                    }
+                }
+            } catch { if (active && revision.current === id) setFailed(true); }
+            if (active) timer = window.setTimeout(poll, JOB_POLL_MS);
+        };
+        timer = window.setTimeout(poll, JOB_POLL_MS);
+        return () => { active = false; window.clearTimeout(timer); };
+    }, [rows, local, project, refresh]);
     const today = day.format(new Date());
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);

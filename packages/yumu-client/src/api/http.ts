@@ -77,8 +77,8 @@ export type YumuApi = {
     createJob(quoteId: string, idempotencyKey: string, previewId?: string | null, recoverOnly?: boolean): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
     reuseOutput(id: string, project: string): Promise<OutputDraft>;
-    listOpenJobs(projectId?: string): Promise<VideoJob[]>;
-    listOutputs(): Promise<VideoOutput[]>;
+    listOpenJobs(projectId?: string, activeOnly?: boolean): Promise<VideoJob[]>;
+    listOutputs(project?: string): Promise<VideoOutput[]>;
     startOutputVariant(id: string): Promise<VideoExport>;
     getOutputVariant(taskId: string): Promise<VideoExport>;
     outputExportDownloadUrl(taskId: string): Promise<string>;
@@ -205,8 +205,13 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         }),
         getJob: (id) => request("GET", `/videos/jobs/${param(id)}`),
         reuseOutput: (id, project) => request("POST", "/videos/director/reuse/" + param(id) + "?project_id=" + param(project)),
-        listOpenJobs: project => request("GET", "/videos/jobs" + (project ? "?project_id=" + param(project) : "")),
-        listOutputs: () => request("GET", "/videos/outputs"),
+        listOpenJobs: (project, activeOnly) => {
+            const query = new URLSearchParams();
+            if (project) query.set("project_id", project);
+            if (activeOnly) query.set("active_only", "true");
+            return request("GET", "/videos/jobs" + (query.size ? "?" + query : ""));
+        },
+        listOutputs: project => request("GET", "/videos/outputs" + (project ? "?project_id=" + param(project) : "")),
         startOutputVariant: (id) => request("POST", `/videos/outputs/${param(id)}/variant`),
         getOutputVariant: (taskId) => request("GET", `/videos/exports/${param(taskId)}`),
         outputExportDownloadUrl: async (taskId) => (await request<{ url: string }>("GET", `/videos/exports/${param(taskId)}/download`)).url,
