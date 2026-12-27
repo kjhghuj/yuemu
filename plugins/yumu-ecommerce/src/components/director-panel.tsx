@@ -281,7 +281,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                 }
                 if (!quote.can_generate) throw new Error(`余额不足，当前可用 ${formatFen(quote.available_balance_fen)}，请先充值。`);
                 await startJob(ctx, ctx.node.id, quote, draft);
-                setNotice(quick ? "已提交，请在右侧历史成片查看进度。" : "已提交到后台，进度见结果节点。可以继续制作下一条视频。");
+                setNotice(quick ? "已提交，请在历史成片查看进度。" : "已提交到后台，进度见结果节点。可以继续制作下一条视频。");
                 return;
             }
             if (action === "next") {
@@ -538,7 +538,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                             </details>}
                             {inline ? <>
                                 {quick && !preview && !draft.messages.length && !data.director?.preview && !data.director?.restored ? <QuickReference id={request.video_asset_id} ready={assetReady} /> : !preview && <p className="whitespace-pre-wrap break-words leading-5" style={{ color: theme.node.muted }}>
-                                    {!assetReady ? (quick ? "请在左侧上传参考视频和商品图片，再填写创作要求。" : "请先连接创作设置、参考视频和商品图。") : creativeBrief || "请在创作设置中填写要求，或与导演对话。"}
+                                    {!assetReady ? (quick ? "请在创作设置中上传参考视频和商品图片，再填写创作要求。" : "请先连接创作设置、参考视频和商品图。") : creativeBrief || "请在创作设置中填写要求，或与导演对话。"}
                                 </p>}
                                 {!!message && <p>请先发送或清空对话草稿。</p>}
                             </> : <>

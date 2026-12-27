@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { PanelsTopLeft } from "lucide-react";
+import { ArrowRight, PanelsTopLeft } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import type { CanvasPluginHost } from "@infinite-canvas/plugin-sdk";
@@ -26,14 +26,24 @@ export default function QuickPage() {
     return <CanvasPage Editor={Studio} />;
 }
 
+const sections = ["创作设置", "AI 导演", "历史成片"] as const;
+
 function Studio({ session }: { session: CanvasSession }) {
     const navigate = useNavigate();
     const { reuse, copying } = useReuseOutput();
     const [selected, select] = useState<RecordItem>();
-    const editor = useRef<HTMLDivElement>(null);
+    const [section, setSection] = useState<typeof sections[number]>("创作设置");
+    const studio = useRef<HTMLDivElement>(null);
+    const directorButton = useRef<HTMLButtonElement>(null);
     useLayoutEffect(() => {
-        if (selected) editor.current?.querySelectorAll("video, audio").forEach(media => (media as HTMLMediaElement).pause());
-    }, [selected]);
+        const layout = window.matchMedia("(min-width: 64rem)");
+        const pauseHidden = () => studio.current?.querySelectorAll<HTMLMediaElement>("video, audio").forEach(media => {
+            if (!media.getClientRects().length) media.pause();
+        });
+        pauseHidden();
+        layout.addEventListener("change", pauseHidden);
+        return () => layout.removeEventListener("change", pauseHidden);
+    }, [section, selected?.job_id]);
     const [actions, setActions] = useState<HTMLDivElement | null>(null);
     const { nodes, connections } = useSyncExternalStore(session.subscribe, session.getSnapshot);
     const theme = canvasThemes[useThemeStore(s => s.theme)];
@@ -66,27 +76,44 @@ function Studio({ session }: { session: CanvasSession }) {
     const Settings = generator.Content!;
     const Director = review.Content!;
     return <QuickView.Provider value={buttons => actions ? createPortal(buttons, actions) : buttons}>
-        <div inert={copying} aria-busy={copying} className="grid h-full min-w-[980px] grid-cols-[clamp(320px,25vw,395px)_minmax(0,1fr)_clamp(240px,21vw,360px)] grid-rows-[minmax(0,1fr)] border-t">
-            <aside className="flex min-h-0 flex-col border-r">
-                <div className="thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 xl:px-6">
+        <div ref={studio} inert={copying} aria-busy={copying} className="grid h-full grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] border-t lg:grid-cols-[clamp(320px,25vw,395px)_minmax(0,1fr)_clamp(240px,21vw,360px)] lg:grid-rows-[minmax(0,1fr)]">
+            <nav aria-label="快速创作" className="grid grid-cols-3 border-b lg:hidden">
+                {sections.map(name => <Button key={name} variant="ghost" ref={name === "AI 导演" ? directorButton : undefined}
+                    aria-pressed={(selected ? "历史成片" : section) === name}
+                    className="h-11 rounded-none border-b-2 border-transparent text-muted-foreground aria-pressed:border-brand aria-pressed:text-brand"
+                    onClick={() => { select(undefined); setSection(name); }}>{name}</Button>)}
+            </nav>
+            <aside className="contents lg:flex lg:min-h-0 lg:flex-col lg:border-r">
+                <div className={`thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 lg:px-5 xl:px-6 ${selected || section !== "创作设置" ? "max-lg:hidden" : ""}`}>
                     <div className="flex items-center justify-between">
                         <h1 className="text-lg font-semibold">创作设置</h1>
                         <Button size="sm" variant="ghost" onClick={() => void openCanvas()}><PanelsTopLeft />专业画布</Button>
                     </div>
                     <div className="h-56"><Video ctx={context(flow.video)} /></div>
-                    <div className="[&_.grid-cols-3]:grid-cols-4"><Products ctx={context(flow.images)} /></div>
+                    <div className="sm:[&_.grid-cols-3]:grid-cols-4"><Products ctx={context(flow.images)} /></div>
                     <div><Settings ctx={context(flow.settings)} /></div>
                 </div>
-                {selected && <Button className="mx-5 my-4" variant="outline" onClick={() => select(undefined)}>返回当前创作</Button>}
-                <div hidden={!!selected} ref={setActions} className="shrink-0 bg-background px-5 pb-4 xl:px-6 [&_button]:h-11 [&_button]:w-full [&_button]:text-sm" />
+                {!selected && section === "创作设置" && <Button className="mx-4 my-2 h-11 lg:hidden" onClick={() => {
+                    setSection("AI 导演");
+                    directorButton.current?.focus();
+                }}>
+                    下一步，进入 AI 导演<ArrowRight />
+                </Button>}
+                {selected && <Button className="mx-5 my-4 max-lg:hidden" variant="outline" onClick={() => select(undefined)}>返回当前创作</Button>}
+                <div hidden={!!selected} ref={setActions} className={`row-start-3 max-h-[40dvh] shrink-0 overflow-y-auto bg-background px-4 pb-3 empty:hidden lg:px-5 lg:pb-4 xl:px-6 [&_button]:h-11 [&_button]:w-full [&_button]:text-sm ${section !== "AI 导演" ? "max-lg:hidden" : ""}`} />
             </aside>
-            <div className="flex min-w-0 flex-col p-5 xl:p-7" style={{ background: theme.canvas.background }}>
-                <div ref={editor} inert={!!selected} className={selected ? "hidden" : "min-h-0 flex-1"}>
+            <div className={`flex min-h-0 min-w-0 flex-col p-3 lg:p-5 xl:p-7 ${!selected && section !== "AI 导演" ? "max-lg:hidden" : ""}`} style={{ background: theme.canvas.background }}>
+                <div inert={!!selected} className={selected ? "hidden" : "min-h-0 flex-1"}>
                     <Director ctx={context(flow.review)} />
                 </div>
-                {selected && <HistoryPreview reuse={reuse} copying={copying} key={selected.job_id} item={selected} back={() => select(undefined)} />}
+                {selected && <HistoryPreview reuse={reuse} copying={copying} key={selected.job_id} item={selected} back={() => {
+                    setSection("历史成片");
+                    select(undefined);
+                }} />}
             </div>
-            <HistoryRail project={session.projectId} selected={selected?.job_id} select={select} />
+            <div className={selected || section !== "历史成片" ? "hidden lg:contents" : "contents"}>
+                <HistoryRail project={session.projectId} selected={selected?.job_id} select={select} />
+            </div>
         </div>
     </QuickView.Provider>;
 }

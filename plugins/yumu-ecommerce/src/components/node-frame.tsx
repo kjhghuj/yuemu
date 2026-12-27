@@ -45,6 +45,7 @@ export function NodeFrame({ ctx, icon, label, status, children }: FrameProps) {
 export function NodeEditor({ title, theme, locked, children, onClose }: {
     title: string; theme: CanvasTheme; locked: boolean; children: ReactNode; onClose?: () => void;
 }) {
+    const quick = useContext(QuickView);
     const [open, setOpen] = useState(!!onClose);
     const [view, setView] = useState<{ top: number; height: number }>();
     useLayoutEffect(() => {
@@ -59,6 +60,8 @@ export function NodeEditor({ title, theme, locked, children, onClose }: {
             viewport.removeEventListener("scroll", update);
         };
     }, [open]);
+    // 快速创作已有独立编辑区，弹窗会将确认按钮留在遮罩后。
+    if (quick && !onClose) return children;
     return <Dialog open={open} onOpenChange={next => {
         if (locked && !next) return;
         if (!next && onClose) onClose();

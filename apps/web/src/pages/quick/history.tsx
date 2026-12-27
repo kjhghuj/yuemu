@@ -164,8 +164,8 @@ export function HistoryPreview({ item, back, reuse, copying }: {
     return <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
         <header className="flex items-center gap-3">
             <h2 className="text-lg font-semibold">成片预览</h2>
-            <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">历史成片</span>
-            <Button variant="ghost" className="ml-auto" onClick={back}><ArrowLeft />返回当前创作</Button>
+            <span className="hidden rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground lg:inline">历史成片</span>
+            <Button variant="ghost" className="ml-auto" onClick={back}><ArrowLeft /><span className="lg:hidden">返回列表</span><span className="max-lg:hidden">返回当前创作</span></Button>
         </header>
         <div className="grid min-h-48 flex-1 grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden">
             {"status" in item ? <JobStatus task={item} detail /> : expired ? "成片已过期" : url ?
