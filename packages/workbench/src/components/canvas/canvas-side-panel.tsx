@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Sheet, SheetContent, SheetTitle } from "@workbench/components/ui/sheet";
 import { X } from "lucide-react";
 import { motion } from "motion/react";
 import { canvasSideTabs } from "@infinite-canvas/plugin-sdk/builtin";
@@ -30,6 +31,16 @@ export function CanvasSidePanel({ view }: { view: CanvasViewController }) {
     const setWidth = useCanvasSidePanelStore((state) => state.setWidth);
     const [resizing, setResizing] = useState(false);
     const resizeCleanup = useRef<(() => void) | null>(null);
+    const [compact, setCompact] = useState(() => !window.matchMedia("(min-width: 48rem)").matches);
+    useLayoutEffect(() => {
+        const desktop = window.matchMedia("(min-width: 48rem)");
+        const update = () => setCompact(!desktop.matches);
+        desktop.addEventListener("change", update);
+        return () => desktop.removeEventListener("change", update);
+    }, []);
+    useLayoutEffect(() => {
+        if (compact || !panelOpen) resizeCleanup.current?.();
+    }, [compact, panelOpen]);
     const viewId = useId();
     usePluginStore((state) => state.revision);
     const { tabs, activeId } = resolveCanvasSideTabs(selectedTab);
@@ -66,27 +77,38 @@ export function CanvasSidePanel({ view }: { view: CanvasViewController }) {
     const contentView = useMemo(() => current ? view.bind(current.ctx, current.entry.id) : null, [current?.ctx, current?.entry, view]);
     const Content = current?.item.Content;
     const startResize = (event: ReactPointerEvent<HTMLButtonElement>) => {
+        if (event.button !== 0 || resizeCleanup.current) return;
         event.preventDefault();
-        resizeCleanup.current?.();
+        const { pointerId, currentTarget: handle } = event;
+        handle.setPointerCapture(pointerId);
+        const controller = new AbortController();
+        const { signal } = controller;
         const startX = event.clientX;
         const startWidth = width;
         const onMove = (moveEvent: PointerEvent) => {
+            if (moveEvent.pointerId !== pointerId) return;
             setWidth(Math.min(CANVAS_SIDE_PANEL_MAX_WIDTH, Math.max(CANVAS_SIDE_PANEL_MIN_WIDTH, startWidth + moveEvent.clientX - startX)));
         };
         const release = () => {
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", release);
+            controller.abort();
+            if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
             resizeCleanup.current = null;
             setResizing(false);
         };
+        const finish = (e: PointerEvent) => {
+            if (e.pointerId === pointerId) release();
+        };
         resizeCleanup.current = release;
         setResizing(true);
-        window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerup", release);
+        handle.addEventListener("pointermove", onMove, { signal });
+        handle.addEventListener("pointerup", finish, { signal });
+        handle.addEventListener("pointercancel", finish, { signal });
+        handle.addEventListener("lostpointercapture", finish, { signal });
+        window.addEventListener("blur", release, { signal });
     };
 
     if (!panelMounted) return null;
-    return <motion.div className="absolute inset-y-0 left-[env(safe-area-inset-left)] z-[60] flex max-w-[calc(100%-env(safe-area-inset-left)-env(safe-area-inset-right))] shrink-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:relative md:left-auto md:h-full md:py-0" initial={{ width: 0, opacity: 0 }} animate={{ width: panelOpen ? width + 1 : 0, opacity: panelOpen ? 1 : 0 }} transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }} style={{ overflow: "clip", pointerEvents: panelClosing ? "none" : undefined }}>
+    const panel = (
         <motion.aside className="relative flex h-full max-w-full shrink-0 flex-col overflow-hidden border-r" initial={{ x: -48 }} animate={{ x: panelClosing ? -28 : 0 }} transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }} style={{ width, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }} data-canvas-no-zoom>
             <div className="flex shrink-0 items-center gap-3 overflow-x-auto px-3 pt-3 md:gap-5 md:px-4 md:pt-3.5">
                 {tabs.map(({ item, entry }) => <button key={entry.id} type="button" onClick={() => useCanvasSidePanelStore.setState({ selectedTab: entry.id })} className="relative flex shrink-0 items-center gap-1.5 pb-1.5 text-sm font-semibold transition-opacity" style={{ color: theme.node.text, opacity: activeId === entry.id ? 1 : 0.45 }}>
@@ -101,5 +123,22 @@ export function CanvasSidePanel({ view }: { view: CanvasViewController }) {
             </div>
             <button type="button" className="absolute inset-y-0 right-0 z-40 hidden w-4 translate-x-1/2 touch-none cursor-col-resize md:block" onPointerDown={startResize} aria-label="调整左侧面板宽度" />
         </motion.aside>
+    );
+    if (compact) return <Sheet open={panelOpen} onOpenChange={open => {
+        if (!open) useCanvasSidePanelStore.getState().closePanel();
+    }}>
+        <SheetContent side="left" showCloseButton={false} aria-describedby={undefined} data-canvas-shortcuts-ignore
+            onCloseAutoFocus={event => {
+                event.preventDefault();
+                document.querySelector<HTMLButtonElement>("[data-canvas-panel-trigger]")?.focus();
+            }}
+            className="max-w-full gap-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] data-[side=left]:border-0"
+            style={{ width, background: theme.toolbar.panel }}>
+            <SheetTitle className="sr-only">画布侧栏</SheetTitle>
+            {panel}
+        </SheetContent>
+    </Sheet>;
+    return <motion.div className="relative flex h-full shrink-0" initial={{ width: 0, opacity: 0 }} animate={{ width: panelOpen ? width + 1 : 0, opacity: panelOpen ? 1 : 0 }} transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }} style={{ overflow: "clip", pointerEvents: panelClosing ? "none" : undefined }}>
+        {panel}
     </motion.div>;
 }

@@ -47,6 +47,8 @@ function CanvasSidePanelAction({ ctx, canvasScope }: CanvasActionProps) {
                 if (panel.panelOpen) panel.closePanel();
                 else panel.openPanel();
             }}
+            data-canvas-panel-trigger
+            aria-expanded={open}
             aria-label={open ? "收起面板" : "展开面板"}
             className="grid size-7 shrink-0 place-items-center rounded-full transition hover:bg-black/5 dark:hover:bg-white/10"
             style={{ color: theme.node.text }}
