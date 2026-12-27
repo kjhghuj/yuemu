@@ -25,7 +25,7 @@ PRIORITY_IDLE = 2
 # 不导入 queue，避免 media -> jobs.queue -> providers -> media 的循环依赖。
 HEAVY_LOCK = 0x79756D7548454156
 _MONITOR_SECONDS = 1.0
-_LOCK_RETRY_SECONDS = 0.2
+LOCK_RETRY_SECONDS = 0.2
 
 _local = threading.local()
 _gate: HeavyGate | None = None
@@ -179,7 +179,7 @@ class HeavyPermit:
                     break
                 if self.priority == PRIORITY_IDLE:
                     return False
-                time.sleep(_LOCK_RETRY_SECONDS)
+                time.sleep(LOCK_RETRY_SECONDS)
         except HeavySlotLost:
             raise
         except Exception as error:

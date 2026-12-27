@@ -1,5 +1,6 @@
 """仅复用同一项目内原片全长的对话代理。实裁参考片有独立的时间轴。"""
 import logging
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -37,11 +38,25 @@ def register(db, project_id, asset_id):
 
 def prepare(engine, storage, project_id, video, folder: Path, timing, *, background=False):
     identity = (project_id, video.id, SPEC)
-    with Session(engine) as db:
-        row = db.get(DirectorProxy, identity)
-        cached = row.object_key if row and row.status == "ready" else None
+    waited = False
+    while True:
+        with Session(engine) as db:
+            row = db.get(DirectorProxy, identity)
+            if background or not row or row.status != "building":
+                cached = row.object_key if row and row.status == "ready" else None
+                break
+            # 事务结束立即释放探测锁。名额空闲说明原执行者已退出，转入正常认领。
+            if db.scalar(select(func.pg_try_advisory_xact_lock(heavy.HEAVY_LOCK))):
+                cached = None
+                break
+        waited = True
+        time.sleep(heavy.LOCK_RETRY_SECONDS)
+
     if cached and storage.has_object(cached):
-        timing.mark("proxy_hit")
+        if waited:
+            with Session(engine) as db:
+                source_video(db, project_id, video.id, video.owner_id)
+        timing.mark("proxy_shared" if waited else "proxy_hit")
         return cached
 
     # 重型名额本身就是跨 API/Worker 的会话租约。等待时不占事务或连接池。
