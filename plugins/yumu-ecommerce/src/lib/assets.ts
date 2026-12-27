@@ -5,8 +5,35 @@ import { createCachedList } from "./cached-list";
 import { checkImage, checkVideo, probeImage, probeVideo } from "./media";
 
 const listing = createCachedList(() => api.listAssets(), 60_000);
-export const listAssets = (fresh = false) => listing.read(fresh);
-export const useAssetList = listing.useList;
+export const listAssets = (fresh = false) => listing.read(fresh, true);
+const refresh = () => void listAssets(true).catch(() => undefined);
+
+function useAssets(key?: string | null) {
+    const owner = useAuthStore(state => state.user?.id);
+    const entry = useSyncExternalStore(listing.subscribe, () => listing.snapshot(key), () => null);
+    const unavailable = entry?.failed && key !== "list" && !entry.value?.some(item => item.id === key);
+    useEffect(() => {
+        if (!key) return;
+        const cached = listing.snapshot(key);
+        const missing = key !== "list" && cached?.value && !cached.value.some(item => item.id === key);
+        if (!cached?.loading) void listAssets(Boolean(missing)).catch(() => undefined);
+    }, [key, owner]);
+    useEffect(() => {
+        if (!entry || entry.loading) return;
+        const pending = entry.value?.some(item => item.status === "uploaded" || item.status === "checking");
+        if (!pending && !unavailable) return;
+        const timer = window.setTimeout(() => {
+            if (listing.snapshot(key) === entry) refresh();
+        }, 5000);
+        return () => window.clearTimeout(timer);
+    }, [entry, key, unavailable]);
+    if (unavailable) return undefined;
+    return entry?.value ?? (entry?.failed ? null : undefined);
+}
+
+export function useAssetList() {
+    return { list: useAssets("list"), refresh };
+}
 
 export async function uploadAsset(file: Blob, meta: { filename: string; content_type: string; width?: number; height?: number; duration_ms?: number }, signal?: AbortSignal, onProgress?: (fraction: number) => void) {
     const asset = await api.uploadAsset({ ...meta, size: file.size }, file, signal, onProgress);
@@ -65,14 +92,9 @@ export async function uploadChecked(file: File, signal?: AbortSignal, onProgress
 
 /** undefined 读取中，null 素材不存在或暂时无法读取。 */
 export function useAsset(assetId?: string | null) {
-    const entry = useSyncExternalStore(listing.subscribe, () => listing.snapshot(assetId), () => null);
-    useEffect(() => {
-        // 缓存里没有这个素材时重新读取，刚上传或刚选入的素材才能立即显示。
-        if (assetId) void listAssets(!listing.snapshot(assetId)?.value?.some((item) => item.id === assetId)).catch(() => undefined);
-    }, [assetId]);
-    if (!assetId || !entry) return undefined;
-    if (entry.failed) return null;
-    return entry.value?.find((item) => item.id === assetId) ?? (entry.value ? null : undefined);
+    const assets = useAssets(assetId);
+    if (!assetId || !assets) return undefined;
+    return assets.find(item => item.id === assetId) ?? null;
 }
 
 // 上传后的本地预览地址只在创建它的会话内有效；刷新后一律改用签名链接。

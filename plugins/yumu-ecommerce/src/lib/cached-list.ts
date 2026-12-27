@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuthStore } from "@infinite-canvas/yumu-client";
 
-type Entry<T> = { owner?: string; time: number; promise: Promise<T>; value?: T; failed?: boolean };
+type Entry<T> = { owner?: string; time: number; promise: Promise<T>; value?: T; failed?: boolean; loading?: boolean };
 
 export function createCachedList<T>(load: () => Promise<T>, ttl: number) {
     let entry: Entry<T> | null = null;
@@ -11,27 +11,29 @@ export function createCachedList<T>(load: () => Promise<T>, ttl: number) {
         for (const listener of listeners) listener();
     };
     /** fresh 放弃缓存重新读取，用于等待服务端处理结果后刷新。 */
-    const read = (fresh = false) => {
+    const read = (fresh = false, keepPrevious = false) => {
         const owner = useAuthStore.getState().user?.id;
         if (fresh || !entry || entry.owner !== owner || Date.now() - entry.time > ttl || entry.failed) {
             const current: Entry<T> = { owner, time: Date.now(), promise: Promise.resolve(null as T) };
+            if (keepPrevious && entry?.owner === owner) current.value = entry?.value;
             current.promise = load().then(
                 (value) => {
                     // 读取完成时换成新的条目：订阅方按引用比较快照，就地修改不会触发重绘。
                     if (entry === current) {
-                        entry = { ...current, value };
+                        entry = { ...current, value, loading: false };
                         notify();
                     }
                     return value;
                 },
                 (error: unknown) => {
                     if (entry === current) {
-                        entry = { ...current, failed: true };
+                        entry = { ...current, failed: true, loading: false };
                         notify();
                     }
                     throw error;
                 },
             );
+            current.loading = true;
             entry = current;
             notify();
         }

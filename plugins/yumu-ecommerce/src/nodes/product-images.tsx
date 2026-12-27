@@ -7,7 +7,7 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
 import type { CanvasNodeContentProps, CanvasNodeContext, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
 import { PRODUCT_IMAGES, type Asset } from "@infinite-canvas/yumu-client";
-import { createPreviewUrl, listAssets, uploadChecked, usablePreviewUrl, useAsset } from "../lib/assets";
+import { createPreviewUrl, uploadChecked, usablePreviewUrl, useAsset } from "../lib/assets";
 import { errorMessage, read, save, type ProductImage, type ProductImagesData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { AssetPicker, Spinner } from "../components/asset-picker";
@@ -165,11 +165,6 @@ type TileProps = { ctx: CanvasNodeContext; image: ProductImage; index: number; p
 
 function Tile({ ctx, image, index, progress, onZoom, onRemove, onDragStart, onDrop, onMark }: TileProps) {
     const asset = useAsset(image.assetId);
-    useEffect(() => {
-        if (asset?.status !== "uploaded" && asset?.status !== "checking") return;
-        const timer = window.setTimeout(() => void listAssets(true).catch(() => undefined), 5000);
-        return () => window.clearTimeout(timer);
-    }, [asset]);
     const pressed = useRef<EventTarget | null>(null);
     const { theme } = ctx;
     const rejected = asset?.status === "rejected" ? asset.reject_reason || "图片未通过检查，请更换" : "";

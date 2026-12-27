@@ -27,12 +27,6 @@ export default function AssetsPage() {
     const pending = useRef(new Map<number, AbortController>());
     const seq = useRef(0);
     useEffect(() => {
-        // 服务端异步检查素材时，定时读取检查结果。
-        if (!assets?.some((asset) => asset.status === "uploaded" || asset.status === "checking")) return;
-        const timer = window.setTimeout(() => void refresh(), 5000);
-        return () => window.clearTimeout(timer);
-    }, [assets, refresh]);
-    useEffect(() => {
         const active = pending.current;
         return () => {
             for (const controller of active.values()) controller.abort();

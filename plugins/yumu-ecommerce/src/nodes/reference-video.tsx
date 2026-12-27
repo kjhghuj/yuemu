@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import type { CanvasNodeContentProps, CanvasNodeContext, CanvasNodeDefinition } from "@infinite-canvas/plugin-sdk";
 import type { Asset } from "@infinite-canvas/yumu-client";
-import { createPreviewUrl, listAssets, uploadChecked, usablePreviewUrl, useAsset } from "../lib/assets";
+import { createPreviewUrl, uploadChecked, usablePreviewUrl, useAsset } from "../lib/assets";
 import { formatDuration, formatSize } from "../lib/media";
 import { errorMessage, read, save, type ReferenceVideoData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
@@ -47,12 +47,6 @@ function ReferenceVideoContent({ ctx }: CanvasNodeContentProps) {
     const upload = useRef<AbortController | null>(null);
     const picker = useRef<HTMLInputElement>(null);
     useEffect(() => () => upload.current?.abort(), []);
-    // 服务端异步检查素材时，定时读取检查结果。
-    useEffect(() => {
-        if (asset?.status !== "uploaded" && asset?.status !== "checking") return;
-        const timer = window.setTimeout(() => void listAssets(true).catch(() => undefined), 5000);
-        return () => window.clearTimeout(timer);
-    }, [asset]);
 
     const choose = async (file: File) => {
         upload.current?.abort();
