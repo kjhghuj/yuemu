@@ -1,7 +1,8 @@
 // 浏览器本地去重：按服务器导出规则删帧、1.05 倍变速并居中放大裁切，帧与 AudioData 随用随释放。
 import {
-    ALL_FORMATS, AudioBufferSource as MediabunnyAudioSource, BlobSource, BufferTarget, CanvasSource,
-    Input, Mp4OutputFormat, Output, Quality, VideoSampleSink, canEncodeAudio, canEncodeVideo,
+    ALL_FORMATS, AppendOnlyStreamTarget, AudioBufferSink, AudioBufferSource as MediabunnyAudioSource,
+    BlobSource, CanvasSource, Input, type InputAudioTrack, Mp4OutputFormat, Output, Quality,
+    VideoSampleSink, canEncodeAudio, canEncodeVideo,
 } from "mediabunny";
 import { processOffline } from "@soundtouchjs/audio-worklet";
 import processorUrl from "@soundtouchjs/audio-worklet/processor?url";
@@ -86,13 +87,14 @@ export async function deduplicateInBrowser(
         const frameDuration = duration / remaining;
         const samples = Math.round(duration * SAMPLE_RATE);
 
-        onProgress({ stage: "调整音频速度", fraction: 0.12 });
-        const audioBuffer = audioInfo ? await processAudio(blob, audioInfo.channels, samples, signal) : null;
-        assertActive(signal);
-        onProgress({ stage: "处理画面并编码", fraction: 0.3 });
-
-        const target = new BufferTarget();
-        const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target });
+        const parts: Blob[] = [];
+        const target = new AppendOnlyStreamTarget(new WritableStream<Uint8Array>({
+            write(chunk) {
+                assertActive(signal);
+                parts.push(new Blob([chunk as Uint8Array<ArrayBuffer>]));
+            },
+        }));
+        const output = new Output({ format: new Mp4OutputFormat({ fastStart: "fragmented" }), target });
         const canvas = new OffscreenCanvas(width, height);
         const context = canvas.getContext("2d", { alpha: false });
         if (!context) unsupported("当前设备无法创建画布");
@@ -100,7 +102,7 @@ export async function deduplicateInBrowser(
             codec: "avc", quality: new Quality({ bitrate: targetBitrate }), keyFrameInterval: 2,
         });
         output.addVideoTrack(videoSource, { frameRate: 1 / frameDuration });
-        const audioSource = audioBuffer
+        const audioSource = audioTrack
             ? new MediabunnyAudioSource({ codec: "aac", quality: new Quality({ bitrate: 128_000 }) })
             : null;
         if (audioSource) output.addAudioTrack(audioSource);
@@ -114,7 +116,13 @@ export async function deduplicateInBrowser(
 
         await output.start();
         try {
-            if (audioSource && audioBuffer) await audioSource.add(audioBuffer);
+            if (audioSource && audioTrack && audioInfo) {
+                onProgress({ stage: "调整音频速度", fraction: 0.12 });
+                await audioSource.add(await processAudio(audioTrack, audioInfo.channels, samples, signal));
+                audioSource.close();
+            }
+            assertActive(signal);
+            onProgress({ stage: "处理画面并编码", fraction: 0.3 });
             const sink = new VideoSampleSink(videoTrack);
             let sourceIndex = 0;
             let outputIndex = 0;
@@ -140,8 +148,9 @@ export async function deduplicateInBrowser(
             assertActive(signal);
             onProgress({ stage: "封装 MP4", fraction: 0.97 });
             await output.finalize();
-            if (!target.buffer) throw new Error("浏览器没有生成视频文件");
-            return new Blob([target.buffer], { type: "video/mp4" });
+            assertActive(signal);
+            if (!parts.length) throw new Error("浏览器没有生成视频文件");
+            return new Blob(parts, { type: "video/mp4" });
         } catch (error) {
             if (output.state !== "finalized" && output.state !== "canceled") await output.cancel().catch(() => undefined);
             throw error;
@@ -155,22 +164,24 @@ export async function deduplicateInBrowser(
     }
 }
 
-async function processAudio(blob: Blob, channels: number, samples: number, signal: AbortSignal): Promise<AudioBuffer> {
-    const context = new OfflineAudioContext(Math.min(2, channels), SAMPLE_RATE, SAMPLE_RATE);
-    let decoded: AudioBuffer;
-    try {
-        decoded = await context.decodeAudioData(await blob.arrayBuffer());
-    } catch {
-        unsupported("浏览器无法读取原片音轨");
+async function processAudio(track: InputAudioTrack, channels: number, samples: number, signal: AbortSignal) {
+    // SoundTouch 输出长度为 ceil(输入采样数 / SPEED)，在解码时直接裁齐或补静音。
+    const length = Math.floor(samples * SPEED);
+    const input = new AudioBuffer({ length, numberOfChannels: channels, sampleRate: SAMPLE_RATE });
+    let copied = false;
+    for await (const { buffer, timestamp } of new AudioBufferSink(track).buffers()) {
+        assertActive(signal);
+        const offset = Math.round(timestamp * SAMPLE_RATE);
+        if (offset >= length) break;
+        if (offset + buffer.length <= 0) continue;
+        for (let channel = 0; channel < channels; channel++) {
+            const data = buffer.getChannelData(channel).subarray(Math.max(0, -offset), length - offset);
+            input.getChannelData(channel).set(data, Math.max(0, offset));
+        }
+        copied = true;
     }
+    if (!copied) unsupported("浏览器无法读取原片音轨");
+    const processed = await processOffline({ input, processorUrl, playbackRate: SPEED, pitch: 1 });
     assertActive(signal);
-    const processed = await processOffline({ input: decoded, processorUrl, playbackRate: SPEED, pitch: 1 });
-    assertActive(signal);
-    const result = new AudioBuffer({ length: samples, numberOfChannels: processed.numberOfChannels, sampleRate: SAMPLE_RATE });
-    for (let channel = 0; channel < processed.numberOfChannels; channel++) {
-        const source = processed.getChannelData(channel);
-        const copy = result.getChannelData(channel);
-        copy.set(source.subarray(0, Math.min(samples, source.length)));
-    }
-    return result;
+    return processed;
 }
