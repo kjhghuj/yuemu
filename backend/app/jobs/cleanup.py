@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app.api.errors import ApiError
 from app.config import Settings
 from app.database.models import (
-    Asset, DirectorPreview, DirectorProxy, DirectorTask, Order, QuoteAsset, VideoExport, VideoJob, VideoOutput, VideoSegment,
+    Asset, DirectorPreview, DirectorProxy, DirectorTask, Order, ProductSubmission, ProductUpload,
+    QuoteAsset, VideoExport, VideoJob, VideoOutput, VideoSegment,
 )
 from app.database.session import create_database_engine
 from app.storage.oss import OssStorage, get_oss_storage
@@ -23,8 +24,10 @@ def cleanup(
     database: Session, storage: OssStorage | None, *, apply: bool = True, details: list[str] | None = None,
 ) -> tuple[int, int]:
     count = failures = 0
-    for model in (Asset, VideoOutput, VideoExport):
+    for model in (Asset, VideoOutput, VideoExport, ProductUpload):
         expired = select(model).where(model.expires_at <= func.now(), model.cleaned_at.is_(None))
+        if model is ProductUpload:
+            expired = expired.where(ProductUpload.ordered.is_(False))
         if model is VideoExport:
             # 上传完成后可能还没写回 ready，或在核验 OSS 回执时失败。
             expired = expired.where(
@@ -56,6 +59,14 @@ def cleanup(
                         if database.scalar(select(active.exists() | analyzing.exists())):
                             continue
                         keys = item.staging_key, item.object_key
+                    elif isinstance(item, ProductUpload):
+                        pending = select(ProductSubmission.task_id).where(
+                            ProductSubmission.owner_id == item.owner_id,
+                            ProductSubmission.images.any(item.id),
+                        )
+                        if database.scalar(select(pending.exists())):
+                            continue
+                        keys = (item.id,)
                     elif isinstance(item, VideoOutput):
                         keys = item.video_key, item.cover_key
                     else:

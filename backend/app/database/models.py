@@ -521,6 +521,17 @@ class ProviderAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class ProductUpload(Base):
+    __tablename__ = "product_uploads"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)  # OSS 对象键
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    ready: Mapped[bool] = mapped_column(server_default=false())
+    ordered: Mapped[bool] = mapped_column(server_default=false())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    cleaned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ProductSubmission(Base):
     __tablename__ = "product_submissions"
 

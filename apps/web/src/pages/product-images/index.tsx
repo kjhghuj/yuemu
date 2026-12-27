@@ -21,7 +21,8 @@ const scenes = {
 type Scene = keyof typeof scenes;
 type Source = { file: File; storageKey: string };
 const accept = "image/png,image/jpeg,image/webp";
-const source = (file: File): Source => ({ file, storageKey: "product-" + crypto.randomUUID() });
+const imageLimit = 10;
+const source = (file: File): Source => ({ file, storageKey: "product-input:" + crypto.randomUUID() });
 
 function Thumb({ item, title, remove }: { item: Source; title: string; remove: () => void }) {
     const url = usePreview(item.file);
@@ -42,6 +43,7 @@ export default function ProductImages() {
     const [plan, setPlan] = useState("");
     const [photos, setPhotos] = useState<Source[]>([]);
     const [logo, setLogo] = useState<Source>();
+    const [selectionError, setSelectionError] = useState("");
     const [busy, setBusy] = useState("");
     const [error, setError] = useState("");
     const [taskId, setTaskId] = useState("");
@@ -53,6 +55,22 @@ export default function ProductImages() {
     const results = useRef<HTMLDivElement>(null);
     const imageReady = useConfigStore(() => !!studioCall("image"));
     const textReady = useConfigStore(() => !!studioCall("text"));
+
+    function selectFiles(files: File[], isLogo = false) {
+        if (!files.length) return;
+        const count = photos.length + (isLogo ? 1 : files.length + Number(!!logo));
+        if (count > imageLimit || files.some(file => !accept.split(",").includes(file.type))) {
+            setSelectionError(count > imageLimit
+                ? `含 Logo 最多 ${imageLimit} 张，本次未添加，请减少图片后重选。`
+                : "请选择 JPG、PNG 或 WebP 图片，本次未添加。");
+            return;
+        }
+        setSelectionError("");
+        if (isLogo) setLogo(source(files[0]));
+        else setPhotos([...photos, ...files.map(source)]);
+        setPlan("");
+    }
+
     const resolve = useCallback(async (signal: AbortSignal) => {
         try {
             const id = await storage.state.getItem<string>(pendingKey);
@@ -95,7 +113,7 @@ export default function ProductImages() {
     }
 
     async function run(action: "text" | "image") {
-        if (running.current || unresolved || !photos.length) return;
+        if (running.current || unresolved || !photos.length || photos.length + Number(!!logo) > imageLimit) return;
         const controller = new AbortController();
         const { signal } = controller;
         running.current = controller;
@@ -130,7 +148,9 @@ export default function ProductImages() {
                     signal.throwIfAborted();
                     await storage.state.setItem(pendingKey, id);
                     saved = true;
+                    signal.throwIfAborted();
                     setBusy("正在提交任务…");
+                    await relayRequest("/product-images/" + id + "/prepare", images.map(image => image.storageKey), "POST", signal);
                 },
                 onTaskSubmission(receipt: Promise<ModelTask>) {
                     void receipt.then(task => {
@@ -187,25 +207,23 @@ export default function ProductImages() {
                     <h2 className="text-sm font-medium">商品实拍图</h2>
                     <div className="flex flex-wrap gap-2">
                         {photos.map((item, i) => <Thumb key={item.storageKey} item={item} title={i ? "参考 " + (i + 1) : "主商品"}
-                            remove={() => { setPhotos(photos.filter(p => p !== item)); setPlan(""); }} />)}
+                            remove={() => { setPhotos(photos.filter(p => p !== item)); setSelectionError(""); setPlan(""); }} />)}
                         <label className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-sm hover:bg-accent focus-within:ring-2 focus-within:ring-ring ${photos.length ? "size-24" : "h-36 w-full"}`}>
                             <ImagePlus className="size-6 text-brand" />{photos.length ? "添加图片" : "选择商品图，可多选"}
                             <input type="file" className="sr-only" accept={accept} multiple onChange={e => {
-                                const files = Array.from(e.target.files ?? []);
+                                selectFiles(Array.from(e.target.files ?? []));
                                 e.target.value = "";
-                                setPhotos([...photos, ...files.map(source)]);
-                                setPlan("");
                             }} />
                         </label>
-                        {logo && <Thumb item={logo} title="店铺标识" remove={() => { setLogo(undefined); setPlan(""); }} />}
+                        {logo && <Thumb item={logo} title="店铺标识" remove={() => { setLogo(undefined); setSelectionError(""); setPlan(""); }} />}
                     </div>
+                    {selectionError && <p role="alert" className="text-sm text-destructive">{selectionError}</p>}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                        首张决定商品外观，支持 JPG、PNG、WebP。赏心参考图含 Logo 共支持 10 张。
+                        首张决定商品外观，支持 JPG、PNG、WebP。分析与画图含 Logo 共 {photos.length + Number(!!logo)}/{imageLimit} 张。
                         <label className="cursor-pointer rounded-md py-2 text-brand focus-within:ring-2 focus-within:ring-ring">
                             {logo ? "更换" : "添加"}店铺 Logo
                             <input type="file" className="sr-only" accept={accept} onChange={e => {
-                                const file = e.target.files?.[0];
-                                if (file) { setLogo(source(file)); setPlan(""); }
+                                selectFiles(Array.from(e.target.files ?? []), true);
                                 e.target.value = "";
                             }} />
                         </label>

@@ -10,13 +10,17 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
+from sqlalchemy import func
+from sqlalchemy.dialects.postgresql import insert
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
 from app.api.errors import ApiError
 from app.auth.session import CurrentUser
+from app.database.models import ProductUpload
+from app.database.session import DatabaseSession
 from app.jobs import heavy
 from app.media.intake import MIB
-from app.storage.oss import AssetStorage
+from app.storage.oss import ASSET_RETENTION, AssetStorage
 
 router = APIRouter(prefix="/canvas-media")
 logger = logging.getLogger(__name__)
@@ -80,7 +84,7 @@ def save_output(storage, owner, kind, data: bytes, mime: str):
 
 
 @router.put("/{key}", status_code=204)
-async def put_media(key: str, request: Request, user: CurrentUser, storage: AssetStorage):
+async def put_media(key: str, request: Request, user: CurrentUser, storage: AssetStorage, database: DatabaseSession):
     mime = request.headers.get("content-type", "").split(";")[0]
     if mime not in TYPES or key.startswith("output:"):
         raise ApiError(422, "MEDIA_INPUT", "不支持的素材类型。")
@@ -91,7 +95,24 @@ async def put_media(key: str, request: Request, user: CurrentUser, storage: Asse
                 dest.write(block)
         if not path.stat().st_size:
             raise ApiError(422, "MEDIA_EMPTY", "文件内容为空。")
-        storage.store_verified(object_key(user.id, key), path, mime)
+        identifier = object_key(user.id, key)
+        if key.startswith("product-input:"):
+            if mime not in ("image/png", "image/jpeg", "image/webp"):
+                raise ApiError(422, "MEDIA_INPUT", "请选择 JPG、PNG 或 WebP 商品图。")
+            # 先登记再写 OSS。即使写入中断，清理命令仍能找到这个对象。
+            database.execute(insert(ProductUpload).values(
+                id=identifier, owner_id=user.id, expires_at=func.now() + ASSET_RETENTION,
+            ).on_conflict_do_nothing())
+            database.commit()
+            upload = database.get(ProductUpload, identifier, with_for_update=True)
+            if upload.cleaned_at:
+                raise ApiError(409, "PRODUCT_EXPIRED", "素材已清理，请重新选择图片。")
+            if not upload.ready:
+                storage.store_verified(identifier, path, mime)
+                upload.ready = True
+                database.commit()
+        else:
+            storage.store_verified(identifier, path, mime)
     return Response(status_code=204)
 
 

@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.admin.access import Admin, audit
+from app.api.canvas_media import object_key
 from app.api.errors import ApiError
 from app.api.relays import offerings, studio_role
 from app.auth.session import CurrentUser
@@ -15,7 +16,7 @@ from app.billing.prices import purchase_cost, unit_price
 from app.billing.wallets import canvas_movement, lock_wallet
 from app.jobs.policy import lock_catalog, read_setting
 from app.config import DEVELOPMENT
-from app.database.models import CanvasRun, ProductSubmission, Project
+from app.database.models import CanvasRun, ProductSubmission, ProductUpload, Project
 from app.database.session import DatabaseSession
 from app.jobs.settings import WorkerSettings
 from app.providers.wan3 import TASK_ID
@@ -23,6 +24,7 @@ from app.providers.relay import check_duration
 from app.storage.oss import get_oss_storage
 
 router = APIRouter()
+PRODUCT_IMAGE_LIMIT = 10
 
 
 class Target(BaseModel):
@@ -72,6 +74,18 @@ class Submission(Generation):
     pricing: dict
 
 
+def product_keys(body: Generation):
+    if body.action == "text":
+        return [part.key for message in body.messages if isinstance(message.content, list)
+                for part in message.content if isinstance(part, ImagePart)]
+    return body.images
+
+
+def check_product_keys(keys):
+    if not 1 <= len(keys) <= PRODUCT_IMAGE_LIMIT:
+        raise ApiError(422, "PRODUCT_IMAGES", f"请添加商品图，含 Logo 最多 {PRODUCT_IMAGE_LIMIT} 张。")
+
+
 def snapshot(run, poll=None):
     state = {"review": "paused", "queued": "running", "submitting": "running", "waiting": "running"}.get(
         run.status, run.status)
@@ -101,6 +115,7 @@ def price_for(body, database, user):
     else:
         raise ApiError(422, "MODEL_UNAVAILABLE", "所选模型未开放，请重新选择。")
     if body.target.page == "image":
+        check_product_keys(product_keys(body))
         if studio_role(provider, channel, item, read_setting(database, "relay-routing")) != body.action:
             raise ApiError(409, "MODEL_UNAVAILABLE", "电商作图模型已变更，请刷新后重新确认。")
         if body.action == "image" and (not body.images or body.options.get("count") != 1
@@ -148,6 +163,31 @@ def quote(body: Generation, database: DatabaseSession, user: CurrentUser):
     return {"total": total, "pricing": config["pricing"]}
 
 
+def lock_uploads(database, owner, ids):
+    uploads = database.scalars(select(ProductUpload).where(
+        ProductUpload.owner_id == owner, ProductUpload.id.in_(ids),
+        ProductUpload.ready.is_(True), ProductUpload.cleaned_at.is_(None),
+    ).order_by(ProductUpload.id).with_for_update()).all()
+    if len(uploads) != len(set(ids)):
+        raise ApiError(409, "PRODUCT_EXPIRED", "素材已清理或上传未完成，请重新选择图片。")
+    return uploads
+
+
+@router.post("/product-images/{task_id}/prepare")
+def prepare_product(task_id: UUID, keys: list[str], database: DatabaseSession, user: CurrentUser):
+    check_product_keys(keys)
+    lock_wallet(database, user.id)
+    ids = [object_key(user.id, key) for key in keys]
+    pending = database.get(ProductSubmission, (user.id, task_id))
+    if database.get(CanvasRun, task_id) or pending and pending.images != ids:
+        raise ApiError(409, "MODEL_TASK_CONFLICT", "请核实原任务后重新报价。")
+    if not pending:
+        lock_uploads(database, user.id, ids)
+        database.add(ProductSubmission(owner_id=user.id, task_id=task_id, images=ids))
+        database.commit()
+    return {"taskId": task_id}
+
+
 @router.post("/product-images/{task_id}/resolve")
 def resolve_product(task_id: UUID, database: DatabaseSession, user: CurrentUser):
     # 与建单串行，核实先到时关闭编号，避免迟到的 POST 再冻结余额。
@@ -177,11 +217,17 @@ def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
         if prior.owner_id != user.id or prior.target != target or prior.payload != payload:
             raise ApiError(409, "MODEL_TASK_CONFLICT", "任务编号与本次生成不匹配。")
         return snapshot(prior)
-    if body.target.page == "image" and database.get(ProductSubmission, (user.id, body.taskId)):
-        raise ApiError(409, "SUBMISSION_CLOSED", "本次提交已关闭，请重新报价。")
     config, total = price_for(body, database, user)
     if total != body.confirmed or body.pricing != config["pricing"]:
         raise ApiError(409, "PRICE_CHANGED", f"权益或报价变化，原价款 {body.confirmed} 分，现应付 {total} 分，请重新确认。")
+    if body.target.page == "image":
+        pending = database.get(ProductSubmission, (user.id, body.taskId))
+        ids = [object_key(user.id, key) for key in product_keys(body)]
+        if not pending or pending.images != ids or body.target.recordId != body.taskId:
+            raise ApiError(409, "SUBMISSION_CLOSED", "提交已关闭或素材发生变化，请重新报价。")
+        for upload in lock_uploads(database, user.id, ids):
+            upload.ordered = True
+        database.delete(pending)
     run = CanvasRun(id=body.taskId, owner_id=user.id, config=config, target=target, payload=payload,
                     amount=total, status="queued")
     canvas_movement(database, run, "freeze")
