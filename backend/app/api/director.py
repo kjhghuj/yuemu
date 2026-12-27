@@ -21,7 +21,7 @@ from app.billing.generation import generation_inputs, preview_inputs, video_pric
 from app.database.models import DirectorCall, DirectorPreview, Project
 from app.database.session import DatabaseSession
 from app.director.drafts import PRODUCT_DIRECTION
-from app.director.instructions import preserve_voice_request
+from app.director.instructions import is_text_edit, preserve_voice_request
 from app.director.timing import DirectorTiming
 from app.director.outline import SYSTEM_PROMPT
 from app.editing.timeline import Segment
@@ -113,12 +113,7 @@ def text_followup(database, body, config):
     if (not body.previous_call or body.prior_prompts or len(body.messages) < 3
             or body.messages[-2].role != "assistant" or not body.brief.strip()):
         return False
-    # 仅匹配整条独立指令。带题干、备注、原片细节或其他问题时仍看素材。
-    if not re.fullmatch(
-        r"(?:(?:请)?(?:不要|取消|不加|不需要|不生成)(?:口播|配音|旁白|字幕)|"
-        r"(?:口播|配音)(?:改成|改为|换成)(?:中文|英文|英语))[。！! ]*",
-        body.messages[-1].text.strip(),
-    ):
+    if not is_text_edit(body.messages[-1].text):
         return False
     context = database.scalar(select(DirectorCall.chat_context).where(
         DirectorCall.id == body.previous_call, DirectorCall.project_id == body.project_id,

@@ -100,10 +100,25 @@ def _explicit_voice(value):
     negative = (r'全片静音|整段静音|无' + term + r'(?!素材|文件|参考)|'
                 r'(?:不要|无需|不需要|不加|不添加|不生成|不启用|不开启?|不使用|不做|禁止|关闭|取消|去掉|去除|否定|不)'
                 r'\s*(?:任何|新增|新的?|英文|英语|生成|添加|开启|启用|使用){0,3}\s*(?:字幕\s*[和与或、及]\s*)?'
-                + term + rf'(?:\s*(?:和|与|或|、)?\s*{term})*' +
+                + term + rf'(?:\s*(?:和|与|及|或|、)?\s*{term})*' +
                 r'|\b(?:no|without) (?:new )?(?:voice[- ]?over|narration)\b')
     matched = list(re.finditer(rf'(?P<off>{negative})|{term}', value, re.I))
     return matched[-1].lastgroup != 'off' if matched else None
+
+
+def is_text_edit(message: str) -> bool:
+    # 每一项都必须是可独立执行的文字修改。保留含视觉问题、题干或冲突声音要求的完整输入。
+    parts = re.split(r"[，,、；;。\n]|以及|并且", message.strip().rstrip("。！!"))
+    if not all(re.fullmatch(
+        r"(?:请)?(?:也)?(?:"
+        r"(?:不要|取消|不加|不需要|不生成)(?:口播|配音|旁白|字幕)(?:[和与及](?:口播|配音|旁白|字幕))?|"
+        r"(?:口播|配音)(?:改成|改为|换成)(?:中文|英文|英语)|"
+        r"(?:文案|台词|措辞)(?:再|更)?(?:简短|精简|简洁|自然|口语化)(?:一点|一些|点|些)?|"
+        r"(?:文案)?(?:风格|语气)(?:改得|改成|改为|再|更)(?:高级|自然|活泼|专业|轻松)(?:一点|一些|点|些)?)",
+        part.strip(),
+    ) for part in parts):
+        return False
+    return len(parts) == 1 or not re.search(r"(?:口播|配音)(?:改成|改为|换成)", message)
 
 
 def preserve_voice_request(brief: str, message: str, previous_brief: str) -> str:

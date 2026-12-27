@@ -12,6 +12,7 @@ from app.providers.glm import DirectorResponseError
 
 class WanDraftProtocolTest(unittest.TestCase):
     def test_chat_brief_preserves_silence_across_rewrites(self):
+        self.assertIn("不生成口播", preserve_voice_request("简化文案。", "取消口播及配音", ""))
         quiet = "不生成口播，不配音，不加音效。"
         self.assertEqual(preserve_voice_request(quiet, "不开口播", ""), quiet)
         rewritten = "保持静音，不生成口播，不出现任何旁白。"

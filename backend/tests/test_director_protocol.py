@@ -4,11 +4,18 @@ import unittest
 import httpx
 
 from app.director.outline import ReviewClip, plan_director_outline, single_pass_allowed
+from app.director.instructions import is_text_edit
 from app.media.analysis import SourceCues
 from app.providers.glm import DirectorContentFiltered
 
 
 class DirectorOutlineProtocolTest(unittest.TestCase):
+    def test_text_only_requires_a_complete_edit(self):
+        for message in ("不要口播，也不要字幕", "请取消配音和字幕。", "文案再简短一点", "风格改得高级一点", "口播改成英文"):
+            self.assertTrue(is_text_edit(message), message)
+        for message in ("不要口播，看看第5秒的手势", "不要字幕？", "不要口播，配音改为中文", "文案再短点，换主图", "是否口播：不要口播"):
+            self.assertFalse(is_text_edit(message), message)
+
     def test_single_pass_requires_uncontested_no_subtitles(self):
         self.assertTrue(single_pass_allowed(36_000, "happywan", "不要字幕。", "请不要字幕。"))
         for brief, rules in [
