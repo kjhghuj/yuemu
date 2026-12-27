@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 import httpx
 
 from app.director.instructions import (
-    _explicit_subtitle_mode, _explicit_voice, _operator_subtitles, _subtitles_pending,
+    _explicit_subtitle_mode, _explicit_voice, _operator_subtitles, _subtitles_pending, original_captions,
 )
 from app.director.claims import unsupported_claim
 from app.director.outline import SYSTEM_PROMPT, VISUAL_RULES, DirectorOutline, DirectorUsage
@@ -47,11 +47,12 @@ DRAFT_RULES = PRODUCT_DIRECTION + (
     'ordinal 必须等于输入 segment.ordinal，第一镜从 0 开始，最后一镜 end_ms 必须等于 segment.duration_ms，'
     '相邻镜头首尾相接，不使用原片绝对时间或向上取整后的时间。所有可选文字字段没有内容时返回空字符串。'
     '没有核准宣称时 facts_used 为 []。不添加字幕时 subtitle 为 {"mode":"none","style":"","cues":[],"pending":false}。'
-    '字幕只依据画面可见原文和已核准时间点，用户提供的字幕逐字保留。画面指令不重复台词或字幕。'
+    '用户提供的字幕逐字保留。画面指令不重复台词或字幕。'
     'voice_suppressed 为 true 时不生成口播，voiceover 和 voice_style 为空串，voice_window 为 null。'
     'voice_required 为 true 时必须提供指定语言的单行逐字台词，voice_window 含整数 start_ms 和 end_ms，'
     '按每秒最多 5 个汉字或 2.5 个英文词安排。原声和前段口播仅作为证据。'
-    '宣称限 facts 中的核准内容，facts_used 写原文摘录。'
+    '宣称限 project.facts 中的核准内容，facts_used 只写核准原文，未提供时必须为空数组。'
+    '图中可见的颜色、部件和拍摄动作不填入 facts_used。用保持一致描述还原要求，避免百分比承诺。'
     '只返回一个 JSON 对象，不加代码围栏或解释。以下示例按单镜头展示，按实际镜头拆分。'
     '{"segments":[{"ordinal":%d,"role":"段落任务","shots":'
     '[{"start_ms":0,"end_ms":%d,"direction":"原动作与机位","replacement":"本镜替换与保留要求"}],'
@@ -119,12 +120,14 @@ def draft_wan_segment(
     captions = _approved_captions(directions, start, end)
     visible = _visible_captions(outline, start, end)
     mode = _explicit_subtitle_mode(*directions)
-    if captions["timed_by_user"] and mode != "none":
+    original = mode != "none" and not captions["timed_by_user"] and original_captions(settings.brief)
+    if (original or captions["timed_by_user"]) and mode != "none":
         mode = "replace"
 
     requested_voice = next((value for text in directions if (value := _explicit_voice(text)) is not None), None)
     suppress_voice = not settings.audio or settings.imported_voice or requested_voice is False
-    require_voice = requested_voice is True and not suppress_voice
+    read_aloud = not suppress_voice and (original or captions["timed_by_user"]) and _read_captions(settings.brief)
+    require_voice = (requested_voice is True or read_aloud) and not suppress_voice
     shared_lock = (previous.edit_spec["product_lock"]
                    if previous is not None and not previous.edit_spec["draft_pending"] else None)
     matching = [cue for cue in utterances if cue["start_ms"] < end and cue["end_ms"] > start]
@@ -146,6 +149,15 @@ def draft_wan_segment(
         "source_utterances": matching,
     }
     rules = DRAFT_RULES % (ordinal, duration_ms)
+    if original:
+        rules = (
+            f"按本段镜头原创{LANGUAGES[settings.language]}广告字幕，不翻译水印，不套用旧字幕时间。"
+            'subtitle.mode 为 replace，填写 style 和非空 cues，pending 为 false。'
+            '每条仅含 start_ms、end_ms、text，按段内整数毫秒顺序排列，不重叠，不超出有效片长。'
+            '要求朗读字幕时逐字一致，按实际可读时长精简文案。'
+        ) + rules
+    else:
+        rules = "字幕只依据画面可见原文和已核准时间点。" + rules
     if settings.video_mode == "happywan":
         packet["review_windows"] = [w for w in outline.review_windows if w["readable"]]
         rules = (
@@ -169,19 +181,29 @@ def draft_wan_segment(
 
     role = edit_text(row.get("role"), 240, "段落任务", required=True).strip()
     shots = _checked_shots(row.get("shots"), duration_ms)
-    visual = edit_text("".join(shot["replacement"] for shot in shots), 1600, "画面编辑要求", required=True)
+    edit_text("".join(shot["replacement"] for shot in shots), 1600, "画面编辑要求", required=True)
     lock = shared_lock or edit_text(row.get("product_lock"), 1500, "商品外观基准", required=True).strip()
     section_labels = ("画面文字清除", "声音层", "画面约束")
     fields = {name: edit_text(row.get(name, ""), 1000, label).strip()
               for name, label in zip(SEGMENT_SECTIONS, section_labels)}
     warnings: list[str] = []
-    if unsupported_claim("", "\n".join([role, visual, lock, *(shot["direction"] for shot in shots), *fields.values()]),
-                          row.get("facts_used", []), settings.facts):
-        warnings.append("商品宣称缺少已核准的事实依据，请复核画面方案。")
+    if unsupported_claim("", "", row.get("facts_used", []), settings.facts):
+        warnings.append("导演引用了未核准的商品事实，请核对宣称来源。")
+    sections = [("编辑目标", role), ("商品外观", lock), *zip(section_labels, fields.values())]
+    sections.extend((f"第{i}镜", shot["direction"] + "\n" + shot["replacement"]) for i, shot in enumerate(shots, 1))
+    for label, value in sections:
+        value = re.sub(r'(?:保证|100[%％])(?=保留原|还原原|复刻原|(?:画面|光影|比例|外观|动作|镜头)(?:一致|连续|不变))', '', value)
+        if unsupported_claim("", value, [], settings.facts):
+            warnings.append(f"{label}含未经核准的价格、数值或商品宣称，请复核。")
+            break
 
-    subtitle = _checked_subtitle(row.get("subtitle"), mode, captions, visible, duration_ms, settings.language)
-    voice, window, voice_style, issues = ("", None, "", []) if suppress_voice else _checked_voice(row, duration_ms, settings)
-    if require_voice and not voice and _read_captions(settings.brief, subtitle):
+    subtitle = _checked_subtitle(row.get("subtitle"), mode, captions, visible, duration_ms, settings.language, original)
+    if original and unsupported_claim("", " ".join(cue["text"] for cue in subtitle["cues"]), [], settings.facts):
+        warnings.append("原创字幕含未经核准的商品宣称。")
+    voice, window, voice_style, issues = "", None, "", []
+    if read_aloud and (subtitle["pending"] or not subtitle["cues"] or subtitle.get("tail_text")):
+        voice, window, issues = "", None, ["逐字朗读需要有效且不跨剪点的字幕，请核对字幕时间。"]
+    elif read_aloud:
         cues = subtitle["cues"]
         narration = {
             **row,
@@ -189,7 +211,11 @@ def draft_wan_segment(
             "voice_window": {"start_ms": cues[0]["start_ms"], "end_ms": cues[-1]["end_ms"]},
         }
         voice, window, voice_style, issues = _checked_voice(narration, duration_ms, settings)
-    if require_voice and not voice:
+        if not voice:
+            issues.append("要求逐字朗读，请核对字幕文案和可用朗读时长。")
+    elif not suppress_voice:
+        voice, window, voice_style, issues = _checked_voice(row, duration_ms, settings)
+    if require_voice and not voice and not read_aloud:
         repair_rules = (
             '只修正当前片段的指定语言口播和朗读时间。使用商品图可见外观或 facts 的核准内容。'
             '请返回 JSON 对象，字段为 voiceover、voice_window、voice_style 和 facts_used。'
@@ -214,7 +240,7 @@ def draft_wan_segment(
         "voice_window": window, "voice_required": require_voice, "draft_pending": bool(warnings),
     }, duration_ms, segment=True)
     if subtitle["pending"]:
-        warnings.append("字幕文字或时间缺少依据，请核对后再生成。")
+        warnings.append("原创字幕缺少有效的文案、样式或段内时间，请核对。" if original else "字幕文字或时间缺少依据，请核对后再生成。")
     return SegmentDraft(ordinal, segment, role, shots, len(product_image_urls), voice, spec, tuple(warnings), tuple(usage))
 
 
@@ -350,7 +376,8 @@ def _visible_captions(outline: DirectorOutline, start: int, end: int) -> list[di
     return project_subtitle({"cues": visible}, start, end)["cues"]
 
 
-def _checked_subtitle(raw, mode: str | None, approved: dict, visible: list[dict], duration_ms: int, language: str) -> dict:
+def _checked_subtitle(raw, mode: str | None, approved: dict, visible: list[dict], duration_ms: int, language: str,
+                      original: bool = False) -> dict:
     empty = {"mode": "none", "style": "", "cues": [], "pending": False}
     if not isinstance(raw, dict):
         raw = {}
@@ -359,10 +386,11 @@ def _checked_subtitle(raw, mode: str | None, approved: dict, visible: list[dict]
     style = raw.get("style", "")
     rows = approved["cues"] if approved["timed_by_user"] else raw.get("cues", [])
     pending = not style or (not approved["timed_by_user"] and (
-        raw.get("pending") or _subtitles_pending(rows, [{"visible_subtitles": visible}], [], None)
+        raw.get("pending") or not rows or
+        (not original and _subtitles_pending(rows, [{"visible_subtitles": visible}], [], None))
     ))
     if (not approved["timed_by_user"] and isinstance(rows, list)
-        and language.casefold() in ("en", "english", "英文", "英语")
+        and language.casefold() in ("en", "english", "英文", "英语", "ms")
         and any(isinstance(cue, dict) and isinstance(cue.get("text"), str)
                 and re.search(r"[\u3400-\u9fff]", cue["text"]) and not re.search(r"[A-Za-z]", cue["text"]) for cue in rows)):
         pending = True
@@ -375,14 +403,10 @@ def _checked_subtitle(raw, mode: str | None, approved: dict, visible: list[dict]
         return {"mode": "replace", "style": "", "cues": [], "pending": True}
 
 
-def _read_captions(brief: str, subtitle: dict) -> bool:
-    # 只复用创作要求中已有且时间已核对的台词，不能把画面中识别出的旧字幕自动当作口播。
-    if subtitle["pending"] or not subtitle["cues"] or subtitle.get("tail_text"):
-        return False
-    if not all(cue["text"] in brief for cue in subtitle["cues"]):
-        return False
+def _read_captions(brief: str) -> bool:
     return any(
-        "字幕" in clause and "朗读" in clause and not re.search(r"不|无须|无需|禁止|取消", clause)
+        "字幕" in clause and ("朗读" in clause or ("口播" in clause and "一致" in clause))
+        and not re.search(r"不|无须|无需|禁止|取消", clause)
         for clause in re.split(r"[，。；！？\n]", brief)
     )
 

@@ -143,6 +143,38 @@ class WanDraftProtocolTest(unittest.TestCase):
         self.assertIn("取整余量 9.999s–10.000s", prompt)
         self.assertIn('只逐字朗读："Keep the label in view."', prompt)
 
+    def test_original_malay_captions_drive_requested_narration(self):
+        row = self.draft_row()
+        row["shots"][0]["replacement"] = "100%保留原片构图，保证光影一致。"
+        row["voiceover"] = "Different text."
+        row["subtitle"] = {"mode": "replace", "style": "底部白字", "cues": [
+            {"start_ms": 500, "end_ms": 3000, "text": "Tali ungu."},
+            {"start_ms": 4000, "end_ms": 7500, "text": "Cantik sekali."},
+        ]}
+        brief = "为参考图片产品生成对应视频内容的马来语字幕，字幕的内容要搭配视频镜头；马来语画外音，有感情的朗读字幕。"
+        settings = DirectorSettings("MY", "ms", "720p", "9:16", brief, video_mode="happywan")
+        with httpx.Client(transport=httpx.MockTransport(lambda _: self.reply({"segments": [row]}))) as client:
+            draft = self.request(client, settings)
+            self.assertFalse(draft.warnings)
+            self.assertEqual(draft.voiceover, "Tali ungu. Cantik sekali.")
+            self.assertEqual(draft.edit_spec["voice_window"], {"start_ms": 500, "end_ms": 7500})
+            self.assertIn("马来语", build_wan_prompt(draft, settings))
+            self.assertNotIn("Different text", build_wan_prompt(draft, settings))
+            quiet = self.request(client, self.settings("生成英文字幕，不生成口播。"))
+            self.assertFalse(quiet.voiceover)
+            self.assertFalse(quiet.warnings)
+            row["facts_used"] = ["未经核准的产品承诺"]
+            self.assertTrue(self.request(client, settings).edit_spec["draft_pending"])
+            row["facts_used"] = []
+            for other in ("翻译原字幕，生成马来语字幕", "生成马来语字幕并对齐旧字幕"):
+                self.assertTrue(self.request(client, self.settings(other)).edit_spec["subtitle"]["pending"])
+            row["subtitle"]["cues"][1]["start_ms"] = 2000
+            self.assertTrue(self.request(client, settings).edit_spec["subtitle"]["pending"])
+            row["subtitle"]["cues"][1]["start_ms"] = 4000
+            row["subtitle"]["cues"][0]["text"] = "RM 99"
+            with self.assertRaises(DraftNeedsReview):
+                build_wan_prompt(self.request(client, settings), settings)
+
     def test_unobserved_subtitle_and_unsupported_claim_block_render_prompt(self):
         row = self.draft_row()
         row["shots"][0]["replacement"] = "商品售价 ¥199，使用原镜头突出新包装。"

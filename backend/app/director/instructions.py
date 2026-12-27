@@ -69,12 +69,22 @@ def _subtitles_pending(cues, reviews, operator, previous):
 
 def _explicit_subtitle_mode(*texts):
     for value in filter(None, texts):
-        if re.search(r'(?:不要|无需|不需要|禁止|不添加|不加|取消)(?:任何|新的?|生成|英文|画面){0,3}'
+        if re.search(r'(?:不要|无需|不需要|禁止|不添加|不加|不生成|取消)(?:任何|新的?|生成|英文|画面){0,3}'
                      r'(?:(?:口播|配音|旁白|画外音)\s*[和与或、及]\s*)?字幕|no (?:new )?(?:subtitles|captions)', value, re.I):
             return 'none'
         if re.search(r'(?:英文|英语|新)字幕|字幕[^。！？\n]{0,45}(?:译|翻|润色|改为)|(?:替换|添加|叠加|烧录)字幕|(?:translate|replace|add|burn)[^.!?\n]{0,30}(?:subtitles|captions)', value, re.I):
             return 'replace'
     return None
+
+
+def original_captions(brief: str) -> bool:
+    if re.search(r'翻译|译为|译成|对齐|沿用原字幕|translate', brief, re.I):
+        return False
+    return any(
+        re.search(r'(?:原创|创作|撰写|编写|生成|新写).*字幕', clause)
+        and not re.search(r'不要|无需|不生成|禁止|取消|保留原|旧字幕|原字幕|口播.*字幕', clause)
+        for clause in re.split(r'[，。；！？\n]', brief)
+    )
 
 
 def unambiguous_no_subtitles(brief: str, instruction: str) -> bool:
