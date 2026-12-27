@@ -143,6 +143,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const projectId = project.id;
     const containerRef = useRef<HTMLDivElement>(null);
     const hasCanvasClipboard = useRef(false);
+    const gesturePointer = useRef<number | null>(null);
     const previewRef = useRef<ReturnType<CanvasSession["beginPreview"]> | null>(null);
     const rafRef = useRef<number | null>(null);
     const nodeDraggingRef = useRef(false);
@@ -669,6 +670,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
             if (event.button !== 0) return;
 
             const world = screenToCanvas(event.clientX, event.clientY);
+            gesturePointer.current = event.pointerId;
             const nextSelectionBox = {
                 startWorldX: world.x,
                 startWorldY: world.y,
@@ -710,12 +712,13 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     // Cache the capture result for the following bubbling drag handler to avoid applying shift-selection twice.
     const pendingSelectionRef = useRef<Set<string> | null>(null);
     const handleNodeSelectCapture = useCallback(
-        (event: ReactMouseEvent, nodeId: string) => {
+        (event: ReactPointerEvent, nodeId: string) => {
             if (event.button !== 0) return;
             setContextMenu(null);
             setHoveredNodeId(null);
             setSelectedConnectionId(null);
             const { nextSelected } = selectNodeByEvent(event, nodeId);
+            gesturePointer.current = event.pointerId;
             pendingSelectionRef.current = nextSelected;
         },
         [selectNodeByEvent],
@@ -813,7 +816,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     }, [focusNode]);
 
     const handleGlobalMouseMove = useCallback(
-        (event: MouseEvent) => {
+        (event: PointerEvent) => {
+            if (gesturePointer.current !== event.pointerId) return;
             const currentViewport = viewportRef.current;
 
             if (dragRef.current.isDraggingNode) {
@@ -856,6 +860,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
     const handleGlobalPointerMove = useCallback(
         (event: PointerEvent) => {
+            if (gesturePointer.current !== event.pointerId) return;
             const currentSelection = selectionBoxRef.current;
             if (!currentSelection) return;
 
@@ -888,7 +893,9 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     );
 
     const handleGlobalMouseUp = useCallback(
-        (event: MouseEvent) => {
+        (event: PointerEvent) => {
+            if (gesturePointer.current !== event.pointerId) return;
+            gesturePointer.current = null;
             finishNodeDrag(event.clientX, event.clientY);
 
             selectionBoxRef.current = null;
@@ -914,6 +921,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     );
 
     const cancelGesture = useCallback(() => {
+        gesturePointer.current = null;
+        pendingSelectionRef.current = null;
         finishNodeDrag();
         const box = selectionBoxRef.current;
         if (box) {
@@ -925,15 +934,23 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     }, [finishNodeDrag, setConnecting]);
 
     useEffect(() => {
+        const cancelOnNewPointer = (event: PointerEvent) => {
+            if (gesturePointer.current !== null && gesturePointer.current !== event.pointerId) cancelGesture();
+        };
+        const cancelPointer = (event: PointerEvent) => {
+            if (event.pointerId === gesturePointer.current) cancelGesture();
+        };
+        window.addEventListener("pointerdown", cancelOnNewPointer, true);
         window.addEventListener("pointermove", handleGlobalMouseMove);
-        window.addEventListener("pointerup", handleGlobalMouseUp);
-        window.addEventListener("pointercancel", cancelGesture);
+        window.addEventListener("pointerup", handleGlobalMouseUp, true);
+        window.addEventListener("pointercancel", cancelPointer);
         window.addEventListener("blur", cancelGesture);
         window.addEventListener("pointermove", handleGlobalPointerMove);
         return () => {
             window.removeEventListener("pointermove", handleGlobalMouseMove);
-            window.removeEventListener("pointerup", handleGlobalMouseUp);
-            window.removeEventListener("pointercancel", cancelGesture);
+            window.removeEventListener("pointerup", handleGlobalMouseUp, true);
+            window.removeEventListener("pointerdown", cancelOnNewPointer, true);
+            window.removeEventListener("pointercancel", cancelPointer);
             window.removeEventListener("blur", cancelGesture);
             window.removeEventListener("pointermove", handleGlobalPointerMove);
         };
@@ -1027,8 +1044,9 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     }, [commandOptions, copySelectedNodes, nodeInfo, pasteClipboard, redoCanvas, selectedConnectionId, session, setConnecting, sidebarPanel, undoCanvas]);
 
     const handleConnectStart = useCallback(
-        (event: ReactMouseEvent, nodeId: string, handleType: "source" | "target") => {
+        (event: ReactPointerEvent, nodeId: string, handleType: "source" | "target") => {
             event.stopPropagation();
+            gesturePointer.current = event.pointerId;
             setMouseWorld(screenToCanvas(event.clientX, event.clientY));
             setConnecting({ nodeId, handleType });
             connectionTargetNodeIdRef.current = null;

@@ -26,6 +26,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
     const touches = useRef(new Map<number, PointerEvent>());
     const pinch = useRef<{ x: number; y: number; distance: number; viewport: ViewportTransform } | null>(null);
     const panState = useRef({
+        pointerId: -1,
         isPanning: false,
         startX: 0,
         startY: 0,
@@ -132,16 +133,27 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
     const captureTouch = (event: React.PointerEvent<HTMLDivElement>) => {
         const target = event.target;
         if (event.pointerType !== "touch" || !(target instanceof Element) || !event.currentTarget.contains(target)) return;
-        if (target.closest(navigationBoundary + ",[data-node-panel],[data-connection-create-menu],input,textarea,select")) return;
+        if (!event.isPrimary && touches.current.size === 0) {
+            event.stopPropagation();
+            return;
+        }
+        if (target.closest(navigationBoundary + ",[data-node-panel],[data-connection-create-menu],input,textarea,select")) {
+            if (!event.isPrimary) event.stopPropagation();
+            return;
+        }
         if (event.isPrimary) {
             touches.current.clear();
             pinch.current = null;
+        }
+        if (pinch.current) {
+            event.stopPropagation();
+            event.preventDefault();
+            return;
         }
         touches.current.set(event.pointerId, event.nativeEvent);
         if (touches.current.size < 2) return;
         event.stopPropagation();
         event.preventDefault();
-        if (touches.current.size > 2) return;
         panState.current.isPanning = false;
         setIsPanning(false);
         document.body.style.cursor = "";
@@ -165,6 +177,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
             panState.current = {
+                pointerId: event.pointerId,
                 isPanning: true,
                 startX: event.clientX,
                 startY: event.clientY,
@@ -207,7 +220,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
                     return;
                 }
             }
-            if (!panState.current.isPanning) return;
+            if (!panState.current.isPanning || panState.current.pointerId !== event.pointerId) return;
 
             const dx = event.clientX - panState.current.startX;
             const dy = event.clientY - panState.current.startY;
@@ -229,7 +242,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
 
         const handlePointerUp = (event: PointerEvent) => {
             if (touches.current.delete(event.pointerId)) pinch.current = null;
-            if (!panState.current.isPanning) return;
+            if (!panState.current.isPanning || panState.current.pointerId !== event.pointerId) return;
 
             if (event.type === "pointerup" && !panState.current.hasMoved && panState.current.startedOnBackground) {
                 onCanvasDeselect?.();
