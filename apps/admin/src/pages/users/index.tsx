@@ -20,8 +20,8 @@ export default function UsersPage() {
         <AdminPage title="用户管理" description="查看用户余额与账号状态；停用后该用户无法登录和使用，余额保持不变。">
             <Panel>
                 <ListState data={data} failed={failed} onRetry={reload}>
-                    <Table className="max-lg:block">
-                        <TableHeader className="max-lg:hidden">
+                    <Table className="@max-[60rem]/admin:block">
+                        <TableHeader className="@max-[60rem]/admin:hidden">
                             <TableRow>
                                 <TableHead className={cell}>用户</TableHead>
                                 <TableHead className={cell}>可用余额</TableHead>
@@ -31,13 +31,13 @@ export default function UsersPage() {
                                 <TableHead className={`${cell} text-right`}>操作</TableHead>
                             </TableRow>
                         </TableHeader>
-                        <TableBody className="max-lg:block">
+                        <TableBody className="@max-[60rem]/admin:block">
                             {data?.map((user) => (
                                 <ExpandableRow key={user.id}>
                                     <TableCell data-label="用户" className={cell}>
-                                        <p className="max-lg:wrap-anywhere lg:max-w-64 lg:truncate font-medium" title={user.nickname || user.email}>{user.nickname || user.email}</p>
+                                        <p className="@max-[60rem]/admin:wrap-anywhere @min-[60rem]/admin:max-w-64 @min-[60rem]/admin:truncate font-medium" title={user.nickname || user.email}>{user.nickname || user.email}</p>
                                         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                                            <span className="max-lg:wrap-anywhere lg:max-w-64 lg:truncate" title={user.email}>{user.email}</span>
+                                            <span className="@max-[60rem]/admin:wrap-anywhere @min-[60rem]/admin:max-w-64 @min-[60rem]/admin:truncate" title={user.email}>{user.email}</span>
                                             {user.is_admin ? <Badge variant="secondary">管理员</Badge> : null}
                                             {user.membership && <Badge variant="secondary">{user.membership}</Badge>}
                                         </p>

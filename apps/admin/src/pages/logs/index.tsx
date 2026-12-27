@@ -9,8 +9,8 @@ export default function LogsPage() {
         <AdminPage title="操作日志" description="管理员在后台执行的操作记录。">
             <Panel>
                 <ListState data={data} failed={failed} onRetry={reload}>
-                    <Table className="max-lg:block">
-                        <TableHeader className="max-lg:hidden">
+                    <Table className="@max-[60rem]/admin:block">
+                        <TableHeader className="@max-[60rem]/admin:hidden">
                             <TableRow>
                                 <TableHead className="whitespace-nowrap">时间</TableHead>
                                 <TableHead className="whitespace-nowrap">管理员</TableHead>
@@ -18,7 +18,7 @@ export default function LogsPage() {
                                 <TableHead>对象</TableHead>
                             </TableRow>
                         </TableHeader>
-                        <TableBody className="max-lg:block">
+                        <TableBody className="@max-[60rem]/admin:block">
                             {data?.map((log) => (
                                 <ExpandableRow key={log.id}>
                                     <TableCell data-label="时间" className="whitespace-nowrap text-muted-foreground">{formatTime(log.created_at)}</TableCell>

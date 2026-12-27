@@ -169,10 +169,10 @@ export default function RelaysPage() {
                     <SavorPrices models={row.models} />
                 </>}
                 <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm max-lg:block lg:min-w-[960px]">
-                        <thead className="text-muted-foreground max-lg:hidden"><tr>{["上游 ID", "公共 ID", "发布名称", "能力", "单位", "单位采购价（分）", "发布"].map((s) => <th key={s} className="py-3 font-medium">{s}</th>)}</tr></thead>
-                        <tbody className="max-lg:block">{row.models.filter((m) => (m.model + m.name + (m.public_id ?? "")).toLowerCase().includes(filter.toLowerCase())).map((m) =>
-                            <ExpandableRow key={m.model} className="border-t border-border lg:[&>td]:py-2 lg:[&>td]:pr-2">
+                    <table className="w-full text-left text-sm @max-[60rem]/admin:block @min-[60rem]/admin:min-w-[960px]">
+                        <thead className="text-muted-foreground @max-[60rem]/admin:hidden"><tr>{["上游 ID", "公共 ID", "发布名称", "能力", "单位", "单位采购价（分）", "发布"].map((s) => <th key={s} className="py-3 font-medium">{s}</th>)}</tr></thead>
+                        <tbody className="@max-[60rem]/admin:block">{row.models.filter((m) => (m.model + m.name + (m.public_id ?? "")).toLowerCase().includes(filter.toLowerCase())).map((m) =>
+                            <ExpandableRow key={m.model} className="border-t border-border @min-[60rem]/admin:[&>td]:py-2 @min-[60rem]/admin:[&>td]:pr-2">
                                 <td data-label="上游 ID" className="max-w-56 break-all">{m.model}</td>
                                 <td data-label="公共 ID" data-detail=""><Input aria-label="公共模型 ID" placeholder="待关联" value={m.public_id ?? ""} onChange={e => change(m, { public_id: e.target.value.trim() })} /></td>
                                 <td data-label="发布名称" data-detail=""><Input aria-label="发布名称" value={m.name} onChange={(e) => change(m, { name: e.target.value })} /></td>

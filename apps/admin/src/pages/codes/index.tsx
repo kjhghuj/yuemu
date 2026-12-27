@@ -80,8 +80,8 @@ export default function CodesPage() {
             ) : null}
             <Panel className="mt-4">
                 <ListState data={rows} failed={failed} onRetry={reload}>
-                    <Table className="max-lg:block">
-                        <TableHeader className="max-lg:hidden">
+                    <Table className="@max-[60rem]/admin:block">
+                        <TableHeader className="@max-[60rem]/admin:hidden">
                             <TableRow>
                                 <TableHead className="w-10" aria-label="选择" />
                                 <TableHead className={cell}>库存编号</TableHead>
@@ -92,7 +92,7 @@ export default function CodesPage() {
                                 <TableHead className={`${cell} text-right`}>操作</TableHead>
                             </TableRow>
                         </TableHeader>
-                        <TableBody className="max-lg:block">
+                        <TableBody className="@max-[60rem]/admin:block">
                             {rows?.map((code) => (
                                 <ExpandableRow key={code.id}>
                                     <TableCell data-label="选择">

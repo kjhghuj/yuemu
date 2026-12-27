@@ -49,8 +49,8 @@ export default function JobsPage() {
             </div>}
             <Panel className="w-full min-w-0">
                 <ListState data={rows} failed={failed} onRetry={reload}>
-                    <Table className="max-lg:block">
-                        <TableHeader className="max-lg:hidden">
+                    <Table className="@max-[60rem]/admin:block">
+                        <TableHeader className="@max-[60rem]/admin:hidden">
                             <TableRow>
                                 <TableHead className={cell}>创建时间</TableHead>
                                 <TableHead className={cell}>用户</TableHead>
@@ -62,7 +62,7 @@ export default function JobsPage() {
                                 {admin.jobs && <TableHead className="text-right">操作</TableHead>}
                             </TableRow>
                         </TableHeader>
-                        <TableBody className="max-lg:block">
+                        <TableBody className="@max-[60rem]/admin:block">
                             {rows?.map((job) => (
                                 <ExpandableRow key={job.job_id}>
                                     <TableCell data-label="创建时间" className={`${cell} text-muted-foreground`}>{formatTime(job.created_at)}</TableCell>

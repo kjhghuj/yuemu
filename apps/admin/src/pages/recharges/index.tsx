@@ -32,8 +32,8 @@ export default function RechargesPage() {
             </Tabs>
             <Panel className="mt-4">
                 <ListState data={rows} failed={failed} onRetry={reload}>
-                    <Table className="max-lg:block">
-                        <TableHeader className="max-lg:hidden">
+                    <Table className="@max-[60rem]/admin:block">
+                        <TableHeader className="@max-[60rem]/admin:hidden">
                             <TableRow>
                                 <TableHead className="whitespace-nowrap">{filter === "recharges" ? "时间" : "兑换时间"}</TableHead>
                                 <TableHead className="whitespace-nowrap">用户</TableHead>
@@ -42,7 +42,7 @@ export default function RechargesPage() {
                                 <TableHead className="whitespace-nowrap">{filter === "recharges" ? "到账后余额" : ""}</TableHead>
                             </TableRow>
                         </TableHeader>
-                        <TableBody className="max-lg:block">
+                        <TableBody className="@max-[60rem]/admin:block">
                             {rows?.map((row) => (
                                 <ExpandableRow key={row.id}>
                                     <TableCell data-label="时间" data-detail="" className="whitespace-nowrap text-muted-foreground">{formatTime(row.created_at)}</TableCell>

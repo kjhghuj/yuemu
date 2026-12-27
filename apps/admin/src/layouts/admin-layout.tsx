@@ -92,7 +92,7 @@ export default function AdminLayout() {
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {mockMode ? <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">演示模式：后端尚未接入，当前使用模拟接口，数据只保存在本浏览器。</p> : null}
                 <main key={pathname} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
-                    <div className="mx-auto max-w-screen-2xl"><Outlet /></div>
+                    <div className="@container/admin mx-auto max-w-screen-2xl"><Outlet /></div>
                 </main>
             </div>
         </div>
