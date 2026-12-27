@@ -5,7 +5,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
-import { api, development, loadRouting, formatFen, type DirectorTurn, type VideoOptions } from "@infinite-canvas/yumu-client";
+import { api, useAuthStore, development, loadRouting, formatFen, type DirectorTurn, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput, startJob, withImageNotes } from "../lib/generation";
 import { videoSpecs } from "../lib/video-choices";
 import { enableJobSound } from "../lib/jobs";
@@ -75,6 +75,16 @@ function ChatProgress({ status }: { status: string }) {
     );
 }
 
+type Unsent = {
+    text: string;
+    step: number;
+    freeChat: boolean;
+    answers: Record<number, { option?: string; note?: string }>;
+    questions: NonNullable<DirectorTurn["questions"]>;
+    context: string;
+};
+const unsent = new Map<string, Unsent>();
+
 export function DirectorConversation({ ctx, openPlan, onClose, request, context, jobActive, initialTab }: {
     initialTab: "chat" | "plan";
     ctx: CanvasNodeContext;
@@ -106,14 +116,17 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         }
     }, [data.appliedAnalysisId, data.director, context]);
     const [full, setFull] = useState(inline && !quick);
-    const [tab, setTab] = useState<string>(initialTab);
+    const owner = useAuthStore(s => s.user?.id);
+    const draftKey = JSON.stringify([owner, request.project_id, ctx.node.id]);
+    const [saved, setSaved] = useState(() => unsent.get(draftKey));
+    const [tab, setTab] = useState<string>(saved && quick ? "chat" : initialTab);
     useImperativeHandle(openPlan, () => () => setTab("plan"), []);
     const [savingSettings, setSavingSettings] = useState(false);
     const [model, setModel] = useState("");
-    const [text, setText] = useState("");
-    const [step, setStep] = useState(0);
-    const [answers, setAnswers] = useState<Record<number, { option?: string; note?: string }>>({});
-    const [freeChat, setFreeChat] = useState(false);
+    const [text, setText] = useState(saved?.text ?? "");
+    const [step, setStep] = useState(saved?.step ?? 0);
+    const [answers, setAnswers] = useState<Unsent["answers"]>(saved?.answers ?? {});
+    const [freeChat, setFreeChat] = useState(saved?.freeChat ?? false);
     const [sent, setSent] = useState("");
     const [partial, setPartial] = useState("");
     const [status, setStatus] = useState("");
@@ -127,12 +140,21 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const settingsVersion = useRef(0);
     const assetReady = !!request.video_asset_id && request.image_asset_ids.length > 0;
     const retry = !!data.pendingPreviewId && !!data.pendingKey && !!data.pendingQuoteId;
+    const questions = draft.messages.at(-1)?.questions ?? [];
+    const stale = saved && Object.keys(answers).length && (saved.context !== context
+        || JSON.stringify(saved.questions) !== JSON.stringify(questions)) ? saved : undefined;
+    useLayoutEffect(() => {
+        if (sent) return;
+        if (saved && !Object.keys(answers).length) setSaved(undefined);
+        if (!text && !Object.keys(answers).length) unsent.delete(draftKey);
+        else unsent.set(draftKey, { text, step, freeChat, answers, questions: stale?.questions ?? questions, context: stale?.context ?? context });
+    }, [draftKey, text, step, freeChat, answers, questions, context, stale, sent, saved]);
     const [options, setOptions] = useState<VideoOptions>();
     const [optionsError, setOptionsError] = useState("");
     const issue = request.assetIssue || (options ? videoSpecs(options, request.video_choice || options.default_video || "",
         request.director_choice || options.default_director || "", request.resolution, request.ratio, request.durationMs).issue
         : optionsError || "正在读取模型规格…");
-    const locked = analysis.creating || !!busy || jobActive || retry || !assetReady || !!issue;
+    const locked = !!stale || analysis.creating || !!busy || jobActive || retry || !assetReady || !!issue;
     const [video, setVideo] = useState<Pick<VideoOptions, "video_mode" | "model_id"> | undefined>(() => draft.preview && ({
         video_mode: draft.preview.video_mode, model_id: draft.preview.segments[0].parameters.model,
     }));
@@ -174,11 +196,10 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const keepPrompts = !!preview?.preview_id && !!(quick || draft.edits || draft.revised || submitted);
     const { theme } = ctx;
     const scope = ctx.scope.signal;
-    const questions = draft.messages.at(-1)?.questions ?? [];
-    const currentQuestion = !freeChat && !sent ? questions[step] : undefined;
+    const currentQuestion = !stale && !freeChat && !sent ? questions[step] : undefined;
     const answer = answers[step];
     const lastQuestion = step === questions.length - 1;
-    const replies = questions.map(({ question }, i) => {
+    const replies = (stale?.questions ?? questions).map(({ question }, i) => {
         const value = [answers[i]?.option, answers[i]?.note?.trim()].filter(Boolean).join("，");
         return value ? `${question} ${value}` : "";
     });
@@ -359,6 +380,17 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         : data.director?.preview || data.director?.restored ? "按新设置重新分镜" : "设计视频";
     const actions = (
         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
+            {stale && <div className="w-full text-xs">
+                <p role="status">创作条件或问题已变化，旧选答已保留。恢复原条件可继续作答。</p>
+                <Button size="xs" variant="ghost" onClick={() => {
+                    setText([text, ...replies].filter(Boolean).join("\n"));
+                    setAnswers({});
+                    setStep(0);
+                    setFreeChat(true);
+                    setTab("chat");
+                }}>转为未发文字</Button>
+                <Button size="xs" variant="ghost" onClick={() => { setAnswers({}); setStep(0); }}>清空旧选答</Button>
+            </div>}
             {!retry && issue && <p role="status" className="w-full text-xs">{issue}</p>}
             {inline && !retry && (!preview?.preview_id || draft.edits || submitted) ?
                 <Button size="sm" className={quick ? primaryAction + " w-full" : "w-full"} disabled={locked || analysis.running || !!message || (!preview && !creativeBrief.trim())} onClick={() => void run("preview")}>
