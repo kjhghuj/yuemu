@@ -6,21 +6,43 @@ import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { CanvasMenuContent } from "./canvas-menu-content";
 import type { Position } from "@infinite-canvas/shared/canvas/schema/canvas";
-import { type ConnectionHandle } from "@workbench/types/canvas";
+import { type ConnectionHandle, type ViewportTransform } from "@workbench/types/canvas";
 
 export type PendingConnectionCreate = {
     connection: ConnectionHandle;
     position: Position;
 };
 
-export function ConnectionCreateMenu({ pending, scale = 1, compact, onClose }: { compact?: boolean; pending: PendingConnectionCreate; scale?: number; onClose: () => void }) {
+export function ConnectionCreateMenu({ pending, viewport, onClose }: { pending: PendingConnectionCreate; viewport?: ViewportTransform; onClose: () => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+
+    const menuRef = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const menu = menuRef.current;
+        const canvas = menu?.closest<HTMLElement>("[data-canvas-container]");
+        if (!menu || !canvas || !viewport) return;
+        const place = () => {
+            const { x, y, k } = viewport;
+            menu.style.maxHeight = "min(70dvh, " + (canvas.clientHeight - 108) + "px)";
+            const left = Math.max(12, Math.min(x + pending.position.x * k, canvas.clientWidth - menu.offsetWidth - 12));
+            const top = Math.max(12, Math.min(y + pending.position.y * k, canvas.clientHeight - menu.offsetHeight - 96));
+            menu.style.left = (left - x) / k + "px";
+            menu.style.top = (top - y) / k + "px";
+        };
+        place();
+        const observer = new ResizeObserver(place);
+        observer.observe(canvas);
+        observer.observe(menu);
+        return () => observer.disconnect();
+    }, [pending, viewport]);
 
     return (
         <div
+            ref={menuRef}
             className="absolute z-[120] max-h-[min(70dvh,calc(100dvh-6rem))] w-[240px] overflow-y-auto rounded-xl border p-1.5 shadow-lg backdrop-blur"
+            data-canvas-no-zoom
             data-connection-create-menu
-            style={{ left: compact ? undefined : pending.position.x, top: compact ? undefined : pending.position.y, transform: `scale(${1 / scale})`, transformOrigin: "top left", background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
+            style={{ transform: viewport && "scale(" + 1 / viewport.k + ")", transformOrigin: "top left", background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
         >

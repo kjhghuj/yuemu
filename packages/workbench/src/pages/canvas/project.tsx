@@ -1232,7 +1232,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                             <rect width="100%" height="100%" fill={theme.canvas.selectionFill} stroke={theme.canvas.selectionStroke} strokeOpacity={0.55} strokeWidth={1 / viewport.k} strokeDasharray={`${6 / viewport.k} ${4 / viewport.k}`} />
                         </svg>
                     ) : null}
-                    {pendingConnectionCreate && size.width >= 768 ? <ConnectionCreateMenu pending={pendingConnectionCreate} scale={viewport.k} onClose={cancelPendingConnectionCreate} /> : null}
+                    {pendingConnectionCreate && size.width >= 768 ? <ConnectionCreateMenu pending={pendingConnectionCreate} viewport={viewport} onClose={cancelPendingConnectionCreate} /> : null}
                     {nodeCreatePosition && size.width >= 768 ? (
                         <NodeCreateMenu
                             position={nodeCreatePosition}
@@ -1250,7 +1250,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                             setNodeCreatePosition(null);
                         }}>
                         {pendingConnectionCreate
-                            ? <ConnectionCreateMenu pending={pendingConnectionCreate} compact onClose={cancelPendingConnectionCreate} />
+                            ? <ConnectionCreateMenu pending={pendingConnectionCreate} onClose={cancelPendingConnectionCreate} />
                             : nodeCreatePosition && <NodeCreateMenu position={nodeCreatePosition} compact onClose={() => setNodeCreatePosition(null)} />}
                     </div>
                 )}
