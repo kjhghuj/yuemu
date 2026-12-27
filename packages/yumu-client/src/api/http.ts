@@ -76,6 +76,7 @@ export type YumuApi = {
     resumeAnalysis(id: string, version: number): Promise<DirectorTask>;
     createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
+    listOpenJobs(projectId?: string): Promise<VideoJob[]>;
     listOutputs(): Promise<VideoOutput[]>;
     startOutputVariant(id: string): Promise<VideoExport>;
     getOutputVariant(taskId: string): Promise<VideoExport>;
@@ -202,6 +203,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
             quote_id: quoteId, idempotency_key: idempotencyKey, preview_id: previewId,
         }),
         getJob: (id) => request("GET", `/videos/jobs/${param(id)}`),
+        listOpenJobs: project => request("GET", "/videos/jobs" + (project ? "?project_id=" + param(project) : "")),
         listOutputs: () => request("GET", "/videos/outputs"),
         startOutputVariant: (id) => request("POST", `/videos/outputs/${param(id)}/variant`),
         getOutputVariant: (taskId) => request("GET", `/videos/exports/${param(taskId)}`),

@@ -16,6 +16,7 @@ import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { quickFlow } from "canvas-plugin-yumu-ecommerce/lib/quick";
 import { QuickView } from "canvas-plugin-yumu-ecommerce/components/node-frame";
 import { referenceVideo, productImages, generator, review } from "canvas-plugin-yumu-ecommerce/nodes/index";
+import { HistoryPreview, HistoryRail, type RecordItem } from "./history";
 import { ErrorView } from "../../components/state-views";
 
 export default function QuickPage() {
@@ -26,6 +27,7 @@ export default function QuickPage() {
 
 function Studio({ session }: { session: CanvasSession }) {
     const navigate = useNavigate();
+    const [selected, select] = useState<RecordItem>();
     const [actions, setActions] = useState<HTMLDivElement | null>(null);
     const { nodes, connections } = useSyncExternalStore(session.subscribe, session.getSnapshot);
     const theme = canvasThemes[useThemeStore(s => s.theme)];
@@ -67,12 +69,16 @@ function Studio({ session }: { session: CanvasSession }) {
                 <div className="h-64"><Video ctx={context(flow.video)} /></div>
                 <div className="[&_.grid-cols-3]:grid-cols-4"><Products ctx={context(flow.images)} /></div>
                 <Settings ctx={context(flow.settings)} />
-                <div ref={setActions} className="sticky bottom-0 bg-background py-2 [&_button]:h-11 [&_button]:w-full [&_button]:text-sm" />
+                {selected && <Button className="w-full" variant="outline" onClick={() => select(undefined)}>返回当前创作</Button>}
+                <div hidden={!!selected} ref={setActions} className="sticky bottom-0 bg-background py-2 [&_button]:h-11 [&_button]:w-full [&_button]:text-sm" />
             </aside>
             <div className="flex min-w-0 flex-col p-5 xl:p-7" style={{ background: theme.canvas.background }}>
-                <Director ctx={context(flow.review)} />
+                <div className={selected ? "hidden" : "min-h-0 flex-1"}>
+                    <Director ctx={context(flow.review)} />
+                </div>
+                {selected && <HistoryPreview key={selected.job_id} item={selected} back={() => select(undefined)} />}
             </div>
-            <aside className="border-l p-5"><Link to="/history">历史成片</Link></aside>
+            <HistoryRail project={session.projectId} selected={selected?.job_id} select={select} />
         </div>
     </QuickView.Provider>;
 }

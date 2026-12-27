@@ -360,6 +360,12 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             save();
             return { ...job };
         },
+        async listOpenJobs(projectId) {
+            await ready;
+            const user = await currentUser();
+            return Object.values(state.jobs).filter(entry => entry.userId === user.id && entry.data.status !== "completed"
+                && (!projectId || entry.data.project_id === projectId)).map(entry => ({ ...entry.data }));
+        },
         async getJob(id) {
             await ready;
             const user = await currentUser();

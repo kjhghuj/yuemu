@@ -61,6 +61,7 @@ async function poll(id: string, entry: Entry) {
         if (entries.get(id) !== entry) return;
         publish(entry, { job, error: undefined });
         if (!JOB_ACTIVE.includes(job.status)) {
+            window.dispatchEvent(new Event("yumu:jobs-changed"));
             if (entry.watching) {
                 entry.watching = false;
                 void useWalletStore.getState().refresh();
@@ -99,6 +100,7 @@ function getEntry(id: string, job?: VideoJob) {
 
 export function watchJob(job: VideoJob) {
     if (JOB_ACTIVE.includes(job.status)) getEntry(job.job_id, job);
+    window.dispatchEvent(new Event("yumu:jobs-changed"));
 }
 
 export function useJob(jobId?: string | null): State {

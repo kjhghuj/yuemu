@@ -279,6 +279,17 @@ def create_video_job(
     return result
 
 
+@router.get("/jobs")
+def list_open_video_jobs(response: Response, database: DatabaseSession, user: CurrentUser,
+                         project_id: UUID | None = None) -> list[VideoJobResponse]:
+    query = job_details().where(Order.owner_id == user.id, VideoJob.status != "completed")
+    if project_id:
+        query = query.where(Quote.project_id == project_id)
+    response.headers["Cache-Control"] = "no-store"
+    return [_job_response(database, *row, timing=False)
+            for row in database.execute(query.order_by(VideoJob.created_at.desc()))]
+
+
 @router.get("/jobs/{job_id}", operation_id="getVideoJob", responses={
     401: {"model": ErrorResponse}, 404: {"model": ErrorResponse},
 })
@@ -406,7 +417,7 @@ def _export_response(database, export: VideoExport, storage) -> VideoExportRespo
     )
 
 
-def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote: Quote) -> VideoJobResponse:
+def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote: Quote, *, timing=True) -> VideoJobResponse:
     status = job.status
     message = job.message
     if status in ("queued", "generating") and datetime.now(UTC) - job.created_at > JOB_DELAY:
@@ -416,7 +427,7 @@ def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote:
         total_segments=job.total_segments, message=message, frozen_fen=quote.total_fen if not DEVELOPMENT and order.status == "frozen" else 0,
         quote_id=quote.id, project_id=quote.project_id, created_at=job.created_at,
     )
-    if status in ("queued", "generating"):
+    if timing and status in ("queued", "generating"):
         result.elapsed_seconds = max(0, (datetime.now(UTC) - job.created_at).total_seconds())
         result.average_seconds = database.scalar(
             select(func.avg(func.extract("epoch", Order.finished_at - VideoJob.created_at)))
