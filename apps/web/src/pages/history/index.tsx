@@ -129,20 +129,20 @@ export default function HistoryPage() {
             )}
 
             <Dialog open={preview !== null} onOpenChange={(open) => { if (!open) setPreview(null); }}>
-                <DialogContent className="max-w-3xl p-3" aria-describedby={undefined}>
+                <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-3xl overflow-y-auto overscroll-contain p-3" aria-describedby={undefined}>
                     <DialogTitle className="sr-only">成片预览</DialogTitle>
                     {preview ? (
                         <div className="flex flex-col gap-3">
                             <div className="overflow-hidden rounded-lg bg-black">
                                 {url ? (
-                                    <video key={preview.output_id} src={url} poster={preview.cover_url ?? undefined} controls autoPlay playsInline className="mx-auto max-h-[70vh] w-full" />
+                                    <video key={preview.output_id} src={url} poster={preview.cover_url ?? undefined} controls autoPlay playsInline className="mx-auto max-h-[min(70dvh,calc(100dvh-7rem))] object-contain w-full" />
                                 ) : (
                                     <p role="status" className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
                                         {url === null ? "成片暂时无法播放，请稍后重试。" : <><LoaderCircle className="size-4 animate-spin" />正在读取成片…</>}
                                     </p>
                                 )}
                             </div>
-                            <div className="flex items-center justify-between gap-3 px-1 pb-1">
+                            <div className="flex items-center flex-wrap justify-between gap-3 px-1 pb-1">
                                 <p className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">
                                     {preview.resolution.toUpperCase()} · {preview.ratio} · {formatDuration(preview.duration_ms)} · {formatTime(preview.created_at)}
                                 </p>

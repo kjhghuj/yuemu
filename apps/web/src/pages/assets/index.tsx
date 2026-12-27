@@ -116,7 +116,7 @@ export default function AssetsPage() {
                     <Button className="mt-2" onClick={openPicker}><Upload className="size-4" />上传素材</Button>
                 </StateView>
             ) : (
-                <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                     {uploads.map((upload) => (
                         <UploadCard key={upload.key} upload={upload} onCancel={() => cancel(upload.key)} />
                     ))}
@@ -144,20 +144,20 @@ export default function AssetsPage() {
             )}
 
             <Dialog open={preview !== null} onOpenChange={(open) => { if (!open) setPreview(null); }}>
-                <DialogContent className="max-w-3xl p-3" aria-describedby={undefined}>
+                <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-3xl overflow-y-auto overscroll-contain p-3" aria-describedby={undefined}>
                     <DialogTitle className="sr-only">素材预览</DialogTitle>
                     {preview ? (
                         <div className="flex flex-col gap-3">
                             <div className="overflow-hidden rounded-lg bg-black">
                                 {preview.kind === "video" ? (
-                                    <video key={preview.id} src={preview.url} controls autoPlay playsInline className="mx-auto max-h-[70vh] w-full" />
+                                    <video key={preview.id} src={preview.url} controls autoPlay playsInline className="mx-auto max-h-[min(70dvh,calc(100dvh-7rem))] object-contain w-full" />
                                 ) : (
-                                    <img key={preview.id} src={preview.url} alt={preview.filename} className="mx-auto max-h-[70vh] w-auto" draggable={false} />
+                                    <img key={preview.id} src={preview.url} alt={preview.filename} className="mx-auto max-h-[min(70dvh,calc(100dvh-7rem))] object-contain w-auto" draggable={false} />
                                 )}
                             </div>
-                            <div className="flex items-start justify-between gap-3 px-1 pb-1 text-sm">
+                            <div className="flex items-start flex-wrap justify-between gap-3 px-1 pb-1 text-sm">
                                 <div className="min-w-0">
-                                    <p className="truncate font-medium">{preview.filename}</p>
+                                    <p className="wrap-anywhere font-medium">{preview.filename}</p>
                                     <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
                                         上传于 {formatTime(preview.created_at)} · 保留至 {new Date(preview.expires_at).toLocaleDateString("zh-CN")}
                                     </p>
@@ -241,7 +241,7 @@ function UploadCard({ upload, onCancel }: { upload: Upload; onCancel: () => void
                     </>
                 )}
             </div>
-            <div className="flex items-start gap-1 p-3">
+            <div className="flex flex-wrap items-start gap-1 p-3">
                 <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium" title={upload.filename}>{upload.filename}</p>
                     <p className="text-xs text-muted-foreground">{upload.error ? "上传未完成，可以重新选择这个文件" : "上传后保存在云端素材库"}</p>

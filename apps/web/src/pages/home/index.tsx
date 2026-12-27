@@ -68,7 +68,7 @@ export default function HomePage() {
                 <img alt="" src={dusk} className="absolute inset-0 -z-20 size-full object-cover" />
                 <div className="absolute inset-0 -z-10 bg-gradient-to-t from-background via-black/25 via-15% to-black/30" />
                 <div className="mx-auto max-w-[1248px] px-4 pb-12 sm:px-6">
-                    <div className="flex h-[320px] flex-col items-center justify-center gap-5 pt-14 text-center drop-shadow-[0_2px_10px_#361728] sm:h-[360px]">
+                    <div className="flex h-[320px] flex-col items-center justify-center gap-5 pt-14 text-center drop-shadow-[0_2px_10px_#361728] sm:h-[360px] [@media(orientation:landscape)_and_(max-height:500px)]:h-auto [@media(orientation:landscape)_and_(max-height:500px)]:py-20">
                         <h1 className="text-[clamp(2rem,5vw,4rem)] font-semibold tracking-wider" style={{ fontFamily: 'STKaiti, KaiTi, "Noto Serif SC", serif' }}>让商品成为主角</h1>
                         <p className="text-sm tracking-wide text-white/90">上传参考视频和商品图，和 AI 导演一起创作短片</p>
                     </div>
@@ -80,7 +80,7 @@ export default function HomePage() {
                         </Button>
                         {shortcuts.map(({ to, title, icon: Icon, color }) => {
                             const content = <>{title}<span className={`grid size-9 rotate-6 place-items-center rounded-lg bg-gradient-to-br ${color} text-black/65 shadow-lg transition-transform group-hover:rotate-0 sm:size-11`}><Icon className="size-5 sm:size-6" /></span></>;
-                            const className = `${tile} h-[74px] justify-between px-4 text-sm font-medium sm:px-8`;
+                            const className = `${tile} min-h-[74px] justify-between gap-1 px-2 min-[400px]:px-4 text-sm font-medium sm:px-8`;
                             return to === "#price" ? <a key={to} href={to} className={className}>{content}</a>
                                 : <Link key={to} to={to} className={className}>{content}</Link>;
                         })}
@@ -101,7 +101,7 @@ export default function HomePage() {
 
             <Section id="price" title="生成前先看报价" description="确认费用后才开始生成。以下为默认模型 20 秒 720P 的示例，实际以生成时显示的报价为准。">
                 <div className="grid gap-4 md:grid-cols-2">
-                    <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-3 rounded-2xl border border-border bg-card p-6 text-sm">
+                    <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 wrap-anywhere sm:gap-x-6 gap-y-3 rounded-2xl border border-border bg-card p-6 text-sm">
                         {quote.map(([label, value]) => <div key={label} className="contents"><dt className="text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>)}
                         <div className="col-span-2 border-t border-border" />
                         <dt className="font-medium">本次费用</dt>

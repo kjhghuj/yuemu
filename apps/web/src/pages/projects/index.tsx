@@ -70,7 +70,7 @@ function ProjectCard({ project, onRename, onDelete, list }: ProjectCardProps) {
                         <DropdownMenu.Root>
                             <DropdownMenu.Trigger asChild>
                                 <Button ref={trigger} size="icon-sm" variant="ghost" disabled={pending} aria-label={`${title}的更多操作`}
-                                    className="relative z-20 -my-1.5 -mr-1.5 text-muted-foreground [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100">
+                                    className="relative z-20 -my-1.5 -mr-1.5 text-muted-foreground [@media(hover:hover)]:opacity-0 any-pointer-coarse:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100">
                                     <EllipsisVertical />
                                 </Button>
                             </DropdownMenu.Trigger>
@@ -120,15 +120,16 @@ export default function ProjectsPage() {
     const visible = projects.filter(project => !query || (project.title || "未命名项目").toLowerCase().includes(query))
         .sort((a, b) => sort === "项目名称" ? a.title.localeCompare(b.title, "zh-CN", { numeric: true })
             : Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    const mobileColumns = ["grid-cols-2 sm:grid-cols-3 md:grid-cols-4", "min-[440px]:grid-cols-2 md:grid-cols-3", "sm:grid-cols-2"][size];
     const columns = ["lg:grid-cols-5 xl:grid-cols-6", "lg:grid-cols-4 xl:grid-cols-5", "lg:grid-cols-3 xl:grid-cols-4"][size];
     const iconButton = "size-10 rounded-full border border-border bg-card text-muted-foreground";
 
     return (
         <div className="mx-auto w-full max-w-[1476px] px-4 py-8 sm:px-6">
-            <header className="mb-8 flex flex-wrap items-center justify-between gap-4 sm:mb-10">
+            <header className="mb-4 flex flex-wrap items-center justify-between gap-4 sm:mb-10">
                 <h1 className="text-lg font-semibold">我的项目</h1>
                 <div className="flex flex-wrap items-center gap-2">
-                    {!list && <div className="hidden h-10 items-center rounded-full border bg-card px-1 lg:flex">
+                    {!list && <div className="flex h-10 items-center rounded-full border bg-card px-1">
                         <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label="缩小卡片" disabled={size === 0} onClick={() => setSize(size - 1)}><Minus /></Button>
                         <input type="range" min={0} max={2} value={size} aria-label="卡片大小" className="w-24 cursor-pointer accent-foreground" onChange={e => setSize(e.target.valueAsNumber)} />
                         <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label="放大卡片" disabled={size === 2} onClick={() => setSize(size + 1)}><Plus /></Button>
@@ -171,7 +172,7 @@ export default function ProjectsPage() {
             ) : query && !visible.length ? (
                 <StateView><p>没有匹配的项目</p><Button variant="ghost" onClick={() => setSearch("")}>清空搜索</Button></StateView>
             ) : (
-                <div className={list ? "grid gap-3" : `grid gap-4 min-[440px]:grid-cols-2 md:grid-cols-3 ${columns}`}>
+                <div className={list ? "grid gap-3" : `grid gap-4 ${mobileColumns} ${columns}`}>
                     {!query && <button type="button" disabled={creating} onClick={() => void create()}
                         className={`flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-foreground/25 bg-card text-sm text-muted-foreground transition-colors hover:border-foreground/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring ${list ? "py-5" : "min-h-44 flex-col"}`}>
                         {creating ? <LoaderCircle className="size-5 animate-spin" /> : <Plus className="size-5" strokeWidth={1.5} />}新建项目
