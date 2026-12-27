@@ -31,9 +31,10 @@ def record_movement(
 def canvas_movement(database, run, kind):
     if kind in ("consume", "unfreeze"):
         from app.database.messages import notify
-        title = "画布生成完成" if kind == "consume" else "画布任务结束，已解冻"
+        image = run.target["page"] == "image"
+        title = ("电商作图" if image else "画布") + ("生成完成" if kind == "consume" else "任务结束，已解冻")
         notify(database, run.owner_id, f"canvas:{run.id}:{kind}", "作品", title,
-               f"{run.config['display']} · {run.id}", "/canvas")
+               f"{run.config['display']} · {run.id}", "/product-images" if image else "/canvas")
     if DEVELOPMENT:
         return
     wallet = lock_wallet(database, run.owner_id)

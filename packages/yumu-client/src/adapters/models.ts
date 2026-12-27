@@ -7,7 +7,7 @@ import { relayRequest, type RelayModel } from "../api/relays";
 import { useAuthStore } from "../stores/auth";
 import { useWalletStore } from "../stores/wallet";
 
-type Offer = Pick<RelayModel, "model" | "unit"> & { capability: ModelTask["action"]; group: string; channel: string; revision: string };
+type Offer = Pick<RelayModel, "model" | "unit"> & { capability: ModelTask["action"]; group: string; channel: string; revision: string; studio?: "image" | "text" };
 type Snapshot = ModelTask & { poll: number };
 let offers: Offer[] = [];
 let revision = 0;
@@ -49,9 +49,17 @@ const tasks: NonNullable<ModelAdapter["tasks"]> = {
     cancel: (id, _target, signal) => relayRequest<ModelTask>(path(id) + "/cancel", {}, "POST", signal),
 };
 
+export function studioCall(action: "text" | "image"): ModelCall | undefined {
+    const offer = offers.find(m => m.studio === action);
+    if (offer) return { groupId: offer.group, model: offer.model, scriptId: "managed", script: "",
+        apiKey: "", baseUrl: "", systemPrompt: "", reasoningEffort: "auto" };
+}
+
 async function submit(action: ModelTask["action"], call: ModelCall, input: Record<string, unknown>, options?: ModelRequestOptions) {
     const offer = offers.find((m) => m.group === call.groupId && m.model === call.model && m.capability === action);
-    if (!offer || !options?.taskId || options.target?.page !== "canvas") throw new ModelExecutionError("MODEL_CONFIG_MISSING");
+    if (!offer || !options?.taskId || !(options.target?.page === "canvas" || options.target?.page === "image" && offer.studio === action)) {
+        throw new ModelExecutionError("MODEL_CONFIG_MISSING");
+    }
     const request = {
         ...input, action, model: call.model, group: call.groupId, revision: offer.revision,
         taskId: options.taskId, target: options.target,

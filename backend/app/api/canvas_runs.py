@@ -8,12 +8,12 @@ from sqlalchemy import select
 
 from app.admin.access import Admin, audit
 from app.api.errors import ApiError
-from app.api.relays import offerings
+from app.api.relays import offerings, studio_role
 from app.auth.session import CurrentUser
 from app.billing.memberships import member_price
 from app.billing.prices import purchase_cost, unit_price
 from app.billing.wallets import canvas_movement, lock_wallet
-from app.jobs.policy import lock_catalog
+from app.jobs.policy import lock_catalog, read_setting
 from app.config import DEVELOPMENT
 from app.database.models import CanvasRun, Project
 from app.database.session import DatabaseSession
@@ -30,6 +30,11 @@ class Target(BaseModel):
     projectId: UUID
     nodeId: str
     slotId: str | None = None
+
+
+class ImageTarget(BaseModel):
+    page: Literal["image"]
+    recordId: UUID
 
 
 class TextPart(BaseModel):
@@ -49,7 +54,7 @@ class Message(BaseModel):
 
 class Generation(BaseModel):
     taskId: UUID
-    target: Target
+    target: Target | ImageTarget
     group: str
     model: str
     action: Literal["text", "image", "video", "audio"]
@@ -85,15 +90,22 @@ def owned(database, owner, task_id, *, lock=False):
 
 
 def price_for(body, database, user):
-    project = database.get(Project, body.target.projectId)
-    if not project or project.owner_id != user.id:
-        raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在。")
+    if body.target.page == "canvas":
+        project = database.get(Project, body.target.projectId)
+        if not project or project.owner_id != user.id:
+            raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在。")
     for provider, channel, item in offerings(database):
         match = (provider, item["model"]) if DEVELOPMENT else ("platform", item["public_id"])
         if match == (body.group, body.model) and item["capability"] == body.action:
             break
     else:
         raise ApiError(422, "MODEL_UNAVAILABLE", "所选模型未开放，请重新选择。")
+    if body.target.page == "image":
+        if studio_role(provider, channel, item, read_setting(database, "relay-routing")) != body.action:
+            raise ApiError(409, "MODEL_UNAVAILABLE", "电商作图模型已变更，请刷新后重新确认。")
+        if body.action == "image" and (not body.images or body.options.get("count") != 1
+                or body.options.get("ratio") not in ("1:1", "3:4", "9:16") or set(body.options) != {"count", "ratio"}):
+            raise ApiError(422, "MODEL_OPTIONS", "请添加商品图，选择画幅后生成单张图片。")
     field = {"image": "count", "video": "seconds"}.get(body.action)
     try:
         quantity = int(str(body.options.get(field, 1))) if field else 1
@@ -156,6 +168,15 @@ def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
     database.add(run)
     database.commit()
     return snapshot(run)
+
+
+@router.get("/product-images")
+def product_images(database: DatabaseSession, user: CurrentUser):
+    runs = database.scalars(select(CanvasRun).where(
+        CanvasRun.owner_id == user.id, CanvasRun.target["page"].astext == "image"
+    ).order_by(CanvasRun.created_at.desc()))
+    return [{**snapshot(run), "amount": run.amount, "images": run.payload["images"],
+             "ratio": run.payload["options"].get("ratio")} for run in runs]
 
 
 @router.get("/canvas-runs/{task_id}")
