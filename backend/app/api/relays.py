@@ -23,6 +23,7 @@ from app.providers.director_channel import DEFAULT_ENDPOINT, DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint
 from app.providers.wan3 import BASE_URL
 from app.providers.savor_video import VIDEOS
+from app.providers.relay import SAVOR_IMAGE
 
 router = APIRouter()
 Provider = Literal["savorheart", "beeftv", "g7zy", "zhipu"]
@@ -159,6 +160,15 @@ def discover(code: str, body: ChannelInput, database: DatabaseSession, admin: Ad
         raise ApiError(502, "RELAY_LIST", str(error)) from None
 
 
+@router.post("/admin/relays/{code}/image-preset")
+def image_preset(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
+    if channel_by_id(database, code)["provider"] != "savorheart" or body.endpoint.rstrip("/") != BASE_URL:
+        raise ApiError(422, "RELAY_SOURCE", "请使用赏心官方地址拉取电商画图模型。")
+    if SAVOR_IMAGE not in discover(code, body, database, admin):
+        raise ApiError(422, "MODEL_UNAVAILABLE", f"当前密钥未返回 {SAVOR_IMAGE}，请检查赏心图片分组。")
+    return Listing(model=SAVOR_IMAGE, public_id=SAVOR_IMAGE, name="商品图 Flare", capability="image", unit="call")
+
+
 @router.post("/admin/relays/{code}/video-presets")
 def video_presets(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
     if channel_by_id(database, code)["provider"] != "savorheart" or body.endpoint.rstrip("/") != BASE_URL:
@@ -271,7 +281,9 @@ def offerings(database):
 
 @router.get("/relays")
 def published(database: DatabaseSession, user: CurrentUser):
+    route = read_setting(database, "relay-routing")
     return [{"group": code if DEVELOPMENT else "platform", "channel": channel["name"] if DEVELOPMENT else "平台",
+             "studio": studio_role(code, channel, item, route),
              "model": item["model"] if DEVELOPMENT else item["public_id"], "capability": item["capability"],
              "prices": item["prices"], "unit": item["unit"], "revision": item["revision"]} for code, channel, item in offerings(database) if item["prices"]]
 
@@ -279,14 +291,31 @@ def published(database: DatabaseSession, user: CurrentUser):
 class Routing(BaseModel):
     glm: str = ""
     wan: str = ""
+    image: str = ""
+
+
+def ecommerce_role(channel, item):
+    if item["capability"] == "text" and (DEVELOPMENT or item["director_verified"]):
+        return "glm"
+    if item["capability"] == "video" and item.get("video_mode"):
+        return "wan"
+    if (item["capability"] == "image" and channel["provider"] == "savorheart"
+            and item["model"] == SAVOR_IMAGE):
+        return "image"
+
+
+def studio_role(code, channel, item, route):
+    role = ecommerce_role(channel, item)
+    if role in ("glm", "image") and route.get(role) == code + "::" + item["model"]:
+        return item["capability"]
 
 
 @router.get("/admin/relay-routing")
 def routing(database: DatabaseSession, admin: Admin):
     choices = [{"id": group + "::" + item["model"], "label": channel["name"] + " · " + item["model"],
-                "role": "glm" if item["capability"] == "text" else "wan"}
+                "role": role}
                for group, channel, item in offerings(database)
-               if item["capability"] == "video" and item.get("video_mode") or item["capability"] == "text" and (DEVELOPMENT or item["director_verified"])]
+               if (role := ecommerce_role(channel, item))]
     return {"choices": choices, **Routing(**read_setting(database, "relay-routing")).model_dump()}
 
 
@@ -294,11 +323,11 @@ def routing(database: DatabaseSession, admin: Admin):
 def save_routing(body: Routing, database: DatabaseSession, admin: Admin):
     lock_catalog(database, exclusive=True)
     choices = routing(database, admin)["choices"]
-    for role in ("glm", "wan"):
+    for role in ("glm", "wan", "image"):
         selected = getattr(body, role)
         if selected and not any(c["id"] == selected and c["role"] == role for c in choices):
             raise ApiError(409, "MODEL_UNAVAILABLE", "该渠道模型已不可用，请重新选择。")
     database.merge(SystemSetting(key="relay-routing", value=body.model_dump()))
-    audit(database, admin, "选择电商导演和视频模型", body.model_dump_json())
+    audit(database, admin, "选择电商分析、视频和画图模型", body.model_dump_json())
     database.commit()
     return routing(database, admin)

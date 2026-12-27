@@ -12,6 +12,8 @@ from app.providers.endpoint import public_stream
 from app.providers.savor_video import VIDEOS
 from app.providers.wan3 import TASK_ID, VideoRejected, Wan3Client, Wan3Status, Wan3SubmissionUnknown
 
+SAVOR_IMAGE = "gpt-image-2.6-flare"
+
 
 def duration_range(channel, resolution=None):
     if channel.get("provider") == "savorheart" and (preset := VIDEOS.get(channel.get("model"))):
@@ -129,6 +131,8 @@ class Relay(Wan3Client):
 
     def images(self, prompt, media, options):
         params = {"model": self.model, "prompt": prompt, "n": options["count"]}
+        if self.provider == "savorheart" and self.model == SAVOR_IMAGE and options.get("ratio"):
+            params["aspect_ratio"] = options["ratio"]
         for name in ("size", "quality", "background"):
             if options.get(name):
                 params[name] = options[name]

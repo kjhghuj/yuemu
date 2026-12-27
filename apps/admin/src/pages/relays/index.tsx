@@ -9,7 +9,7 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import { loadRouting, saveRouting, type RelayRouting, relayRequest, type Relay, type RelayModel } from "@infinite-canvas/yumu-client";
 
-const types = { text: "文本", image: "图片", video: "视频", audio: "音频", other: "待分类", "3d": "3D", search: "联网搜索", upscale: "超分", asr: "语音识别", separation: "音频分离", extension: "其他专用入口" };
+const types = { text: "文本模型（分析）", video: "视频模型", image: "画图模型" };
 const newModel = (model: string): RelayModel => ({
     model, public_id: "", name: model, capability: "other", cost: null, unit: "call", published: false,
 });
@@ -75,11 +75,11 @@ export default function RelaysPage() {
                 {usage.map(item => <p key={item.model}>{item.model} · {item.calls} 次 · 已知成本 {item.estimate ?? 0} 分 · {item.unknown} 次待核对</p>)}
             </details>
             {routing && <fieldset disabled={busy} className="min-w-0 space-y-2">
-                <legend className="text-sm font-medium">电商导演与视频生成</legend>
-                <p className="text-xs text-muted-foreground">先保存渠道，再选择支持视频理解的文本模型和支持参考视频的生成模型。测试与生产仅列出已验证导演能力的文本模型。公共 ID 关联统一售价。同一公共 ID 只能有一个启用的发布渠道。</p>
+                <legend className="text-sm font-medium">电商创作默认模型</legend>
+                <p className="text-xs text-muted-foreground">先保存渠道，再选择模型。文本模型用于导演和商品图分析，请确认支持读图和视频理解。测试与生产须验证导演能力。画图先接入赏心 gpt-image-2.6-flare，按次生成单图。发布后请核对分组采购价并设置售价。</p>
                 <div className="flex flex-wrap items-end gap-4">
-                    {(["glm", "wan"] as const).map((role) => <label key={role} className="grid min-w-0 max-w-full grid-cols-1 gap-1 text-sm">
-                        {role === "glm" ? "导演" : "视频"}
+                    {(["glm", "wan", "image"] as const).map((role) => <label key={role} className="grid min-w-0 max-w-full grid-cols-1 gap-1 text-sm">
+                        {role === "glm" ? types.text : role === "wan" ? types.video : types.image}
                         <select className="h-9 max-w-xs rounded-md border border-input bg-background px-2" value={routing[role]}
                             onChange={(e) => setRouting({ ...routing, [role]: e.target.value })}>
                             <option value="">未指定默认模型</option>
@@ -128,6 +128,17 @@ export default function RelaysPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                     <label className="mr-auto flex items-center gap-2 text-sm"><Switch checked={row.enabled} onCheckedChange={(enabled) => patch({ enabled })} />启用渠道</label>
+                    {row.provider === "savorheart" && <Button variant="outline" onClick={() => void run(async () => {
+                        const preset = await relayRequest<RelayModel>("/admin/relays/" + row.id + "/image-preset", row);
+                        const existing = row.models.find(m => m.model === preset.model);
+                        setFilter(preset.model);
+                        if (existing && (existing.public_id || existing.capability !== "other")) {
+                            setNotice("模型已存在，已保留原配置。请核对画图类型、公共 ID 和计费单位。");
+                            return;
+                        }
+                        patch({ models: [preset, ...row.models.filter(m => m !== existing)] });
+                        setNotice("已填入赏心画图模型，请核对成本、发布并保存渠道，再配置售价和默认画图模型。");
+                    })}><RefreshCw />拉取电商画图模型</Button>}
                     {row.provider === "savorheart" && <Button variant="outline" onClick={() => void run(async () => {
                         const { total, models } = await relayRequest<{ total: number; models: RelayModel[] }>("/admin/relays/" + row.id + "/video-presets", row);
                         const pending = new Map(models.map(m => [m.model, m]));
@@ -179,7 +190,11 @@ export default function RelaysPage() {
                                 <td data-label="能力" data-detail=""><select className="bg-background" aria-label="模型能力" value={m.capability} onChange={(e) => {
                                     const capability = e.target.value as RelayModel["capability"];
                                     change(m, { capability, video_mode: null, unit: capability === "image" ? "image" : capability === "video" ? "second" : "call", published: false });
-                                }}>{Object.entries(types).map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select>
+                                }}>
+                                    <option value="other">待分类</option>
+                                    {!(m.capability in types) && m.capability !== "other" && <option disabled value={m.capability}>普通画布 · {m.capability}</option>}
+                                    {Object.entries(types).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+                                </select>
                                     {m.capability === "video" && <details className="text-xs">
                                         <summary>电商视频参数</summary>
                                         <select aria-label="生成方式" className="bg-background" value={m.video_mode ?? ""}
