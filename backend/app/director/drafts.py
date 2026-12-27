@@ -9,7 +9,7 @@ from app.director.instructions import (
     _explicit_subtitle_mode, _explicit_voice, _operator_subtitles, _subtitles_pending,
 )
 from app.director.claims import unsupported_claim
-from app.director.outline import SYSTEM_PROMPT, DirectorOutline, DirectorUsage
+from app.director.outline import SYSTEM_PROMPT, VISUAL_RULES, DirectorOutline, DirectorUsage
 from app.editing.edit_spec import (
     SEGMENT_SECTIONS, edit_text, project_subtitle, seconds, validate_edit_spec, validate_subtitle, validate_window,
     voice_issues,
@@ -23,23 +23,22 @@ from app.providers.wan3 import RATIOS, RESOLUTIONS
 
 # 按原片编辑场景改写 selling-point-storyboard、multi-model-shot-prompts 的分镜方法。
 # https://github.com/xianyu110/ecommerce-video-skills/tree/9c5363ea354c720d88762832763d94554c2afece
-PRODUCT_DIRECTION = (
-    "逐镜对照原片与商品图。图1确定款式、轮廓、配色和标识位置，辅图只补充同款可见细节，不拼接不同款式。"
-    "每镜聚焦一个能由画面证明的商品特点，用具体动作说明如何看出该特点，不用高级感、爆款等空泛词替代画面。"
-    "按原片顺序写明景别和视角、谁从何处接触商品、商品移动方向与落点、镜头如何跟随或保持固定。"
-    "区分主体运动与相机运动，只描述原片已有的变化。明确哪些区域替换、哪些保留，遮挡解除前后形状、比例、标识和光影须连续。"
+PRODUCT_DIRECTION = VISUAL_RULES + (
+    "图1确定款式、轮廓、配色和标识位置，辅图按指定用途补充同款可见细节。"
+    "区分主体运动与相机运动。只替换指定区域，保留其他主体和背景，遮挡前后保持比例、标识方向与光影连续。"
     "看不清的字样和材质不猜测，不新增镜头、演示动作、价格或未经证实的功效。"
-    "明确底片和修改目标，说明商品替换、画面文字清除、字幕替换、声音层和画面约束。"
-    "商品由多个部件组成时，从可辨认的连接点沿固定方向描述部件顺序、相对大小、颜色和表面反光。"
-    "区分商品与包装、道具、背景，辅图仅用于标注的细节。参考片无声，不声称听到或能直接保留原声。"
+    "区分商品与包装、道具、背景。参考片无声，不声称听到或能直接保留原声。"
 )
 
 DRAFT_RULES = PRODUCT_DIRECTION + (
     '仅编辑随附的已实裁无声原片，保留原来的分镜、视角、机位、焦段、动作次序、光线和节奏。'
     'role 概括本段编辑目标。product_lock 写图1可见的商品结构和跨镜外观基准，明确不能带入的非商品元素。'
     '有辅助图用途标注时，在 product_lock 中逐一写明对应的 <图片N> 与参考范围，N 按实际上传次序填写。'
-    '每镜 direction 写底片的主体、景别、场景、动作轨迹、机位运动和光影。replacement 写本镜原物到新品的对应关系、'
-    '替换边界、挂点或握持处、前后遮挡、运动惯性及保留区域。商品不在画面时明确维持原镜头。不要在描述里重复时间码。'
+    '多部件商品从可见连接点依次写明部件顺序、相对大小和表面反光。'
+    '每镜 direction 只写原片可见的主体、景别、场景、起止位置、动作轨迹、机位运动和光影。'
+    'replacement 写原物到新品的对应关系、替换边界和保留区域。有明确接触时写接触点和前后遮挡，'
+    '看不清时沿用原片相对位置，不指定新动作。商品未入画时维持原镜头。不要在描述里重复时间码。'
+    '若创作要求中对原片的描述与实裁片不符，按实裁片保留动作过程，不将推测写成必须生成的姿势。'
     'text_cleanup 区分待移除的叠字、旧字幕及应保留的环境字，描述位置和恢复纹理，未经要求不删除标识。'
     '替换字幕时 subtitle.mode 为 "replace"，style 写位置、对齐、字体、相对字号、颜色、描边和避让区域。'
     'audio_direction 写需生成的环境声、音乐与人声的关系，尊重静音要求。voice_style 写音色、情绪、语速和发音。'

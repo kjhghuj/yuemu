@@ -20,7 +20,14 @@ from app.providers.glm import DirectorRejected, DirectorResponse, DirectorRespon
 REVIEW_CORE_MS = 30_000
 REVIEW_OVERLAP_MS = 6_000
 SYSTEM_PROMPT = "你是 SV3.0 电商视频导演。仅依据提供的原片画面、商品参考图和可核查的原声时间码给出剪辑建议。"
-WINDOW_RULES = (
+VISUAL_RULES = (
+    "视频为抽样代理。按顺序描述可见变化，结尾只概括动作过程，不断言末帧姿态、最大幅度、定格或精确次数。"
+    "手与主体靠近时先描述相对位置和移动方向，仅有重叠时保留遮挡关系，不推断接触方式或受力。"
+    "无声画面只描述看得见的动作，例如嘴部开合，不能据此断言发声、说话或叫喊。"
+    "字幕仅按清晰原字读取，模糊处省略，不续写问答，不从字幕推断动作或声音。"
+    "商品图只提供替换目标的外观，原片主体、位置和动作以视频为准。"
+)
+WINDOW_RULES = VISUAL_RULES + (
     '只复核随附的无声窗口，其零点对应 window.start_ms。区分商品参考图与原片画面。'
     'inspection_ticks_ms 是实测时间轴的观察刻度，不是检测出的剪点。仅在看见动作落点时选用。'
     '返回 JSON 对象 {"readable":true,"summary":"窗口总结",'
