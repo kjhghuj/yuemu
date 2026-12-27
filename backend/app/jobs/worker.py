@@ -92,6 +92,7 @@ def _run_canvas(engine: Engine, services: GenerationServices, stopped: Event) ->
         try:
             if run_canvas(engine, services):
                 continue
+            recover(engine)
         except SQLAlchemyError as error:
             logger.error("画布任务数据库操作失败，异常类型 %s。", type(error).__name__)
         except Exception as error:

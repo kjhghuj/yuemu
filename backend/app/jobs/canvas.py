@@ -2,7 +2,7 @@ import base64
 import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.billing.wallets import canvas_movement
@@ -15,11 +15,19 @@ from app.providers.relay import Relay
 from app.providers.wan3 import VideoRejected as Rejected
 
 
+def claim_execution(session, task_id):
+    # 单独事务跨越领取提交、渠道请求与回执落库，连接关闭时自动释放。
+    key = int.from_bytes(task_id.bytes[:8], "big", signed=True)
+    return session.scalar(select(func.pg_try_advisory_xact_lock(key)))
+
+
 def recover(engine):
-    # 进程退出前已开始提交却未落库的任务，不能将其再次投递。
     with Session(engine) as db, db.begin():
-        db.execute(update(CanvasRun).where(CanvasRun.status == "submitting").values(
-            status="review", message="提交回执未确认，请先核查渠道记录。"))
+        for run in db.scalars(select(CanvasRun).where(
+                CanvasRun.status == "submitting").with_for_update(skip_locked=True)):
+            if claim_execution(db, run.id):
+                run.status, run.message = "review", "提交回执未确认，请先核查渠道记录。"
+                review_notice(db, run)
 
 
 def reference(run, storage, key, kind):
@@ -126,12 +134,12 @@ def review_notice(db, run):
 
 
 def run_canvas(engine, services):
-    with Session(engine, expire_on_commit=False) as db:
+    with Session(engine) as execution, Session(engine, expire_on_commit=False) as db:
         lock_catalog(db)
         run = db.scalar(select(CanvasRun).where(
             CanvasRun.status.in_(("queued", "waiting")), CanvasRun.available_at <= func.now(),
         ).order_by(CanvasRun.available_at).with_for_update(skip_locked=True))
-        if run is None:
+        if run is None or not claim_execution(execution, run.id):
             return False
         cfg = run.config
         if run.status == "queued" and not route_active(db, (cfg["group"], cfg["revision"], cfg["model"])):
@@ -150,9 +158,12 @@ def run_canvas(engine, services):
             run.status = "submitting"
         else:
             run.available_at = datetime.now(UTC) + timedelta(seconds=services.settings.lease_seconds)
+        claimed = run.status, run.available_at
         db.commit()
 
         def confirm_submission():
+            # 素材准备期间若执行锁连接失效，不再发起新的渠道请求。
+            execution.scalar(select(1))
             with db.begin():
                 lock_catalog(db)
                 if not route_active(db, (cfg["group"], cfg["revision"], cfg["model"])):
@@ -173,7 +184,11 @@ def run_canvas(engine, services):
         task_id, upstream = run.id, run.upstream_id
         db.rollback()
         row = db.get(CanvasRun, task_id, with_for_update=True, populate_existing=True)
-        if row.status not in ("submitting", "waiting"):
+        if (row.status, row.available_at) != claimed:
+            # 执行锁意外断开后只补记迟到的任务号，不能覆盖核账决定或重复结算。
+            if upstream and not row.upstream_id:
+                row.upstream_id = upstream
+                db.commit()
             return True
         row.status, row.message, row.result, row.upstream_id = status, message, result, upstream
         if status == "review":
