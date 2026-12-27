@@ -207,5 +207,5 @@ export type MemberReceipt = { plan: string; source: string; operation: string; p
     cash: number; used: number; before: number; offset: number; after: number; wallet: number };
 export type MemberOrder = { id: string; owner: string; email: string; terms: MemberTerms; starts: string; ends: string;
     state: string; receipt: MemberReceipt & { parts: MemberPart[] }; batch?: string; residual: number; saved: number;
-    pending: number; refund?: { status: string; reason: string; decision?: string; cash?: number; special?: number } };
+    pending: number; unsubscribed_at?: string | null };
 export type MemberEntry = { purchase: string; movement?: string; kind: string; delta: number; balance: number; created: string };

@@ -618,7 +618,7 @@ class MembershipOrder(Base):
     anchor: Mapped[int]
     receipt: Mapped[dict] = mapped_column(JSONB)
     closed: Mapped[bool] = mapped_column(default=False)
-    refund: Mapped[dict | None] = mapped_column(JSONB)
+    unsubscribed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

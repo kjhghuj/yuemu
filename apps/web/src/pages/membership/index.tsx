@@ -7,7 +7,7 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { api, ApiError, formatFen, getToken, useAuthStore, useWalletStore, useSiteStore, type MemberOrder, type MemberPart,
     type MemberEntry, type MemberPlan, type MemberTerms, type MemberReceipt } from "@infinite-canvas/yumu-client";
 
-type Account = { current?: MemberTerms; ends?: string; credit: number; plans: MemberPlan[]; orders: MemberOrder[]; entries: MemberEntry[] };
+type Account = { last_order?: string; unsubscribed: boolean; current?: MemberTerms; ends?: string; credit: number; plans: MemberPlan[]; orders: MemberOrder[]; entries: MemberEntry[] };
 type Intent = { plan?: string; code?: string };
 type Preview = { terms: MemberTerms; start: string; end: string; parts: MemberPart[]; receipt: MemberReceipt;
     intent: Intent; request: string };
@@ -106,9 +106,9 @@ export default function MembershipPage() {
                 {part.id} · {date(part.start)} 至 {date(part.end)} · 剩余 {(part.remaining / 3600).toFixed(2)} 小时
                 · 基数 {formatFen(part.basis)} · 抵扣 {formatFen(part.amount)} {!part.basis && "赠送期将失效，抵扣为零"}
             </p>)}
-            {preview.parts.length > 0 && <p>折算合计后按分取整，明细逐项显示可能有尾差。换级后已结清期次不能重复退款。</p>}
+            {preview.parts.length > 0 && <p>折算合计后按分取整，明细逐项显示可能有尾差。换级后原期次结清。</p>}
             <p>换级结清 {formatFen(r.offset)} · 专用余额 {formatFen(r.before)} · 共抵扣 {formatFen(r.used)} · 专用余额结余 {formatFen(r.after)}</p>
-            <p>退款及会员码撤销须提交申请，由管理员审核。已使用的优惠将作为审核参考，退款按原支付比例退回。</p>
+            <p>会员购买或兑换后不支持退款。退订后权益保留至已购最后一期到期。续费、换级或兑换新会员码将恢复续费提醒。</p>
             <p className="font-medium">钱包支付 {formatFen(r.cash)} · 支付后余额 {formatFen(r.wallet)}</p>
             {r.wallet < 0 ? <Button asChild><Link to="/recharge" target="_blank" rel="noopener">还差 {formatFen(-r.wallet)}，去充值</Link></Button> :
                 <Button disabled={busy} onClick={() => void run(() => confirm(preview))}>确认{r.operation}</Button>}
@@ -117,7 +117,22 @@ export default function MembershipPage() {
         </section>}
         <section className="space-y-3 rounded-xl bg-muted/60 p-5">
             {account.current ? <Benefits terms={account.current} /> : <h2>普通用户</h2>}
-            {account.ends && <p>有效期至 {date(account.ends)}（北京时间）</p>}
+            {account.ends && account.last_order && <div className="space-y-2">
+                <p>{account.unsubscribed ? "已退订，续费提醒已关闭。权益保留至 " : "有效期至 "}{date(account.ends)}（北京时间）</p>
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => {
+                    const subscribed = account.unsubscribed;
+                    if (!window.confirm(subscribed ? "重新订阅将恢复续费提醒，不扣款，不延长有效期。确认重新订阅？"
+                        : "退订后不退款，已购权益保留至 " + date(account.ends!) + "（北京时间），不再发送续费提醒。确认退订？")) return;
+                    void run(async () => {
+                        try {
+                            await api.service("/membership/subscription", { last_order: account.last_order, subscribed });
+                            if (owner === useAuthStore.getState().user?.id) toast.success(subscribed ? "已恢复续费提醒" : "已退订，已购权益继续有效");
+                        } finally {
+                            reload(n => n + 1);
+                        }
+                    });
+                }}>{account.unsubscribed ? "重新订阅" : "退订会员"}</Button>
+            </div>}
             <p>会员专用余额 {formatFen(account.credit)} · 仅抵扣会员费，手动续费</p>
             <div className="flex flex-wrap gap-2"><Input id="redeem-member" className="max-w-xs" placeholder="输入会员码" autoComplete="off" disabled={busy} value={code} onChange={e => {setCode(e.target.value); setPreview(undefined);}} />
                 <Button disabled={busy || !code.trim()} variant="outline" onClick={() => estimate({code:code.trim()})}>预览兑换</Button>
@@ -136,13 +151,6 @@ export default function MembershipPage() {
             <summary className="cursor-pointer">{o.terms.name} · {o.receipt.source}{o.receipt.operation} · {o.state} · 已省 {formatFen(o.saved)} · {date(o.ends)} 到期</summary>
             <p className="my-2"><span className="select-all break-all">{o.id}</span> · 钱包支付 {formatFen(o.receipt.cash)} · 抵扣 {formatFen(o.receipt.used)} · {date(o.starts)} 生效</p>
             <Benefits terms={o.terms} />
-            {o.refund ? <p>{o.refund.status} {o.refund.decision} {o.refund.status === "已退款" && "钱包 " + formatFen(o.refund.cash ?? 0) + " · 专用余额 " + formatFen(o.refund.special ?? 0)}</p> : <Button variant="ghost" disabled={busy} onClick={() => {
-                const reason = window.prompt("请填写退款或撤销原因，提交后由管理员审核");
-                if (reason?.trim()) void run(async () => {
-                    await api.service("/membership/orders/" + o.id + "/refund", {reason});
-                    reload(n => n + 1);
-                });
-            }}>{o.batch ? "申请撤销" : "申请退款"}</Button>}
         </details>)}
         <h2 className="text-lg font-semibold">专用余额流水</h2>
         {account.entries.map(e => <p key={e.purchase + e.kind}>{date(e.created)} · {e.kind} {formatFen(e.delta)} · 结余 {formatFen(e.balance)}</p>)}

@@ -3,11 +3,10 @@ from datetime import UTC, datetime
 from pydantic import SecretStr, NonNegativeInt
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
-from app.billing.memberships import BEIJING, expiry, discounted, credit, periods, preview, purchase, residual, fen, movement
+from app.billing.memberships import BEIJING, expiry, discounted, credit, periods, preview, purchase, residual, fen
 from app.billing.wallets import lock_wallet
 from app.database.models import CanvasRun, Order, Quote, WalletTransaction, User
 from app.database.models import MembershipOrder as Period, MembershipCode as Code, MembershipEntry as Entry
-from app.database.messages import notify
 from app.redemption.codes import _digest, _secret
 from typing import Literal
 from uuid import UUID, uuid4
@@ -272,6 +271,8 @@ def account(database: DatabaseSession, user: CurrentUser):
     current = next((row for row in active if row.starts <= now), None)
     return dict(credit=credit(database, user.id), current=database.get(Plan, current.plan).terms if current else None,
                 ends=active[-1].ends if active else None, plans=plans(database, True),
+                last_order=active[-1].id if active else None,
+                unsubscribed=bool(active and active[-1].unsubscribed_at),
                 orders=orders(database, user.id), entries=list(database.scalars(
                     select(Entry).where(Entry.owner == user.id).order_by(Entry.created.desc()))))
 
@@ -304,7 +305,7 @@ def orders(db, owner=None):
     for row, plan, email in db.execute(query.order_by(Period.created.desc())):
         state = "已结清" if row.closed else "已到期" if row.ends <= now else "待生效" if row.starts > now else "生效中"
         results.append(dict(id=row.id, owner=row.owner, email=email, terms=plan.terms, starts=row.starts,
-                            ends=row.ends, state=state, receipt=row.receipt, refund=row.refund,
+                            ends=row.ends, state=state, receipt=row.receipt, unsubscribed_at=row.unsubscribed_at,
                             batch=db.get(Code, row.code).batch if row.code else None,
                             residual=0 if row.closed else fen(residual(row, now)), **usage(db, row)))
     return results
@@ -320,61 +321,23 @@ def history(database: DatabaseSession):
                 entries=list(database.scalars(select(Entry).order_by(Entry.created.desc()))))
 
 
-class Reason(BaseModel):
-    reason: str = Field(pattern=r"\S")
+class Subscription(BaseModel):
+    last_order: UUID
+    subscribed: bool
 
 
-class Review(Reason):
-    approve: bool
-    amount: NonNegativeInt
-    saved: NonNegativeInt
-    pending: NonNegativeInt
-
-
-@router.post("/orders/{key}/refund")
-def apply(key: UUID, body: Reason, database: DatabaseSession, user: CurrentUser):
+@router.post("/subscription")
+def subscription(body: Subscription, database: DatabaseSession, user: CurrentUser):
     lock_wallet(database, user.id)
-    row = database.get(Period, key, with_for_update=True)
-    if not row or row.owner != user.id or row.refund:
-        raise ApiError(409, "REFUND_INVALID", "订单不存在或申请已提交。")
-    row.refund = dict(status="待审核", reason=body.reason)
-    database.commit()
-
-
-@admin.post("/orders/{key}/review")
-def review(key: UUID, body: Review, database: DatabaseSession, user: Admin):
-    owner = database.scalar(select(Period.owner).where(Period.id == key))
-    if not owner:
-        raise ApiError(404, "ORDER_MISSING", "找不到会员订单。")
-    wallet = lock_wallet(database, owner)
-    row = database.get(Period, key, with_for_update=True)
-    if not row.refund or row.refund["status"] != "待审核":
-        raise ApiError(409, "REVIEW_FINISHED", "申请不存在或已审核。")
     now = datetime.now(UTC)
-    cash = special = 0
-    status = "已驳回"
-    if body.approve:
-        if usage(database, row) != dict(saved=body.saved, pending=body.pending):
-            raise ApiError(409, "USAGE_CHANGED", "优惠或在途任务已变化，请刷新核对。")
-        receipt = row.receipt
-        paid = receipt["cash"] + receipt["used"]
-        if row.closed or body.amount > paid or (not row.code and not body.amount):
-            raise ApiError(422, "REFUND_INVALID", "已结清权益不可重复补偿，请核对原支付金额。")
-        if not row.code:
-            if row.starts > now and not database.scalar(select(Period.id).where(
-                    Period.owner == owner, ~Period.closed, Period.starts > row.starts)) and body.amount != paid:
-                raise ApiError(422, "FULL_REFUND_REQUIRED", "未生效的最后一期续费请全额退回。")
-            from decimal import Decimal
-            cash = fen(Decimal(body.amount) * receipt["cash"] / paid)
-            special = body.amount - cash
-            movement(database, wallet, row, "退款", cash, special, now)
-        row.closed = True
-        status = "已撤销" if row.code else "已退款"
-    row.refund = {**row.refund, "status": status, "cash": cash, "special": special, "reviewer": str(user.id),
-                  "decision": body.reason, "at": now.isoformat()}
-    audit(database, user, f"会员审核{status}，钱包 {cash} 分，专用余额 {special} 分", str(key))
-    notify(database, owner, f"refund:{key}", "会员", "会员申请" + status,
-           f"{body.reason}。普通钱包退回 {cash / 100:.2f} 元，会员专用余额退回 {special / 100:.2f} 元。", "/membership")
+    active = periods(database, user.id, now)
+    if not active or active[-1].id != body.last_order:
+        raise ApiError(409, "MEMBERSHIP_CHANGED", "已购期次已变化，请刷新后重新确认。")
+    last = active[-1]
+    if body.subscribed:
+        last.unsubscribed_at = None
+    elif not last.unsubscribed_at:
+        last.unsubscribed_at = now
     database.commit()
 
 

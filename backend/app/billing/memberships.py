@@ -77,20 +77,6 @@ def preview(db, wallet, plan, code, now):
     return receipt, parts, start, end, anchor, active
 
 
-def movement(db, wallet, row, kind, cash, delta, now):
-    balance = credit(db, row.owner) + delta
-    tx = None
-    if cash:
-        if wallet.available_fen + cash < 0:
-            raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
-        wallet.available_fen += cash
-        tx = record_movement(db, wallet, kind="refund" if cash > 0 else "consume", amount=abs(cash),
-                             now=now, note=f"会员{kind} · {row.id}")
-        db.flush()
-    db.add(Entry(owner=row.owner, purchase=row.id, kind=kind, movement=tx.id if tx else None,
-                 delta=delta, balance=balance))
-
-
 def purchase(db, wallet, plan, code, request, confirmed, now):
     receipt, parts, start, end, anchor, active = preview(db, wallet, plan, code, now)
     if confirmed != receipt:
@@ -104,7 +90,15 @@ def purchase(db, wallet, plan, code, request, confirmed, now):
                  anchor=anchor, code=code.digest if code else None, receipt={**receipt, "parts": parts})
     db.add(row)
     db.flush()
-    movement(db, wallet, row, "购买", -receipt["cash"], receipt["after"] - receipt["before"], now)
+    tx = None
+    if receipt["cash"]:
+        if receipt["wallet"] < 0:
+            raise ApiError(422, "WALLET_INSUFFICIENT_FUNDS", "余额不足，请先充值。")
+        wallet.available_fen = receipt["wallet"]
+        tx = record_movement(db, wallet, kind="consume", amount=receipt["cash"], now=now, note=f"会员购买 · {row.id}")
+        db.flush()
+    db.add(Entry(owner=row.owner, purchase=row.id, kind="购买", movement=tx.id if tx else None,
+                 delta=receipt["after"] - receipt["before"], balance=receipt["after"]))
     title = plan.terms["name"] + "会员" + receipt["operation"] + "成功"
     notify(db, row.owner, f"member:{row.id}", "会员", title,
            f"有效期至 {end:%Y-%m-%d %H:%M}（北京时间）。", "/membership")
@@ -119,7 +113,7 @@ def reminders(db):
     latest = select(Period.owner, func.max(Period.ends).label("expiry")).where(
         ~Period.closed).group_by(Period.owner).subquery()
     for row in db.scalars(select(Period).join(latest, (Period.owner == latest.c.owner)
-                          & (Period.ends == latest.c.expiry)).where(~Period.closed)):
+                          & (Period.ends == latest.c.expiry)).where(~Period.closed, Period.unsubscribed_at.is_(None))):
         end = row.ends.astimezone(BEIJING)
         day = next((d for d in sorted(days) if (end - now).total_seconds() <= d * 86400
                     and (end - row.created).total_seconds() >= d * 86400 and (end > now or d == 0)), None)
@@ -130,8 +124,9 @@ def reminders(db):
             continue
         from app.billing.wallets import lock_wallet
         lock_wallet(db, row.owner)
-        expiry_time = db.scalar(select(func.max(Period.ends)).where(Period.owner == row.owner, ~Period.closed))
-        if expiry_time == end:
+        current = db.execute(select(Period.id, Period.unsubscribed_at).where(
+            Period.owner == row.owner, ~Period.closed).order_by(Period.ends.desc()).limit(1)).first()
+        if current and current.id == row.id and current.unsubscribed_at is None:
             title = "会员已到期" if not day else "会员即将到期"
             notify(db, row.owner, key, "会员", title, f"到期时间 {end:%Y-%m-%d %H:%M}（北京时间），可手动续费。",
                    "/membership")
