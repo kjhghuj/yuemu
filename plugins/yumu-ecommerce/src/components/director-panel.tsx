@@ -10,6 +10,7 @@ import { directorContext, generationInput, startJob, withImageNotes } from "../l
 import { enableJobSound } from "../lib/jobs";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
+import { useAsset } from "../lib/assets";
 import { PromptEditor } from "./prompt-editor";
 import { Spinner } from "./asset-picker";
 import { revealReview, startAnalysis, useAnalysis } from "../lib/analysis";
@@ -43,6 +44,19 @@ export function DirectorPopover({ ctx, children, jobActive = false, openPlan }: 
                 initialTab={open} jobActive={jobActive} onClose={() => setOpen(null)} />}
         </Popover>
     );
+}
+
+function QuickReference({ id, ready }: { id: string; ready: boolean }) {
+    const asset = useAsset(id);
+    return <div className="flex min-h-full flex-col items-center justify-center gap-4 py-4 text-center">
+        {asset?.url && asset.status === "ready" ?
+            <video controls playsInline preload="metadata" className="max-h-[42vh] max-w-full rounded-xl" src={asset.url} /> :
+            <div className="grid aspect-[9/14] w-36 place-items-center rounded-2xl border border-dashed border-foreground/20 bg-background/60">
+                <Film className="size-10 text-muted-foreground/50" strokeWidth={1.25} />
+            </div>}
+        <h3 className="text-base font-medium">{ready ? "素材已就绪" : id ? "添加商品图片" : "从一条参考视频开始"}</h3>
+        <p className="max-w-xs text-sm leading-6 text-muted-foreground">{ready ? "填写创作要求后点击「设计视频」，或先与 AI 导演对话。" : "上传参考视频和商品图片，AI 导演会为你设计分镜。确认方案和报价后再生成视频。"}</p>
+    </div>;
 }
 
 function ChatProgress({ status }: { status: string }) {
@@ -325,12 +339,16 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         setNotice(changed ? "默认模型已调整，原稿已保留。使用新模型前请重新预览。" : "导演设置已保存。");
     }
 
+    const designLabel = draft.edits ? (draft.restored && quick ? "确认方案并重新核价" : "保存修改并重新核价")
+        : submitted ? "已提交 · 重新核价"
+        : !quick ? "生成提示词"
+        : data.director?.preview || data.director?.restored ? "按新设置重新分镜" : "设计视频";
     const actions = (
         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
             {inline && !retry && (!preview?.preview_id || draft.edits || submitted) ?
                 <Button size="sm" className={quick ? primaryAction + " w-full" : "w-full"} disabled={locked || analysis.running || !!message || (!preview && !creativeBrief.trim())} onClick={() => void run("preview")}>
                     {busy === "preview" && <Spinner />}
-                    {draft.edits ? "保存修改并重新核价" : submitted ? "已提交 · 重新核价" : quick ? data.director?.preview ? "按新设置重新分镜" : "设计视频" : "生成提示词"}
+                    {designLabel}
                 </Button> : <>
             {(draft.edits || submitted) && !retry && <Button size="sm" disabled={locked || !!message} onClick={() => void run("preview")}>重新预览并核对</Button>}
             {submitted ? <Button type="button" size="sm" disabled={locked} onClick={() => void run("next")}>新对话，制作下一条</Button> :
@@ -352,7 +370,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                     <Button type="button" size="icon-sm" variant="ghost" title="关闭对话（Esc）" aria-label="关闭导演对话" disabled={savingSettings || busy === "submit"} onClick={onClose}><X /></Button>
                 </header>}
                 <Tabs data-canvas-no-zoom value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0 overflow-y-auto overscroll-contain select-text">
-                    <TabsList variant="line" aria-label="导演工作区" className="w-full shrink-0 justify-start overflow-x-auto border-b [&>button]:flex-none [&>button]:px-2" style={{ borderColor: theme.node.stroke }}>
+                    <TabsList variant="line" aria-label="导演工作区" className="w-full shrink-0 justify-start overflow-x-auto overflow-y-hidden border-b [&>button]:flex-none [&>button]:px-2" style={{ borderColor: theme.node.stroke }}>
                         {inline && <TabsTrigger value="plan"><ListVideo />{quick ? "视频方案" : "正文"}</TabsTrigger>}
                         <TabsTrigger value="chat" disabled={savingSettings}><MessageSquare />对话</TabsTrigger>
                         {!inline && <TabsTrigger value="plan" disabled={savingSettings}><ListVideo />{whole ? "全片提示词" : "分镜"}</TabsTrigger>}
@@ -361,7 +379,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                     </TabsList>
                     <TabsContent value="chat" className="min-h-48 data-[state=active]:flex flex-col">
                         <div ref={history} role="log" aria-label="导演对话" className="thin-scrollbar min-h-20 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 py-4 text-sm leading-relaxed">
-                            {inline && !draft.messages.length && !(quick && draft.preview) && !sent && creativeBrief && (
+                            {inline && !draft.messages.length && !sent && creativeBrief && (
                                 <p className="whitespace-pre-wrap break-words" style={{ color: theme.node.muted }}>{creativeBrief}</p>
                             )}
                             {draft.messages.concat(sent ? [{ role: "user", text: sent }] : []).map((turn, index) => (
@@ -466,11 +484,11 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                         {analysis.running && <Button variant="ghost" size="xs" onClick={() => setEditing(false)}>返回实时分镜</Button>}
                         <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1 py-3">
                             {(data.director?.restored || (quick && data.director?.preview)) && data.director && data.director.context !== context && <details className="text-xs">
-                                <summary className="cursor-pointer">素材失效或设置已变更，请补齐后重新分镜。查看恢复原稿</summary>
+                                <summary className="cursor-pointer">{quick ? "设置或素材已变化，查看原方案" : "素材失效或设置已变更，请补齐后重新分镜。查看恢复原稿"}</summary>
                                 <p className="whitespace-pre-wrap break-words">{(data.director.edits ?? data.director.preview?.segments.map(s => s.prompt))?.join("\n")}</p>
                             </details>}
                             {inline ? <>
-                                {!preview && <p className="whitespace-pre-wrap break-words leading-5" style={{ color: theme.node.muted }}>
+                                {quick && !preview && !draft.messages.length && !data.director?.preview && !data.director?.restored ? <QuickReference id={request.video_asset_id} ready={assetReady} /> : !preview && <p className="whitespace-pre-wrap break-words leading-5" style={{ color: theme.node.muted }}>
                                     {!assetReady ? (quick ? "请在左侧上传参考视频和商品图片，再填写创作要求。" : "请先连接创作设置、参考视频和商品图。") : creativeBrief || "请在创作设置中填写要求，或与导演对话。"}
                                 </p>}
                                 {!!message && <p>请先发送或清空对话草稿。</p>}
@@ -536,7 +554,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                                     </div>
                                     {segment.issue && <p className="text-destructive">{segment.issue}</p>}
                                     {segment.prompt && <>
-                                        {!full && <div className="rounded-xl px-3 py-2 text-xs" style={{ background: theme.canvas.background }}>
+                                        {!quick && !full && <div className="rounded-xl px-3 py-2 text-xs" style={{ background: theme.canvas.background }}>
                                             <div className="flex items-center justify-between gap-2">
                                                 <span className="font-medium">建议参数</span>
                                                 <Button type="button" size="xs" variant="ghost" disabled={!!busy} title="复制 JSON 参数"

@@ -27,6 +27,10 @@ export function useReuseOutput() {
             pending.current.set(outputId, id);
             const [draft, assets] = await Promise.all([api.reuseOutput(outputId, id), listAssets(true)]);
             scope.signal.throwIfAborted();
+            if (draft.issue && (!draft.request.director_choice || !draft.request.video_choice)) {
+                draft.request.director_choice ||= "unavailable";
+                draft.request.video_choice ||= "unavailable";
+            }
             const workflow = buildWorkflow({ x: MARGIN, y: MARGIN });
             fillWorkflow(workflow.nodes, assets, draft);
             const store = useCanvasStore.getState();

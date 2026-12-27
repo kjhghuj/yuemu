@@ -120,7 +120,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             const outputId = `out_${nanoid(10)}`;
             // 第二、第四……个成片标记为待人工审核，便于演示异常视频处理。
             state.outputs[outputId] = {
-                output_id: outputId, job_id: job.job_id, project_id: job.project_id, owner: entry.userId, cover_url: null, duration_ms: entry.durationMs,
+                can_reuse: !!entry.draft, output_id: outputId, job_id: job.job_id, project_id: job.project_id, owner: entry.userId, cover_url: null, duration_ms: entry.durationMs,
                 resolution: entry.resolution, ratio: entry.ratio, charged_fen: entry.totalFen, created_at: now(),
                 expires_at: new Date(Date.now() + 30 * 86400_000).toISOString(), retention_days: 30,
                 review: Object.keys(state.outputs).length % 2 === 1 ? "pending" : "approved",
@@ -177,7 +177,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             }] };
     }
     const analyses = new Map<string, DirectorTask>();
-    const previews = new Map<string, OutputDraft>();
+    const previewKey = (userId: string, id: string) => "preview:" + userId + ":" + id;
     const api: YumuApi = {
         async service<T>(path: string, body?: unknown): Promise<T> {
             await ready;
@@ -309,7 +309,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             const task: DirectorTask = { ...input, result, status: "completed", stage: "validate", version: 1,
                 parts: {}, message: null, created_at: now(), finished_at: now() };
             const { brief, generator_brief, purposes } = input.source;
-            previews.set(result.preview_id, { request: input.request, source: { brief, generator_brief, purposes },
+            await db.setItem<OutputDraft>(previewKey((await currentUser()).id, result.preview_id), { request: input.request, source: { brief, generator_brief, purposes },
                 preview: result, prompts: result.segments.map(s => s.prompt), issue: null });
             analyses.set(input.id, task);
             return task;
@@ -322,8 +322,9 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         async revisePreview(_id, { prompts, ...body }) {
             const plan = await mockPreview(body);
             const preview = { ...plan, segments: plan.segments.map((segment, i) => ({ ...segment, prompt: prompts[i] })) };
-            const draft = previews.get(_id) ?? Object.values(state.jobs).find(j => j.draft?.preview?.preview_id === _id)?.draft;
-            if (draft) previews.set(plan.preview_id, { ...draft, request: body, prompts, preview });
+            const owner = (await currentUser()).id;
+            const draft = await db.getItem<OutputDraft>(previewKey(owner, _id));
+            if (draft) await db.setItem(previewKey(owner, plan.preview_id), { ...draft, request: body, prompts, preview });
             return preview;
         },
         async quoteVideo(request) {
@@ -343,8 +344,10 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             const existing = Object.values(state.jobs).find((item) => item.userId === user.id && item.idempotencyKey === idempotencyKey);
             if (existing && existing.data.quote_id !== quoteId) fail(409, "提交编号已用于其他报价");
             if (existing) return { ...existing.data };
+            const draft = await db.getItem<OutputDraft>(previewKey(user.id, previewId));
             const entry = state.quotes[quoteId];
             if (!entry || entry.userId !== user.id) fail(404, "报价已失效，请重新获取报价");
+            if (!draft || draft.request.project_id !== entry.request.project_id) fail(409, "请在当前项目重新确认定稿");
             if (entry.used || Date.now() - entry.createdAt > entry.quote.expires_in * 1000) fail(409, "报价已使用或已过期，请重新获取报价");
             const wallet = state.wallets[user.id];
             if (wallet.available_fen < entry.quote.total_fen) fail(422, "余额不足，请先充值");
@@ -362,7 +365,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             };
             addTransaction(user.id, "freeze", entry.quote.total_fen, "生成任务冻结", job.job_id);
             state.jobs[job.job_id] = {
-                draft: previews.get(previewId), data: job, userId: user.id, idempotencyKey, createdAt: Date.now(), settled: false, settledAt: null, totalFen: entry.quote.total_fen, costFen: Math.round(entry.quote.total_fen * COST_RATE),
+                draft, data: job, userId: user.id, idempotencyKey, createdAt: Date.now(), settled: false, settledAt: null, totalFen: entry.quote.total_fen, costFen: Math.round(entry.quote.total_fen * COST_RATE),
                 videoAssetId: entry.request.video_asset_id, durationMs, resolution: entry.request.resolution, ratio: entry.request.ratio, segments,
             };
             save();
@@ -379,7 +382,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             if (!draft?.preview) fail(422, "该成片缺少完整方案");
             const preview = { ...draft.preview, preview_id: nanoid(), estimated_fen: null };
             const copy = { ...draft, preview, request: { ...draft.request, project_id: project } };
-            previews.set(preview.preview_id, copy);
+            await db.setItem(previewKey(user.id, preview.preview_id), copy);
             return copy;
         },
         async listOpenJobs(projectId) {
@@ -400,7 +403,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             const userId = (await currentUser()).id;
             await settleDue();
             return owned(state.outputs, userId).filter((item) => item.review !== "rejected")
-                .map(({ owner: _owner, review: _review, ...output }) => output).sort((a, b) => b.created_at.localeCompare(a.created_at));
+                .map(({ owner: _owner, review: _review, ...output }) => ({ ...output, can_reuse: !!state.jobs[output.job_id]?.draft })).sort((a, b) => b.created_at.localeCompare(a.created_at));
         },
         async startOutputVariant() { throw new ApiError(503, "演示模式不提供视频转码，请下载原视频。"); },
         async getOutputVariant() { throw new ApiError(503, "演示模式不提供视频转码，请下载原视频。"); },

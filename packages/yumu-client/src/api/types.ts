@@ -154,6 +154,7 @@ export type VideoJob = {
 };
 
 export type VideoOutput = {
+    can_reuse: boolean;
     output_id: string;
     job_id: string;
     project_id: string | null;

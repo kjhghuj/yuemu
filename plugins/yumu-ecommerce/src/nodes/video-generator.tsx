@@ -109,7 +109,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     return <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="创作设置">
         <NodeEditor title="创作设置" theme={theme} locked={busy}>
         <fieldset disabled={busy} className={quick ? "grid min-w-0 gap-3" : "thin-scrollbar flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain text-xs"} data-canvas-no-zoom data-canvas-shortcuts-ignore>
-            <div className={quick ? "grid grid-cols-2 gap-3 [&>label]:grid [&_select]:w-full [&_select]:max-w-full [&_select]:border [&_select]:py-2" : "contents"}>
+            <div className={quick ? "grid grid-cols-2 gap-3 [&>label]:grid [&>label]:grid-cols-1 [&_select]:w-full [&_select]:max-w-full [&_select]:border [&_select]:py-2" : "contents"}>
             {dropdown("目标市场", market, options?.markets ?? [], market => patch({ market }))}
             {dropdown("语言", language, options?.languages ?? [], language => patch({ language }))}
             </div>

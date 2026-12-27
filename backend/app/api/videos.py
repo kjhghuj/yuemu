@@ -11,7 +11,7 @@ from app.api.relays import offerings
 from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
 from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
-from app.database.models import Order, Quote, VideoExport, VideoJob, VideoOutput, WalletTransaction
+from app.database.models import DirectorPlan, Order, Quote, VideoExport, VideoJob, VideoOutput, WalletTransaction
 from app.database.session import DatabaseSession
 from app.providers.relay import duration_range
 from app.providers.savor_video import VIDEOS
@@ -172,6 +172,7 @@ class VideoJobResponse(BaseModel):
 
 
 class VideoOutputResponse(BaseModel):
+    can_reuse: bool = False
     output_id: UUID
     job_id: UUID
     project_id: UUID | None
@@ -308,18 +309,20 @@ def list_video_outputs(
     response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage,
 ) -> list[VideoOutputResponse]:
     rows = database.execute(
-        output_details().where(Order.owner_id == user.id, Order.status == "settled", VideoOutput.review != "rejected")
+        output_details().outerjoin(DirectorPlan, DirectorPlan.job_id == VideoJob.id)
+        .add_columns(DirectorPlan.outline["creation"].is_not(None))
+        .where(Order.owner_id == user.id, Order.status == "settled", VideoOutput.review != "rejected")
         .order_by(VideoOutput.created_at.desc(), VideoOutput.id.desc())
     )
     now = datetime.now(UTC)
     response.headers["Cache-Control"] = "no-store"
     return [VideoOutputResponse(
-        output_id=output.id, job_id=job.id, project_id=quote.project_id, duration_ms=output.duration_ms,
+        can_reuse=can_reuse, output_id=output.id, job_id=job.id, project_id=quote.project_id, duration_ms=output.duration_ms,
         cover_url=storage.sign_download(output.cover_key, output.expires_at)
         if output.expires_at > now else None,
         resolution=quote.resolution, ratio=quote.ratio, charged_fen=0 if DEVELOPMENT else quote.total_fen, created_at=output.created_at,
         expires_at=output.expires_at, retention_days=OUTPUT_RETENTION.days,
-    ) for output, job, quote in rows]
+    ) for output, job, quote, can_reuse in rows]
 
 
 @router.get("/outputs/{output_id}/download", operation_id="getVideoOutputDownloadUrl", responses={

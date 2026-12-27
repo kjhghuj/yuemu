@@ -133,12 +133,12 @@ export function HistoryPreview({ item, back, reuse, copying }: {
                     try { await downloadOutput(output); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
                 }}><Download />下载原片</Button>
                 {!mockMode && <Button variant="outline" disabled={!!expired} onClick={() => setDedup(true)}>去重下载</Button>}
-                <Button variant="outline" disabled={copying} onClick={() => void reuse(output.output_id)}>
-                    <CopyPlus />{copying ? "正在创建草稿…" : "使用同款"}
+                <Button variant="outline" disabled={copying || !output.can_reuse} onClick={() => void reuse(output.output_id)}>
+                    <CopyPlus />{!output.can_reuse ? "无完整方案" : copying ? "正在创建草稿…" : "使用同款"}
                 </Button>
             </div>
             {dedup && <DedupDialog output={output} onClose={() => setDedup(false)} />}
         </>}
-        <p className="mt-3 rounded-xl border bg-background p-5 text-sm text-muted-foreground">AI 导演　历史预览仅供查看。使用同款后可在新草稿中修改方案。</p>
+        <p className="mt-3 rounded-xl border bg-background p-5 text-sm text-muted-foreground">AI 导演　{output?.can_reuse ? "使用同款后可在新草稿中修改方案。" : "返回当前创作可继续编辑。"}</p>
     </div>;
 }

@@ -13,7 +13,7 @@ const destinations = [
 export function MainNav({ variant = "bar" }: { variant?: "bar" | "canvas" }) {
     const { pathname } = useLocation();
     const links = variant === "canvas" ? destinations : [
-        pathname === "/" ? { to: "/", title: "首页", icon: House } : { to: "/quick", title: "快速创作", icon: Sparkles },
+        pathname === "/" || !window.matchMedia("(min-width: 64rem)").matches ? { to: "/", title: "首页", icon: House } : { to: "/quick", title: "快速创作", icon: Sparkles },
         ...destinations,
     ];
     const items = links.map(({ icon: Icon, ...link }) => ({

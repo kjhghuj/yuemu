@@ -54,13 +54,14 @@ export default function HomePage() {
         ? model?.prices[model.unit === "call" ? "call" : "720p"] : undefined;
     const quote = [["视频时长", "20 秒"], ["生成单价", price == null ? "以生成前报价为准" : formatFen(price) + (perCall ? " / 次" : " / 秒")]];
     const tile = "group flex items-center rounded-2xl border border-white/20 bg-black/45 backdrop-blur-lg transition hover:border-white/45 hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2";
+    const desktop = window.matchMedia("(min-width: 64rem)").matches;
     const createLabel = <>
         <span aria-hidden className="flex items-center gap-4">
             <Images className="size-9! -rotate-12 opacity-40 transition-transform group-hover:-translate-x-2" />
             <span className="grid h-12 w-20 place-items-center rounded-lg border border-white/35 bg-white/25 shadow-lg"><Plus className="size-6!" /></span>
             <Clapperboard className="size-9! rotate-12 opacity-40 transition-transform group-hover:translate-x-2" />
         </span>
-        {creating ? "正在创建…" : "快速创作"}
+        {creating ? "正在创建…" : desktop ? "快速创作" : "新建项目"}
     </>;
     return (
         <>
@@ -75,8 +76,8 @@ export default function HomePage() {
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                         <Button variant="ghost" disabled={(!!user && !ready && !error) || creating}
                             className={`${tile} col-span-2 h-32 flex-col justify-center gap-3 text-base hover:text-white lg:row-span-2 lg:h-40`}
-                            asChild={!user || !!error} onClick={user && !error ? () => void create("quick") : undefined}>
-                            {!user || error ? <Link to="/quick">{createLabel}</Link> : createLabel}
+                            asChild={!user || !!error} onClick={user && !error ? () => void create(desktop ? "quick" : "canvas") : undefined}>
+                            {!user || error ? <Link to={desktop ? "/quick" : "/canvas"}>{createLabel}</Link> : createLabel}
                         </Button>
                         {shortcuts.map(({ to, title, icon: Icon, color }) => {
                             const content = <>{title}<span className={`grid size-9 rotate-6 place-items-center rounded-lg bg-gradient-to-br ${color} text-black/65 shadow-lg transition-transform group-hover:rotate-0 sm:size-11`}><Icon className="size-5 sm:size-6" /></span></>;

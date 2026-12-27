@@ -63,19 +63,21 @@ function Studio({ session }: { session: CanvasSession }) {
     const Director = review.Content!;
     return <QuickView.Provider value={buttons => actions ? createPortal(buttons, actions) : buttons}>
         <div inert={copying} aria-busy={copying} className="grid h-full min-w-[980px] grid-cols-[clamp(320px,25vw,395px)_minmax(0,1fr)_clamp(240px,21vw,360px)] grid-rows-[minmax(0,1fr)] border-t">
-            <aside className="thin-scrollbar space-y-5 overflow-y-auto border-r px-5 py-5 xl:px-6">
-                <div className="flex items-center justify-between">
-                    <h1 className="text-lg font-semibold">创作设置</h1>
-                    <Button size="sm" variant="ghost" onClick={() => void openCanvas()}><PanelsTopLeft />专业画布</Button>
+            <aside className="flex min-h-0 flex-col border-r">
+                <div className="thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 xl:px-6">
+                    <div className="flex items-center justify-between">
+                        <h1 className="text-lg font-semibold">创作设置</h1>
+                        <Button size="sm" variant="ghost" onClick={() => void openCanvas()}><PanelsTopLeft />专业画布</Button>
+                    </div>
+                    <div className="h-56"><Video ctx={context(flow.video)} /></div>
+                    <div className="[&_.grid-cols-3]:grid-cols-4"><Products ctx={context(flow.images)} /></div>
+                    <div><Settings ctx={context(flow.settings)} /></div>
                 </div>
-                <div className="h-64"><Video ctx={context(flow.video)} /></div>
-                <div className="[&_.grid-cols-3]:grid-cols-4"><Products ctx={context(flow.images)} /></div>
-                <Settings ctx={context(flow.settings)} />
-                {selected && <Button className="w-full" variant="outline" onClick={() => select(undefined)}>返回当前创作</Button>}
-                <div hidden={!!selected} ref={setActions} className="sticky bottom-0 bg-background py-2 [&_button]:h-11 [&_button]:w-full [&_button]:text-sm" />
+                {selected && <Button className="mx-5 my-4" variant="outline" onClick={() => select(undefined)}>返回当前创作</Button>}
+                <div hidden={!!selected} ref={setActions} className="shrink-0 bg-background px-5 pb-4 xl:px-6 [&_button]:h-11 [&_button]:w-full [&_button]:text-sm" />
             </aside>
             <div className="flex min-w-0 flex-col p-5 xl:p-7" style={{ background: theme.canvas.background }}>
-                <div className={selected ? "hidden" : "min-h-0 flex-1"}>
+                <div inert={!!selected} className={selected ? "hidden" : "min-h-0 flex-1"}>
                     <Director ctx={context(flow.review)} />
                 </div>
                 {selected && <HistoryPreview reuse={reuse} copying={copying} key={selected.job_id} item={selected} back={() => select(undefined)} />}
