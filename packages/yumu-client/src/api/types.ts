@@ -96,6 +96,7 @@ export type DirectorPart = {
     shots?: { start_ms?: number; end_ms?: number; direction?: string; replacement?: string; summary?: string }[];
 };
 export type DirectorTask = DirectorInput & {
+    single_pass?: boolean;
     status: "queued" | "running" | "review" | "failed" | "completed";
     stage: "prepare" | DirectorPart["stage"] | "validate";
     version: number;

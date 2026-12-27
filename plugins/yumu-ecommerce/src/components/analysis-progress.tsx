@@ -7,7 +7,7 @@ import { active } from "../lib/analysis";
 import { formatDuration } from "../lib/media";
 
 type Props = { task: DirectorTask; theme: CanvasTheme; error?: string };
-const stages = ["素材准备", "画面分析", "分镜创作", "校验"];
+const fullStages = ["素材准备", "画面分析", "分镜创作", "校验"];
 const index = { prepare: 0, window: 1, outline: 1, draft: 2, voice: 2, validate: 3 };
 const label = { prepare: "正在准备素材", window: "正在分析画面", outline: "正在规划剪点",
     draft: "正在撰写分镜", voice: "正在核对口播", validate: "正在校验方案" };
@@ -16,7 +16,9 @@ export function AnalysisProgress({ task, theme, error, compact }: Props & { comp
     const [now, setNow] = useState(Date.now);
     const glow = useRef<HTMLSpanElement>(null);
     const running = active(task);
-    const current = task.status === "completed" ? stages.length : index[task.stage];
+    const stages = task.single_pass ? ["素材准备", "画面与分镜", "校验"] : fullStages;
+    const step = index[task.stage];
+    const current = task.status === "completed" ? stages.length : task.single_pass && step > 1 ? step - 1 : step;
     const title = error ? "正在恢复连接" : task.status === "queued" ? "等待导演接收" :
         task.status === "completed" ? "分镜已就绪" : task.status === "review" ? "回执待核对" :
         task.status === "failed" ? "分析未完成" : label[task.stage];
@@ -41,8 +43,8 @@ export function AnalysisProgress({ task, theme, error, compact }: Props & { comp
                 <Clock3 className="size-3" />已用 {formatDuration(elapsed)}
             </span>
         </span>
-        <span role="progressbar" aria-label="导演分析" aria-valuetext={title} aria-valuemin={0} aria-valuemax={4}
-            aria-valuenow={current} className="grid grid-cols-4 gap-1.5">
+        <span role="progressbar" aria-label="导演分析" aria-valuetext={title} aria-valuemin={0} aria-valuemax={stages.length}
+            aria-valuenow={current} className="grid grid-flow-col auto-cols-fr gap-1.5">
             {stages.map((name, i) => <span key={name} className="flex flex-col gap-1.5">
                 <span className="relative h-1 overflow-hidden rounded-full" style={{ background: theme.node.stroke }}>
                     {i < current && <span className="bg-brand-ink absolute inset-0" />}
@@ -77,7 +79,7 @@ export function AnalysisDetail({ task, theme, error }: Props) {
         <AnalysisProgress task={task} theme={theme} error={error} />
         <div ref={scroller} className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain break-words text-sm leading-relaxed"
             onScroll={e => { const el = e.currentTarget; follow(Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight); }}>
-            {active(task) && !windows.length && <p className="py-3" style={{ color: theme.node.muted }}>{task.status === "queued" ?
+            {active(task) && !windows.length && !drafts.length && <p className="py-3" style={{ color: theme.node.muted }}>{task.status === "queued" ?
                 "已在后台排队，关闭面板后仍会继续。" : "正在检查参考视频与商品图…"}</p>}
             {windows.map(p => <div key={p.ordinal} className="space-y-1.5 rounded-xl p-3" style={{ background: theme.node.fill }}>
                 <p className="text-xs font-medium" style={{ color: theme.node.muted }}>画面摘要{windows.length > 1 && " · " + p.ordinal}</p>
@@ -87,6 +89,7 @@ export function AnalysisDetail({ task, theme, error }: Props) {
                 </p>)}
             </div>)}
             {drafts.map(p => <div key={p.ordinal + "/" + p.attempt} className="space-y-2">
+                {task.single_pass && p.summary && <p className="text-xs" style={{ color: theme.node.muted }}>{p.summary}</p>}
                 {(task.result?.video_mode === "wan3" || drafts.length > 1 || p.attempt > 1) &&
                     <p className="text-xs" style={{ color: theme.node.muted }}>第 {p.ordinal} 段 · 段内时间{p.attempt > 1 && " · 正在修订"}</p>}
                 {p.shots?.map((shot, i) => {

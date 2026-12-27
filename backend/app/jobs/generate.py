@@ -86,7 +86,7 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
 
 def prepare_plan_media(
     services: DirectorServices, settings: DirectorSettings, assets: tuple[Asset, ...],
-    folder: Path, prefix: str, deadline: datetime,
+    folder: Path, prefix: str, deadline: datetime, *, single_pass: bool = False,
 ) -> tuple[PreparedVideoPlan, dict[int, str]]:
     progress = (services.channel or {}).get("progress")
     if progress:
@@ -103,9 +103,10 @@ def prepare_plan_media(
         workdir=folder, settings=settings,
         publish_review_video=lambda path: publish_proxy(services, prefix, path, deadline),
         asr_model_dir=services.settings.asr_model_dir,
-        draft_attempts=services.settings.step_attempts,
+        draft_attempts=services.settings.step_attempts, single_pass=single_pass,
+        timing=progress.timing if progress else None,
     )
-    if services.channel and (progress := services.channel.get("progress")):
+    if progress:
         progress.validating()
     references = {}
     for segment in plan.segments:

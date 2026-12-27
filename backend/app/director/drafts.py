@@ -154,6 +154,11 @@ def draft_wan_segment(
             "保持人物身份、场景、商品、光影和口播音色连续。按原片顺序精炼为最多 24 个连续镜头组，"
             "相邻短镜头可合写但不遗漏动作和替换范围。"
         ) + rules.replace("不使用原片绝对时间或向上取整后的时间", "不使用向上取整后的时间")
+        if not outline.review_windows:
+            rules = (
+                "直接观察随附全片和有序商品图，先简述可见动作与商品，再逐镜撰写替换方案。"
+                "不要添加字幕。按原片时间轴连续覆盖全部镜头。"
+            ) + rules.replace('{"segments":', '{"summary":"简短画面摘要","segments":')
     response = _request(client, api_key, rules, packet, silent_clip_url, product_image_urls, "draft", ordinal, attempt)
     usage = [DirectorUsage("draft", response.request_id, response.usage)]
     rows = response.document.get("segments")

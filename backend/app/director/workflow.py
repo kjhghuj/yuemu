@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.director.drafts import DirectorSettings, SegmentDraft, build_wan_prompt, draft_wan_segment
+from app.director.timing import DirectorTiming
 from app.director.outline import DirectorOutline, ReviewClip, plan_director_outline, review_spans
 from app.jobs import heavy
 from app.media.analysis import SourceCues, analyze_source
@@ -47,6 +48,8 @@ def prepare_video_plan(
     settings: DirectorSettings,
     publish_review_video: Callable[[Path], str],
     draft_attempts: int,
+    single_pass: bool = False,
+    timing: DirectorTiming | None = None,
     subtitle_path: Path | None = None,
     asr_model_dir: Path | None = None,
     asr_python: Path | None = None,
@@ -61,6 +64,8 @@ def prepare_video_plan(
         raise ValueError("导演商品图地址须与已校验的商品图顺序一致。")
     product_image_urls = tuple(_media_url(address, "商品图") for address in product_image_urls)
 
+    if timing:
+        timing.mark("validated", single_pass=single_pass)
     warnings: list[str] = []
     transcript = Transcript(())
     if subtitle_path is not None:
@@ -77,17 +82,22 @@ def prepare_video_plan(
 
     with heavy.slot(heavy.PRIORITY_PAID):
         evidence = analyze_source(source, info)
+    if timing:
+        timing.mark("source_analysis")
     if not evidence.frame_detection:
         warnings.append("逐帧复核未完成，已使用抽样镜头候选点。")
 
     workdir = workdir.resolve(strict=True)
     with TemporaryDirectory(prefix="director-review-", dir=workdir) as directory:
         proxies = Path(directory)
-        clips = [
+        spans = review_spans(info.duration_ms, settings.video_mode)
+        if single_pass and (settings.video_mode != "happywan" or len(spans) != 1):
+            raise ValueError("参考视频与全片分析模式不匹配。")
+        clips = [] if single_pass else [
             ReviewClip(start, end, _publish_proxy(
                 publish_review_video, source, info, start, end, proxies / f"window-{index}.mp4",
             ))
-            for index, (start, end) in enumerate(review_spans(info.duration_ms, settings.video_mode), 1)
+            for index, (start, end) in enumerate(spans, 1)
         ]
         outline = plan_director_outline(
             client, api_key, duration_ms=info.duration_ms, evidence=evidence,
@@ -107,6 +117,8 @@ def prepare_video_plan(
                 publish_review_video, reference.path, reference.video_info, 0, reference.duration_ms,
                 proxies / f"draft-{ordinal}.mp4",
             )
+            if timing:
+                timing.mark("draft_media_ready", ordinal=ordinal)
             draft = None
             prompt = None
             message = None

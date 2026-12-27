@@ -18,6 +18,7 @@ from app.auth.session import CurrentUser
 from app.billing.generation import generation_inputs
 from app.database.models import DirectorTask, Project
 from app.database.session import DatabaseSession
+from app.director.outline import single_pass_allowed
 from app.jobs.director import changed
 from app.jobs.policy import lock_catalog
 from app.jobs.settings import WorkerSettings
@@ -49,6 +50,7 @@ def owned(owner):
 def snapshot(task):
     return {
         "id": task.id, "node_id": task.node_id, "request": task.inputs["request"], "source": task.inputs["source"],
+        "single_pass": task.config.get("single_pass", False),
         "status": task.status, "stage": task.stage, "version": task.version, "parts": task.parts,
         "message": task.message, "result": task.result, "created_at": task.created_at, "finished_at": task.finished_at,
     }
@@ -77,10 +79,13 @@ def start(body: Start, db: DatabaseSession, user: CurrentUser, storage: Director
     ).order_by(DirectorTask.created_at.desc()))
     if active:
         return snapshot(active)
-    config, _ = generation_inputs(
+    config, assets = generation_inputs(
         db, user.id, request.project_id, ids, request.resolution, request.market, request.language, request.selection(db),
     )
     config.pop("keys")
+    config["single_pass"] = single_pass_allowed(
+        assets[0].duration_ms, config["video_mode"], request.brief, config["instruction"],
+    )
     task = db.scalar(insert(DirectorTask).values(
         id=body.id, node_id=body.node_id, project_id=request.project_id, inputs=inputs, config=config,
     ).on_conflict_do_nothing().returning(DirectorTask))

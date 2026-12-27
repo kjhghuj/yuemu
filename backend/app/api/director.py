@@ -216,6 +216,9 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database, timing):
         events = director_events(
             services.client, services.director_key,
             system_prompt=SYSTEM_PROMPT + config["instruction"] + (
+                "仅在用户明确取消全部字幕时，把「不要字幕。」作为 brief 独立一句保留。"
+                "只禁用口播或去除原字不代表取消字幕。以最新要求为准，不保留冲突旧指令。"
+            ) + (
                 "本轮仅根据最新指令修改已确认的 brief。没有附图视频，不推断或声称看见任何画面。"
                 "简短中文答复，完整保留未修改的创作要求、时间码、逐字台词和否定指令。"
                 "不重复辅助图附注。仅返回 JSON，先 reply，再 questions 空数组，再 brief。"

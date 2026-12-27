@@ -6,6 +6,7 @@ from typing import Literal
 
 import httpx
 
+from app.director.instructions import unambiguous_no_subtitles
 from app.editing.edit_spec import edit_text, validate_window
 from app.editing.timeline import (
     MIN_SEGMENT_MS, PREFERRED_SEGMENT_MS, SEGMENT_LIMIT_MS, TimelinePlan, build_timeline,
@@ -74,6 +75,11 @@ def review_spans(duration_ms: int, video_mode: VideoMode = "wan3") -> tuple[tupl
         (max(0, start - half_overlap), min(duration_ms, end + half_overlap))
         for start, end in zip(edges, edges[1:])
     )
+
+
+def single_pass_allowed(duration_ms: int, mode: VideoMode, brief: str, instruction: str) -> bool:
+    return (mode == "happywan" and len(review_spans(duration_ms, mode)) == 1
+            and unambiguous_no_subtitles(brief, instruction))
 
 
 def plan_director_outline(

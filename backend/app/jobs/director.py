@@ -182,7 +182,9 @@ class AnalysisProgress:
             services = replace(services, channel={**services.channel, "progress": self})
             options = DirectorSettings(body.market, body.language, body.resolution, body.ratio, body.brief,
                                        instruction=config["instruction"], video_mode=config["video_mode"])
-            plan, references = prepare_plan_media(services, options, assets, folder, prefix, deadline)
+            plan, references = prepare_plan_media(
+                services, options, assets, folder, prefix, deadline, single_pass=config.get("single_pass", False),
+            )
         with self.locked() as (db, task):
             preview = save_preview(db, owner_id, body, config, plan_data(plan, references),
                                    plan.source.duration_ms, commit=False)
