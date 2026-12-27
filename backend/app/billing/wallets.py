@@ -29,10 +29,11 @@ def record_movement(
 
 
 def canvas_movement(database, run, kind):
+    image = run.target["page"] == "image"
+    service = ("商品分析" if run.config["capability"] == "text" else "电商作图") if image else "画布生成"
     if kind in ("consume", "unfreeze"):
         from app.database.messages import notify
-        image = run.target["page"] == "image"
-        title = ("电商作图" if image else "画布") + ("生成完成" if kind == "consume" else "任务结束，已解冻")
+        title = service + ("完成" if kind == "consume" else "任务结束，已解冻")
         notify(database, run.owner_id, f"canvas:{run.id}:{kind}", "作品", title,
                f"{run.config['display']} · {run.id}", "/product-images" if image else "/canvas")
     if DEVELOPMENT:
@@ -46,4 +47,4 @@ def canvas_movement(database, run, kind):
     if kind != "consume":
         wallet.available_fen += amount if kind == "unfreeze" else -amount
     record_movement(database, wallet, kind=kind, amount=amount, now=datetime.now(UTC),
-                    note=f"画布生成 {run.config['display']} · 优惠 {saving} 分 · {run.id}")
+                    note=f"{service} {run.config['display']} · 优惠 {saving} 分 · {run.id}")

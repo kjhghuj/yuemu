@@ -68,7 +68,7 @@ export function Results({ taskId, busy }: { taskId: string; busy: string }) {
         void load();
         return () => { controller.abort(); window.clearTimeout(timer); };
     }, [attempt, busy]);
-    const current = runs.find(row => row.taskId === selected) ?? runs[0];
+    const current = selected ? runs.find(row => row.taskId === selected) : runs[0];
     const result = current?.result;
     return <section className="min-w-0 space-y-4">
         <div className="flex items-center justify-between">
@@ -79,7 +79,7 @@ export function Results({ taskId, busy }: { taskId: string; busy: string }) {
         <div className="flex min-h-56 flex-col items-center justify-center gap-4 rounded-2xl bg-muted/50 p-4 text-sm">
             {busy ? <p role="status">{busy}</p> : !current ? <>
                 <ImageIcon className="size-10 text-muted-foreground" />
-                <p>分析方案和成图将在这里展示</p>
+                <p>{selected ? "正在核对本次任务。如未显示，请刷新记录并核对提交状态。" : "分析方案和成图将在这里展示"}</p>
             </> : <>
                 <p className="text-xs text-muted-foreground">{formatTime(current.createdAt)} · {current.model} · {current.ratio || "商品分析"} · 报价 {formatFen(current.amount)}</p>
                 {Array.isArray(result) && result[0] ? <Output key={result[0].key} assetKey={result[0].key} />

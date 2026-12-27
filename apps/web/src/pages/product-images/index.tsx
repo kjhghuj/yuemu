@@ -136,7 +136,7 @@ export default function ProductImages() {
                         {logo && <Thumb item={logo} title="店铺标识" remove={() => { setLogo(undefined); setPlan(""); }} />}
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                        首张决定商品外观，支持 JPG、PNG、WebP
+                        首张决定商品外观，支持 JPG、PNG、WebP。赏心参考图含 Logo 共支持 10 张。
                         <label className="cursor-pointer rounded-md py-2 text-brand focus-within:ring-2 focus-within:ring-ring">
                             {logo ? "更换" : "添加"}店铺 Logo
                             <input type="file" className="sr-only" accept={accept} onChange={e => {

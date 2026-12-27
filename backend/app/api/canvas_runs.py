@@ -72,13 +72,13 @@ class Submission(Generation):
     pricing: dict
 
 
-def snapshot(run):
+def snapshot(run, poll=None):
     state = {"review": "paused", "queued": "running", "submitting": "running", "waiting": "running"}.get(
         run.status, run.status)
     return {"taskId": run.id, "action": run.config["capability"], "model": run.config["display"],
             "target": run.target, "revision": run.updated_at.isoformat(), "status": state,
             "createdAt": int(run.created_at.timestamp() * 1000), "updatedAt": int(run.updated_at.timestamp() * 1000),
-            "result": run.result, "message": run.message, "poll": WorkerSettings().poll_seconds,
+            "result": run.result, "message": run.message, "poll": poll or WorkerSettings().poll_seconds,
             "code": "MODEL_TASK_PAUSED" if state == "paused" else "MODEL_TASK_FAILED"}
 
 
@@ -172,11 +172,15 @@ def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
 
 @router.get("/product-images")
 def product_images(database: DatabaseSession, user: CurrentUser):
-    runs = database.scalars(select(CanvasRun).where(
+    poll = WorkerSettings().poll_seconds
+    runs = database.execute(select(
+        CanvasRun.id, CanvasRun.config, CanvasRun.target, CanvasRun.status, CanvasRun.created_at,
+        CanvasRun.updated_at, CanvasRun.result, CanvasRun.message, CanvasRun.amount,
+        CanvasRun.payload["options"]["ratio"].astext.label("ratio"),
+    ).where(
         CanvasRun.owner_id == user.id, CanvasRun.target["page"].astext == "image"
     ).order_by(CanvasRun.created_at.desc()))
-    return [{**snapshot(run), "amount": run.amount, "images": run.payload["images"],
-             "ratio": run.payload["options"].get("ratio")} for run in runs]
+    return [{**snapshot(run, poll), "amount": run.amount, "ratio": run.ratio} for run in runs]
 
 
 @router.get("/canvas-runs/{task_id}")
