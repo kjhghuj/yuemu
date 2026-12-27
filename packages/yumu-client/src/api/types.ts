@@ -62,7 +62,7 @@ export type VideoQuoteRequest = {
 
 export type DirectorQuestion = { question: string; options: string[] };
 export type DirectorTurn = { role: "user" | "assistant"; text: string; questions?: DirectorQuestion[] };
-export type DirectorReply = { reply: string; brief: string; questions: DirectorQuestion[] };
+export type DirectorReply = { call_id?: string; reply: string; brief: string; questions: DirectorQuestion[] };
 type MemberPrice = { base: number; saving: number; total: number; version: string | null; period: string | null };
 export type DirectorPreview = {
     pricing?: MemberPrice | null;

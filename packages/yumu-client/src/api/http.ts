@@ -67,7 +67,7 @@ export type YumuApi = {
     listAssets(): Promise<Asset[]>;
     getVideoOptions(): Promise<VideoOptions>;
     quoteVideo(request: VideoQuoteRequest): Promise<VideoQuote>;
-    directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[]; trace_id?: string }, update: (event: ChatUpdate) => void, signal?: AbortSignal): Promise<DirectorReply>;
+    directorChat(body: VideoQuoteRequest & { messages: DirectorTurn[]; trace_id?: string; previous_call?: string; image_notes?: string; prior_prompts?: string[] }, update: (event: ChatUpdate) => void, signal?: AbortSignal): Promise<DirectorReply>;
     revisePreview(id: string, body: VideoQuoteRequest & { prompts: string[] }, signal?: AbortSignal): Promise<DirectorPreview>;
     startAnalysis(body: DirectorInput): Promise<DirectorTask>;
     listAnalyses(projectId: string, nodeId: string): Promise<DirectorTask[]>;

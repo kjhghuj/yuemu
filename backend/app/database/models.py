@@ -531,6 +531,8 @@ class CanvasRun(Base):
 class DirectorCall(Base):
     __tablename__ = "director_calls"
 
+    chat_context: Mapped[str | None] = mapped_column(Text)
+
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     project_id: Mapped[UUID]
     model: Mapped[str] = mapped_column(Text)

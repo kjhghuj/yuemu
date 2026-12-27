@@ -245,10 +245,14 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
             }
             let next: DirectorSession;
             if (action === "chat") {
-                const guidance = [creativeBrief, ...(preview ? prompts : [])].filter(Boolean).join("\n");
+                const priorPrompts = preview || draft.edits ? prompts : draft.priorPrompts;
                 const messages: DirectorTurn[] = [...draft.messages, { role: "user", text: message }];
                 let first = true;
-                const result = await api.directorChat({ trace_id: traceId, ...withImageNotes({ ...current, brief: guidance }), messages }, (event) => {
+                const result = await api.directorChat({
+                    ...current, brief: creativeBrief, messages, trace_id: traceId,
+                    previous_call: currentQuestion || draft.restored || draft.preview || priorPrompts ? undefined : draft.callId,
+                    image_notes: current.imageNotes, prior_prompts: priorPrompts,
+                }, (event) => {
                     if (signal.aborted) return;
                     if (event.type === "status") setStatus(event.text);
                     else {
@@ -265,7 +269,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                 setPartial(result.reply);
                 setStatus("正在保存…");
                 const reply: DirectorTurn = { role: "assistant", text: result.reply, questions: result.questions };
-                next = { context, messages: [...messages, reply], brief: result.brief.trim() };
+                next = { context, messages: [...messages, reply], brief: result.brief.trim(), callId: result.call_id, priorPrompts };
             } else {
                 const body = withImageNotes({ ...current, brief });
                 const revised = action === "preview" && keepPrompts && !withoutVoice;
@@ -352,6 +356,10 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                                 </div>
                                 <p className="whitespace-pre-wrap break-words">{partial}</p>
                             </div>}
+                            {!preview && draft.priorPrompts && <details className="py-2 text-xs">
+                                <summary className="cursor-pointer">查看修改前正文</summary>
+                                <p className="whitespace-pre-wrap break-words">{draft.priorPrompts.join("\n\n")}</p>
+                            </details>}
                             {!sent && !currentQuestion && (preview || creativeBrief.trim()) && <div className="flex flex-wrap items-center gap-2">
                                 <Button type="button" variant="ghost" size="sm" className="border"
                                     style={{ borderColor: theme.node.stroke }} disabled={!!busy || (!preview && (locked || !!message))}

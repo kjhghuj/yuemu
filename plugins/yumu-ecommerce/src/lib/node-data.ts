@@ -23,6 +23,8 @@ export type HistoryVersion = { jobId: string; outputId: string; createdAt: strin
 export type DirectorSession = {
     context: string;
     messages: DirectorTurn[];
+    callId?: string;
+    priorPrompts?: string[];
     brief: string;
     preview?: DirectorPreview;
     edits?: string[];
