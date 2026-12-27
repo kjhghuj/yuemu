@@ -186,8 +186,10 @@ class AnalysisProgress:
                 services, options, assets, folder, prefix, deadline, single_pass=config.get("single_pass", False),
             )
         with self.locked() as (db, task):
-            preview = save_preview(db, owner_id, body, config, plan_data(plan, references),
-                                   plan.source.duration_ms, commit=False)
+            data = plan_data(plan, references)
+            source = task.inputs["source"]
+            data["outline"]["creation"] = {key: source[key] for key in ("brief", "generator_brief", "purposes")}
+            preview = save_preview(db, owner_id, body, config, data, plan.source.duration_ms, commit=False)
             task.result = preview.model_dump(mode="json")
             finish(task, "completed" if preview.preview_id else "failed",
                    None if preview.preview_id else next((s.issue for s in preview.segments if s.issue), "分镜校验失败。"))

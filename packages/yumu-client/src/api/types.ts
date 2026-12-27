@@ -89,6 +89,12 @@ export type DirectorInput = {
         purposes: string[];
     };
 };
+export type OutputDraft = {
+    request: VideoQuoteRequest;
+    source: Pick<DirectorInput["source"], "brief" | "generator_brief" | "purposes">;
+    preview: DirectorPreview | null;
+    issue: string | null;
+};
 export type DirectorPart = {
     stage: "window" | "outline" | "draft" | "voice";
     ordinal: number; attempt: number; complete: boolean;

@@ -59,6 +59,11 @@ def snapshot(task):
 @router.post("")
 def start(body: Start, db: DatabaseSession, user: CurrentUser, storage: DirectorStorage):
     request = body.request
+    purposes = body.source.purposes
+    notes = "，".join(f"<图片{i + 1}> 仅参考{purpose}" for i, purpose in enumerate(purposes) if i and purpose)
+    expected = "\n".join(filter(None, [body.source.brief, f"辅助图用途：{notes}。" if notes else ""]))
+    if len(purposes) != len(request.image_asset_ids) or expected != request.brief:
+        raise ApiError(422, "SOURCE_MISMATCH", "请核对创作要求和商品图用途。")
     ids = [request.video_asset_id, *request.image_asset_ids]
     inputs = {"request": request.model_dump(mode="json"), "assets": list(map(str, ids)),
               "source": body.source.model_dump()}
