@@ -3,7 +3,7 @@ import { api, formatFen, useAuthStore, type VideoOptions } from "@infinite-canva
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useVideoProjects } from "../../hooks/use-video-projects";
 import { useCompactLayout } from "../../hooks/use-compact-layout";
-import dusk from "./dusk.svg?url";
+import { Eclipse } from "./eclipse";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -62,14 +62,16 @@ export default function HomePage() {
     </>;
     return (
         <>
-            <section className="relative isolate bg-[#211b2b] text-white">
-                <img alt="" src={dusk} className="absolute inset-0 -z-20 size-full object-cover" />
-                <div className="absolute inset-0 -z-10 bg-gradient-to-t from-background via-black/25 via-15% to-black/30" />
-                <div className="mx-auto max-w-[1248px] px-4 pb-12 sm:px-6">
-                    <div className="flex h-[320px] flex-col items-center justify-center gap-5 pt-14 text-center drop-shadow-[0_2px_10px_#361728] sm:h-[360px] [@media(orientation:landscape)_and_(max-height:500px)]:h-auto [@media(orientation:landscape)_and_(max-height:500px)]:py-20">
+            <section className="relative isolate overflow-clip bg-[#060914] text-white">
+                <div className="relative">
+                    <Eclipse />
+                    <div className="flex h-[320px] flex-col items-center justify-center gap-5 px-4 pt-14 text-center drop-shadow-[0_2px_10px_#030619] sm:h-[360px] [@media(orientation:landscape)_and_(max-height:500px)]:h-auto [@media(orientation:landscape)_and_(max-height:500px)]:py-20">
                         <h1 className="text-[clamp(2rem,5vw,4rem)] font-semibold tracking-wider" style={{ fontFamily: 'STKaiti, KaiTi, "Noto Serif SC", serif' }}>让商品成为主角</h1>
-                        <p className="text-sm tracking-wide text-white/90">用商品实拍图制作封面、副图、详情图和短片</p>
+                        <p className="text-sm tracking-wide text-white/90">用商品实拍图制作<span className="inline-block">封面、副图、详情图和短片</span></p>
                     </div>
+                </div>
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-12 bg-gradient-to-t from-background to-transparent" />
+                <div className="mx-auto max-w-[1248px] px-4 pb-12 sm:px-6">
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                         <Button variant="ghost" disabled={(!!user && !ready && !error) || creating}
                             className={`${tile} h-32 flex-col justify-center gap-3 text-base hover:text-white lg:row-span-2 lg:h-40`}
