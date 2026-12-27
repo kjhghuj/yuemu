@@ -12,6 +12,7 @@ import HomePage from "./pages/home";
 import MembershipPage from "./pages/membership";
 import LoginPage from "./pages/login";
 import NotFoundPage from "./pages/not-found";
+import QuickPage from "./pages/quick";
 import ProjectsPage from "./pages/projects";
 import RechargePage from "./pages/recharge";
 
@@ -57,6 +58,8 @@ export const router = createBrowserRouter([
         element: <RequireAuth><AppLayout /></RequireAuth>,
         children: [
             { path: "/canvas", element: <ProjectsPage /> },
+            { path: "/quick", element: <ProjectsPage /> },
+            { path: "/quick/:id", element: <QuickPage /> },
             { path: "/assets", element: <AssetsPage /> },
             { path: "/history", element: <HistoryPage /> },
             { path: "/recharge", element: <RechargePage /> },

@@ -60,7 +60,7 @@ export default function HomePage() {
             <span className="grid h-12 w-20 place-items-center rounded-lg border border-white/35 bg-white/25 shadow-lg"><Plus className="size-6!" /></span>
             <Clapperboard className="size-9! rotate-12 opacity-40 transition-transform group-hover:translate-x-2" />
         </span>
-        {creating ? "正在创建…" : "新建项目"}
+        {creating ? "正在创建…" : "快速创作"}
     </>;
     return (
         <>
@@ -75,8 +75,8 @@ export default function HomePage() {
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                         <Button variant="ghost" disabled={(!!user && !ready && !error) || creating}
                             className={`${tile} col-span-2 h-32 flex-col justify-center gap-3 text-base hover:text-white lg:row-span-2 lg:h-40`}
-                            asChild={!user || !!error} onClick={user && !error ? () => void create() : undefined}>
-                            {!user || error ? <Link to="/canvas">{createLabel}</Link> : createLabel}
+                            asChild={!user || !!error} onClick={user && !error ? () => void create("quick") : undefined}>
+                            {!user || error ? <Link to="/quick">{createLabel}</Link> : createLabel}
                         </Button>
                         {shortcuts.map(({ to, title, icon: Icon, color }) => {
                             const content = <>{title}<span className={`grid size-9 rotate-6 place-items-center rounded-lg bg-gradient-to-br ${color} text-black/65 shadow-lg transition-transform group-hover:rotate-0 sm:size-11`}><Icon className="size-5 sm:size-6" /></span></>;

@@ -1,11 +1,13 @@
 import { formatDuration } from "../lib/media";
 import { Maximize2 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@infinite-canvas/plugin-sdk/ui/dialog";
-import { useLayoutEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import type { CanvasNodeContext, CanvasTheme } from "@infinite-canvas/plugin-sdk";
 import type { VideoJob } from "@infinite-canvas/yumu-client";
 import { JOB_STAGES } from "@infinite-canvas/yumu-client";
 import { Spinner } from "./asset-picker";
+
+export const QuickView = createContext(false);
 
 type FrameProps = { ctx: CanvasNodeContext; icon: ReactNode; label: string; status?: ReactNode; children: ReactNode };
 
@@ -15,6 +17,15 @@ export const primaryAction = "enabled:bg-brand enabled:text-on-brand enabled:hov
 /** 节点统一外观：顶部标题栏用于拖动节点与提示状态，内容区的操作不触发节点拖动。 */
 export function NodeFrame({ ctx, icon, label, status, children }: FrameProps) {
     const { theme } = ctx;
+    if (useContext(QuickView)) return (
+        <section className="flex h-full min-h-0 flex-col gap-2 text-sm">
+            {label !== "创作设置" && <div className="flex items-center justify-between gap-2">
+                <h2 className="shrink-0 font-semibold">{label}</h2>
+                <span className="truncate text-xs text-muted-foreground">{status}</span>
+            </div>}
+            {children}
+        </section>
+    );
     return (
         <div className="flex h-full w-full flex-col overflow-hidden rounded-[inherit] text-xs" style={{ color: theme.node.text }}>
             <div className="flex h-10 shrink-0 cursor-move items-center gap-2 pl-3 pr-2" title="拖动移动节点">

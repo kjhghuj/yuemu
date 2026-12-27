@@ -1,6 +1,6 @@
 import { videoAmount, videoChoices } from "../lib/video-choices";
 import { Sparkles } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import type { CanvasNodeContentProps, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
@@ -10,10 +10,11 @@ import { AnalysisProgress } from "../components/analysis-progress";
 import { directorContext, generationInput, requestedLanguage } from "../lib/generation";
 import { errorMessage, optionsOf, read, save, type GeneratorData, type ReferenceVideoData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
-import { NodeEditor, NodeFrame, primaryAction } from "../components/node-frame";
+import { NodeEditor, NodeFrame, primaryAction, QuickView } from "../components/node-frame";
 
 function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     useSyncExternalStore(ctx.subscribe, ctx.getSnapshot);
+    const quick = useContext(QuickView);
     const { theme, node } = ctx;
     const data = read<GeneratorData>(node);
     const { market, language, resolution, ratio } = optionsOf(node);
@@ -91,13 +92,9 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
         } catch (e) { setError(errorMessage(e)); }
         finally { setBusy(false); }
     }
-    return <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="创作设置">
-        <NodeEditor title="创作设置" theme={theme} locked={busy}>
-        <fieldset disabled={busy} className="thin-scrollbar flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain text-xs" data-canvas-no-zoom data-canvas-shortcuts-ignore>
+    const advanced = <>
             <Options theme={theme} label="分辨率" value={resolution} options={resolutions} columns={3} onChange={resolution => patch({ resolution })} />
             <Options theme={theme} label="比例" value={ratio} options={ratios.map(value => ({ value, label: value }))} columns={3} onChange={ratio => patch({ ratio })} />
-            {dropdown("目标市场", market, options?.markets ?? [], market => patch({ market }))}
-            {dropdown("语言", language, options?.languages ?? [], language => patch({ language }))}
             {choices && dropdown("模型系列", choices.series, choices.families, key => {
                 const next = choices.chooseSeries(key);
                 if (next) patch(next);
@@ -108,6 +105,19 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             })}
             {dropdown("导演模型", directorValue, options?.directors?.map(item => ({ ...item, label: item.label + " · 免费" })) ?? fallback, directorChoice => patch({ directorChoice }))}
             {dropdown("创作预设", "", [{ value: "", label: "选择并填入要求" }, ...["按原片节奏展示商品，保持外观一致", "突出核心卖点与细节特写", "以真实使用场景展示商品"].map(value => ({ value, label: value }))], value => patch({ brief: [data.brief, value].filter(Boolean).join("\n") }))}
+    </>;
+    return <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="创作设置">
+        <NodeEditor title="创作设置" theme={theme} locked={busy}>
+        <fieldset disabled={busy} className={quick ? "grid min-w-0 gap-3" : "thin-scrollbar flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain text-xs"} data-canvas-no-zoom data-canvas-shortcuts-ignore>
+            <div className={quick ? "grid grid-cols-2 gap-3 [&>label]:grid [&_select]:w-full [&_select]:max-w-full [&_select]:border [&_select]:py-2" : "contents"}>
+            {dropdown("目标市场", market, options?.markets ?? [], market => patch({ market }))}
+            {dropdown("语言", language, options?.languages ?? [], language => patch({ language }))}
+            </div>
+            {quick ? <details>
+                <summary className="cursor-pointer py-1">更多设置 · {ratio} · {resolution.toUpperCase()}</summary>
+                <div className="mt-3 grid gap-3">{advanced}</div>
+            </details> : advanced}
+            {quick && <span className="font-semibold">创作要求</span>}
             {options && !valid && <p role="alert">{durationError || "请重新选择可用模型和支持的分辨率、比例。"}</p>}
             <Textarea aria-label="创作要求" placeholder="输入创作要求" value={data.brief ?? ""} onChange={e => {
                 const brief = e.target.value;

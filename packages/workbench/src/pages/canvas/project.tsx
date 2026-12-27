@@ -94,7 +94,7 @@ type ImagePreviewRecord = { nodeId: string; title: string; url?: string; close: 
 const CONNECTION_HANDLE_HIT_RADIUS = 40;
 const CONNECTION_NODE_HIT_PADDING = 32;
 
-export default function CanvasPage() {
+export default function CanvasPage({ Editor = InfiniteCanvasPage }: { Editor?: typeof InfiniteCanvasPage }) {
     const { id: projectId = "" } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const hydrated = useCanvasStore((state) => state.hydrated);
@@ -127,7 +127,7 @@ export default function CanvasPage() {
         </main>
     );
     if (!exists || !opened || opened.project.id !== projectId || opened.reloadVersion !== reloadVersion || opened.session.signal.aborted) return <CanvasRefreshShell />;
-    return <InfiniteCanvasPage key={`${projectId}:${reloadVersion}`} project={opened.project} session={opened.session} />;
+    return <Editor key={`${projectId}:${reloadVersion}`} project={opened.project} session={opened.session} />;
 }
 
 function InfiniteCanvasPage({ project, session }: { project: CanvasProject; session: CanvasSession }) {
