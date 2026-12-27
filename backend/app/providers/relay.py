@@ -117,7 +117,7 @@ class Relay(Wan3Client):
                     payload.setdefault(kind + "s", []).append(value)
                 if "generateAudio" in options:
                     payload.update(generate_audio=options["generateAudio"], watermark=options.get("watermark", False))
-            body = self.request("/videos", {k: v for k, v in payload.items() if v}, extra_headers=headers).json()
+            body = self.request("/videos", {k: v for k, v in payload.items() if v is not None}, extra_headers=headers).json()
             self.check_failure(body)
             if not TASK_ID.fullmatch(body["id"]):
                 raise ValueError
