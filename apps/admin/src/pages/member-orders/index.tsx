@@ -32,7 +32,7 @@ export default function MemberOrdersPage() {
             </div>
             {data?.orders.filter(o => (!source || o.receipt.source === source || o.refund?.status === source) &&
                 [o.email,o.owner,o.id,o.batch].some(x => x?.includes(search.trim()))).map(o =>
-                <details key={o.id} className="space-y-2 break-words border-b py-4 text-sm">
+                <details key={o.id} className="space-y-2 wrap-anywhere border-b py-4 text-sm">
                     <summary className="cursor-pointer">{o.email} · {o.terms.name} · {o.receipt.source}{o.receipt.operation} · {o.state} · {formatFen(o.receipt.cash)} {o.refund?.status}</summary>
                     <p>订单 {o.id} · 版本 {o.receipt.plan} {o.batch && " · 会员码批次 " + o.batch}</p>
                     <p>{date(o.starts)} 至 {date(o.ends)} · 原价 {formatFen(o.terms.price)} · 折算基数 {formatFen(o.receipt.basis)}</p>
@@ -41,13 +41,13 @@ export default function MemberOrdersPage() {
                     {data.entries.filter(e => e.purchase === o.id).map(e => <p key={e.kind}>{e.kind} · 专用余额变动 {formatFen(e.delta)} · 结余 {formatFen(e.balance)} · 钱包流水 {e.movement ?? "无"}</p>)}
                     {data.orders.filter(next => next.owner === o.owner && next.starts > o.starts).map(next => <p key={next.id}>后续订单 {next.id} · {next.state}</p>)}
                     {o.refund && <p>申请原因 {o.refund.reason} · {o.refund.status} {o.refund.decision}</p>}
-                    {o.refund?.status === "待审核" && <div className="flex gap-2">
+                    {o.refund?.status === "待审核" && <div className="flex flex-wrap gap-2">
                         <Button disabled={busy || o.state === "已结清"} onClick={() => review(o,true)}>{o.batch ? "撤销会员码权益" : "审核退款"}</Button>
                         <Button variant="outline" disabled={busy} onClick={() => review(o,false)}>驳回</Button>
                     </div>}
                 </details>)}
             <h2 className="mt-6 font-semibold">发码记录</h2>
-            {data?.batches.map(b => <details className="break-words border-b py-3 text-sm" key={b.batch}><summary className="cursor-pointer">批次 {b.batch} · 套餐版本 {b.plan} · 发放人 {b.issuer} · 每张折算 {formatFen(b.value)} · 已核销 {b.used} / {b.issued}</summary>
+            {data?.batches.map(b => <details className="wrap-anywhere border-b py-3 text-sm" key={b.batch}><summary className="cursor-pointer">批次 {b.batch} · 套餐版本 {b.plan} · 发放人 {b.issuer} · 每张折算 {formatFen(b.value)} · 已核销 {b.used} / {b.issued}</summary>
                 {data.stock.filter(code => code.batch === b.batch).map(code => <p key={code.inventory} className="my-2">
                     库存 {code.inventory} · {code.used_by ? "核销账号 " + code.used_by : code.disabled ? "已停用" :
                         <Button variant="outline" disabled={busy} onClick={() => window.confirm("确认停用该未核销的会员码？") &&

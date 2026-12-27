@@ -43,7 +43,7 @@ export default function ReviewsPage() {
             ) : !rows.length ? (
                 <Panel className="mt-4"><ListState data={rows} onRetry={reload} failed={false} /></Panel>
             ) : (
-                <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                     {rows.map((output) => (
                         <Panel key={output.output_id} className="flex flex-col overflow-hidden">
                             <button
@@ -64,7 +64,7 @@ export default function ReviewsPage() {
                                 </div>
                                 <Badge variant={REVIEW[output.review].variant}>{REVIEW[output.review].label}</Badge>
                             </div>
-                            <div className="mt-auto flex gap-2 border-t border-border px-4 py-3">
+                            <div className="mt-auto flex flex-wrap gap-2 border-t border-border px-4 py-3">
                                 {output.review !== "approved" ? (
                                     <Button size="sm" disabled={busy} onClick={() => void review(output, true, reload)}>通过</Button>
                                 ) : null}

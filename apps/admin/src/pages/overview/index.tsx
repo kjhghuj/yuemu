@@ -26,7 +26,7 @@ function SummaryView({ overview }: { overview: AdminOverview }) {
     return (
         <>
             {alerts.length > 0 && <p role="alert" className="mb-4 text-sm text-destructive">{alerts.join("，")}</p>}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 <StatCard label="今日充值收入" value={formatFen(overview.today_recharge_fen)} />
                 <StatCard label="今日消费" value={formatFen(overview.today_consume_fen)} hint={`今日退款 ${formatFen(overview.today_refund_fen ?? 0)}`} />
                 <StatCard label="模型成本" value={formatFen(overview.today_cost_fen)} />

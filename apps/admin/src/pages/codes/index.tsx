@@ -1,3 +1,4 @@
+import { ExpandableRow } from "../../components/expandable-row";
 import { useCallback, useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Badge } from "@infinite-canvas/plugin-sdk/ui/badge";
@@ -79,8 +80,8 @@ export default function CodesPage() {
             ) : null}
             <Panel className="mt-4">
                 <ListState data={rows} failed={failed} onRetry={reload}>
-                    <Table>
-                        <TableHeader>
+                    <Table className="max-lg:block">
+                        <TableHeader className="max-lg:hidden">
                             <TableRow>
                                 <TableHead className="w-10" aria-label="选择" />
                                 <TableHead className={cell}>库存编号</TableHead>
@@ -91,10 +92,10 @@ export default function CodesPage() {
                                 <TableHead className={`${cell} text-right`}>操作</TableHead>
                             </TableRow>
                         </TableHeader>
-                        <TableBody>
+                        <TableBody className="max-lg:block">
                             {rows?.map((code) => (
-                                <TableRow key={code.id}>
-                                    <TableCell>
+                                <ExpandableRow key={code.id}>
+                                    <TableCell data-label="选择">
                                         <input
                                             type="checkbox"
                                             aria-label={`选择 ${code.id}`}
@@ -109,17 +110,17 @@ export default function CodesPage() {
                                             })}
                                         />
                                     </TableCell>
-                                    <TableCell className={`${cell} font-mono text-xs`}>{code.id}</TableCell>
-                                    <TableCell className={`${cell} tabular-nums`}>{formatFen(code.price_fen)}</TableCell>
-                                    <TableCell className={cell}><Badge variant={STATUS[code.status].variant}>{STATUS[code.status].label}</Badge></TableCell>
-                                    <TableCell className={`${cell} text-muted-foreground`}>{formatTime(code.created_at)}</TableCell>
-                                    <TableCell className={`${cell} text-muted-foreground`}>{code.used_at ? formatTime(code.used_at) : "—"}</TableCell>
-                                    <TableCell className={`${cell} text-right`}>
+                                    <TableCell data-label="库存编号" className={`${cell} font-mono text-xs`}>{code.id}</TableCell>
+                                    <TableCell data-label="面额" className={`${cell} tabular-nums`}>{formatFen(code.price_fen)}</TableCell>
+                                    <TableCell data-label="状态" className={cell}><Badge variant={STATUS[code.status].variant}>{STATUS[code.status].label}</Badge></TableCell>
+                                    <TableCell data-label="生成时间" data-detail="" className={`${cell} text-muted-foreground`}>{formatTime(code.created_at)}</TableCell>
+                                    <TableCell data-label="使用时间" data-detail="" className={`${cell} text-muted-foreground`}>{code.used_at ? formatTime(code.used_at) : "—"}</TableCell>
+                                    <TableCell data-label="操作" data-detail="" className={`${cell} text-right`}>
                                         {code.status === "active" ? (
                                             <Button variant="outline" size="sm" disabled={busy} onClick={() => void disable([code], reload)}>停用</Button>
                                         ) : null}
                                     </TableCell>
-                                </TableRow>
+                                </ExpandableRow>
                             ))}
                         </TableBody>
                     </Table>

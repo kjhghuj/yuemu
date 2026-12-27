@@ -1,3 +1,4 @@
+import { ExpandableRow } from "../../components/expandable-row";
 import { useState } from "react";
 import { Badge } from "@infinite-canvas/plugin-sdk/ui/badge";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -19,8 +20,8 @@ export default function UsersPage() {
         <AdminPage title="用户管理" description="查看用户余额与账号状态；停用后该用户无法登录和使用，余额保持不变。">
             <Panel>
                 <ListState data={data} failed={failed} onRetry={reload}>
-                    <Table>
-                        <TableHeader>
+                    <Table className="max-lg:block">
+                        <TableHeader className="max-lg:hidden">
                             <TableRow>
                                 <TableHead className={cell}>用户</TableHead>
                                 <TableHead className={cell}>可用余额</TableHead>
@@ -30,25 +31,25 @@ export default function UsersPage() {
                                 <TableHead className={`${cell} text-right`}>操作</TableHead>
                             </TableRow>
                         </TableHeader>
-                        <TableBody>
+                        <TableBody className="max-lg:block">
                             {data?.map((user) => (
-                                <TableRow key={user.id}>
-                                    <TableCell className={cell}>
-                                        <p className="max-w-64 truncate font-medium" title={user.nickname || user.email}>{user.nickname || user.email}</p>
+                                <ExpandableRow key={user.id}>
+                                    <TableCell data-label="用户" className={cell}>
+                                        <p className="max-lg:wrap-anywhere lg:max-w-64 lg:truncate font-medium" title={user.nickname || user.email}>{user.nickname || user.email}</p>
                                         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                                            <span className="max-w-64 truncate" title={user.email}>{user.email}</span>
+                                            <span className="max-lg:wrap-anywhere lg:max-w-64 lg:truncate" title={user.email}>{user.email}</span>
                                             {user.is_admin ? <Badge variant="secondary">管理员</Badge> : null}
                                             {user.membership && <Badge variant="secondary">{user.membership}</Badge>}
                                         </p>
                                         <p className="select-all text-xs text-muted-foreground">{user.id}</p>
                                     </TableCell>
-                                    <TableCell className={`${cell} tabular-nums`}>{formatFen(user.available_fen)}</TableCell>
-                                    <TableCell className={`${cell} tabular-nums`}>{formatFen(user.frozen_fen)}</TableCell>
-                                    <TableCell className={cell}>
+                                    <TableCell data-label="可用余额" data-detail="" className={`${cell} tabular-nums`}>{formatFen(user.available_fen)}</TableCell>
+                                    <TableCell data-label="冻结金额" data-detail="" className={`${cell} tabular-nums`}>{formatFen(user.frozen_fen)}</TableCell>
+                                    <TableCell data-label="状态" className={cell}>
                                         <Badge variant={user.disabled ? "destructive" : "secondary"}>{user.disabled ? "已停用" : "正常"}</Badge>
                                     </TableCell>
-                                    <TableCell className={`${cell} text-muted-foreground`}>{formatTime(user.created_at)}</TableCell>
-                                    <TableCell className={`${cell} text-right`}>
+                                    <TableCell data-label="注册时间" data-detail="" className={`${cell} text-muted-foreground`}>{formatTime(user.created_at)}</TableCell>
+                                    <TableCell data-label="操作" data-detail="" className={`${cell} text-right`}>
                                         {user.id === me?.id ? (
                                             <span className="text-xs text-muted-foreground" title="不能停用当前登录的账号">当前账号</span>
                                         ) : user.is_admin ? (
@@ -59,7 +60,7 @@ export default function UsersPage() {
                                             <Button variant="outline" size="sm" disabled={busy} onClick={() => setTarget(user)}>停用</Button>
                                         )}
                                     </TableCell>
-                                </TableRow>
+                                </ExpandableRow>
                             ))}
                         </TableBody>
                     </Table>

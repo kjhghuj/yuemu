@@ -1,3 +1,4 @@
+import { ExpandableRow } from "../../components/expandable-row";
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -48,8 +49,8 @@ export default function JobsPage() {
             </div>}
             <Panel className="w-full min-w-0">
                 <ListState data={rows} failed={failed} onRetry={reload}>
-                    <Table>
-                        <TableHeader>
+                    <Table className="max-lg:block">
+                        <TableHeader className="max-lg:hidden">
                             <TableRow>
                                 <TableHead className={cell}>创建时间</TableHead>
                                 <TableHead className={cell}>用户</TableHead>
@@ -61,13 +62,13 @@ export default function JobsPage() {
                                 {admin.jobs && <TableHead className="text-right">操作</TableHead>}
                             </TableRow>
                         </TableHeader>
-                        <TableBody>
+                        <TableBody className="max-lg:block">
                             {rows?.map((job) => (
-                                <TableRow key={job.job_id}>
-                                    <TableCell className={`${cell} text-muted-foreground`}>{formatTime(job.created_at)}</TableCell>
-                                    <TableCell className={cell}>{job.user_email}</TableCell>
-                                    <TableCell className={cell}><StatusBadge status={job.status} /></TableCell>
-                                    <TableCell className={cell}>
+                                <ExpandableRow key={job.job_id}>
+                                    <TableCell data-label="创建时间" className={`${cell} text-muted-foreground`}>{formatTime(job.created_at)}</TableCell>
+                                    <TableCell data-label="用户" className={cell}>{job.user_email}</TableCell>
+                                    <TableCell data-label="状态" className={cell}><StatusBadge status={job.status} /></TableCell>
+                                    <TableCell data-label="进度" data-detail="" className={cell}>
                                         <div className="flex items-center gap-2">
                                             <div className="h-1.5 w-20 overflow-hidden rounded-full bg-muted" aria-hidden>
                                                 <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${job.progress}%` }} />
@@ -75,22 +76,22 @@ export default function JobsPage() {
                                             <span className="text-xs tabular-nums text-muted-foreground">{job.progress}%</span>
                                         </div>
                                     </TableCell>
-                                    <TableCell className={`${cell} text-muted-foreground`}>{jobSpec(job) || "—"}</TableCell>
-                                    <TableCell className={`min-w-40 max-w-72 whitespace-normal [overflow-wrap:anywhere] ${job.status === "failed" ? "text-destructive" : ""}`}>
+                                    <TableCell data-label="规格" data-detail="" className={`${cell} text-muted-foreground`}>{jobSpec(job) || "—"}</TableCell>
+                                    <TableCell data-label="说明" data-detail="" className={`min-w-40 max-w-72 whitespace-normal [overflow-wrap:anywhere] ${job.status === "failed" ? "text-destructive" : ""}`}>
                                         {jobMessage(job)}
                                         {job.current_segment && job.status === "generating" && job.stage !== "video_generation" ? (
                                             <span className="text-xs text-muted-foreground">（第 {job.current_segment}/{job.total_segments} 段）</span>
                                         ) : null}
                                     </TableCell>
-                                    <TableCell className={`${cell} text-right tabular-nums`}>{job.frozen_fen === null ? "—" : formatFen(job.frozen_fen)}</TableCell>
-                                    {admin.jobs && <TableCell className="text-right">
+                                    <TableCell data-label="冻结金额" data-detail="" className={`${cell} text-right tabular-nums`}>{job.frozen_fen === null ? "—" : formatFen(job.frozen_fen)}</TableCell>
+                                    {admin.jobs && <TableCell data-label="操作" data-detail="" className="text-right">
                                         {job.refunded && <span className="mr-2 text-xs text-muted-foreground">已退款</span>}
                                         {job.reconciled && <span className="mr-2 text-xs text-muted-foreground">已对账</span>}
                                         <Button size="sm" variant="outline" onClick={() => select(job.job_id)}>
                                             {job.status === "review" ? "核查" : "详情与账单"}
                                         </Button>
                                     </TableCell>}
-                                </TableRow>
+                                </ExpandableRow>
                             ))}
                         </TableBody>
                     </Table>

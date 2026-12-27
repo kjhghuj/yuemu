@@ -1,3 +1,4 @@
+import { ExpandableRow } from "../../components/expandable-row";
 import { useCallback, useState } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@infinite-canvas/plugin-sdk/ui/table";
@@ -31,8 +32,8 @@ export default function RechargesPage() {
             </Tabs>
             <Panel className="mt-4">
                 <ListState data={rows} failed={failed} onRetry={reload}>
-                    <Table>
-                        <TableHeader>
+                    <Table className="max-lg:block">
+                        <TableHeader className="max-lg:hidden">
                             <TableRow>
                                 <TableHead className="whitespace-nowrap">{filter === "recharges" ? "时间" : "兑换时间"}</TableHead>
                                 <TableHead className="whitespace-nowrap">用户</TableHead>
@@ -41,15 +42,15 @@ export default function RechargesPage() {
                                 <TableHead className="whitespace-nowrap">{filter === "recharges" ? "到账后余额" : ""}</TableHead>
                             </TableRow>
                         </TableHeader>
-                        <TableBody>
+                        <TableBody className="max-lg:block">
                             {rows?.map((row) => (
-                                <TableRow key={row.id}>
-                                    <TableCell className="whitespace-nowrap text-muted-foreground">{formatTime(row.created_at)}</TableCell>
-                                    <TableCell className="whitespace-nowrap">{row.email}</TableCell>
-                                    <TableCell className="whitespace-nowrap tabular-nums">+{formatFen(row.amount)}</TableCell>
-                                    <TableCell className="min-w-40 max-w-72 whitespace-normal [overflow-wrap:anywhere]">{row.note || "—"}</TableCell>
-                                    <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{row.extra}</TableCell>
-                                </TableRow>
+                                <ExpandableRow key={row.id}>
+                                    <TableCell data-label="时间" data-detail="" className="whitespace-nowrap text-muted-foreground">{formatTime(row.created_at)}</TableCell>
+                                    <TableCell data-label="用户" className="whitespace-nowrap">{row.email}</TableCell>
+                                    <TableCell data-label="金额" className="whitespace-nowrap tabular-nums">+{formatFen(row.amount)}</TableCell>
+                                    <TableCell data-label="明细" data-detail="" className="min-w-40 max-w-72 whitespace-normal [overflow-wrap:anywhere]">{row.note || "—"}</TableCell>
+                                    <TableCell data-label={row.extra ? "余额" : undefined} data-detail="" className="whitespace-nowrap tabular-nums text-muted-foreground">{row.extra}</TableCell>
+                                </ExpandableRow>
                             ))}
                         </TableBody>
                     </Table>
