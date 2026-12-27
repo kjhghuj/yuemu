@@ -86,13 +86,16 @@ def check_product_keys(keys):
         raise ApiError(422, "PRODUCT_IMAGES", f"请添加商品图，含 Logo 最多 {PRODUCT_IMAGE_LIMIT} 张。")
 
 
-def snapshot(run, poll=None):
-    state = {"review": "paused", "queued": "running", "submitting": "running", "waiting": "running"}.get(
-        run.status, run.status)
+def task_status(status):
+    return {"review": "paused", "queued": "running", "submitting": "running", "waiting": "running"}.get(status, status)
+
+
+def snapshot(run):
+    state = task_status(run.status)
     return {"taskId": run.id, "action": run.config["capability"], "model": run.config["display"],
             "target": run.target, "revision": run.updated_at.isoformat(), "status": state,
             "createdAt": int(run.created_at.timestamp() * 1000), "updatedAt": int(run.updated_at.timestamp() * 1000),
-            "result": run.result, "message": run.message, "poll": poll or WorkerSettings().poll_seconds,
+            "result": run.result, "message": run.message, "poll": WorkerSettings().poll_seconds,
             "code": "MODEL_TASK_PAUSED" if state == "paused" else "MODEL_TASK_FAILED"}
 
 
@@ -236,17 +239,30 @@ def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
     return snapshot(run)
 
 
+def product_summaries(database, owner, ids=None):
+    poll = WorkerSettings().poll_seconds
+    query = select(
+        CanvasRun.id, CanvasRun.status, CanvasRun.created_at, CanvasRun.amount, CanvasRun.message,
+        CanvasRun.config["capability"].astext.label("action"), CanvasRun.config["display"].astext.label("model"),
+        CanvasRun.payload["options"]["ratio"].astext.label("ratio"),
+    ).where(CanvasRun.owner_id == owner, CanvasRun.target["page"].astext == "image")
+    if ids is not None:
+        query = query.where(CanvasRun.id.in_(ids))
+    else:
+        query = query.order_by(CanvasRun.created_at.desc(), CanvasRun.id.desc())
+    return [{"taskId": r.id, "status": task_status(r.status), "createdAt": int(r.created_at.timestamp() * 1000),
+             "action": r.action, "model": r.model, "amount": r.amount, "ratio": r.ratio, "message": r.message,
+             "poll": poll} for r in database.execute(query)]
+
+
 @router.get("/product-images")
 def product_images(database: DatabaseSession, user: CurrentUser):
-    poll = WorkerSettings().poll_seconds
-    runs = database.execute(select(
-        CanvasRun.id, CanvasRun.config, CanvasRun.target, CanvasRun.status, CanvasRun.created_at,
-        CanvasRun.updated_at, CanvasRun.result, CanvasRun.message, CanvasRun.amount,
-        CanvasRun.payload["options"]["ratio"].astext.label("ratio"),
-    ).where(
-        CanvasRun.owner_id == user.id, CanvasRun.target["page"].astext == "image"
-    ).order_by(CanvasRun.created_at.desc()))
-    return [{**snapshot(run, poll), "amount": run.amount, "ratio": run.ratio} for run in runs]
+    return product_summaries(database, user.id)
+
+
+@router.post("/product-images/status")
+def product_status(ids: list[UUID], database: DatabaseSession, user: CurrentUser):
+    return product_summaries(database, user.id, ids)
 
 
 @router.get("/canvas-runs/{task_id}")

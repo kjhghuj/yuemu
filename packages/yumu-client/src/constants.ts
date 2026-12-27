@@ -43,7 +43,7 @@ export const JOB_STAGES: Record<string, string> = {
 export const formatFen = (fen: number) => `¥${(fen / 100).toFixed(2)}`;
 
 /** 接口返回带时区的时间字符串，统一按本地时间展示到分钟。 */
-export const formatTime = (value: string) => new Date(value).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+export const formatTime = (value: string | number) => new Date(value).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** “今日”统计按本地日期比较，接口返回的是带时区的时间字符串。 */
 export const isToday = (value: string) => {

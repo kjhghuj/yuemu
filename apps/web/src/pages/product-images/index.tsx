@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { ImagePlus, LoaderCircle, ScanEye, Sparkles, X } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import { ModelExecutionError, type ModelTask } from "@infinite-canvas/shared/model-http";
-import { mockMode, relayRequest, useAuthStore, useWalletStore } from "@infinite-canvas/yumu-client";
+import { mockMode, relayRequest, useAuthStore, useSiteStore, useWalletStore } from "@infinite-canvas/yumu-client";
 import { studioCall } from "@infinite-canvas/yumu-client/adapters/models";
 import { models } from "@workbench/services/api/models/runtime";
 import { storage } from "@workbench/services/storage/runtime";
@@ -35,6 +36,8 @@ function Thumb({ item, title, remove }: { item: Source; title: string; remove: (
 
 export default function ProductImages() {
     const owner = useAuthStore(s => s.user?.id);
+    const { key, search } = useLocation();
+    const linkedTask = new URLSearchParams(search).get("taskId");
     const [scene, setScene] = useState<Scene>("封面图");
     const [ratio, setRatio] = useState("1:1");
     const [language, setLanguage] = useState("英文");
@@ -46,7 +49,9 @@ export default function ProductImages() {
     const [selectionError, setSelectionError] = useState("");
     const [busy, setBusy] = useState("");
     const [error, setError] = useState("");
-    const [taskId, setTaskId] = useState("");
+    const [submitted, setSubmitted] = useState<{ key: string; id: string }>();
+    const [recovered, setRecovered] = useState<string>();
+    const taskId = submitted?.key === key ? submitted.id : linkedTask ?? recovered;
     const [unresolved, setUnresolved] = useState(true);
     const [notice, setNotice] = useState("");
     const pendingKey = "product-submission:" + owner;
@@ -55,6 +60,10 @@ export default function ProductImages() {
     const results = useRef<HTMLDivElement>(null);
     const imageReady = useConfigStore(() => !!studioCall("image"));
     const textReady = useConfigStore(() => !!studioCall("text"));
+
+    useEffect(() => {
+        if (linkedTask !== null) results.current?.scrollIntoView({ block: "start" });
+    }, [key, linkedTask]);
 
     function selectFiles(files: File[], isLogo = false) {
         if (!files.length) return;
@@ -71,7 +80,7 @@ export default function ProductImages() {
         setPlan(undefined);
     }
 
-    const resolve = useCallback(async (signal: AbortSignal) => {
+    const resolve = useCallback(async (signal: AbortSignal, navigationKey?: string) => {
         try {
             const id = await storage.state.getItem<string>(pendingKey);
             signal.throwIfAborted();
@@ -81,8 +90,10 @@ export default function ProductImages() {
                 await storage.state.removeItem(pendingKey);
                 if (signal.aborted) return;
                 if (task) {
-                    setTaskId(task.taskId);
+                    if (navigationKey) setSubmitted({ key: navigationKey, id: task.taskId });
+                    else setRecovered(task.taskId);
                     setError("");
+                    void useSiteStore.getState().refresh();
                 }
                 setNotice(task ? "已恢复原任务，请查看作图记录。" : "原任务未建单，编号已关闭。可重新报价。");
                 void useWalletStore.getState().refresh();
@@ -107,7 +118,7 @@ export default function ProductImages() {
         if (running.current) return;
         running.current = new AbortController();
         setBusy("正在核实原任务…");
-        await resolve(running.current.signal);
+        await resolve(running.current.signal, key);
         running.current = null;
         setBusy("");
     }
@@ -154,9 +165,9 @@ export default function ProductImages() {
                 },
                 onTaskSubmission(receipt: Promise<ModelTask>) {
                     void receipt.then(task => {
-                        if (signal.aborted || task.taskId !== id || task.target?.page !== "image" || task.target.recordId !== id) return;
+                        if (signal.aborted || task?.taskId !== id || task.target?.page !== "image" || task.target.recordId !== id) return;
                         accepted = true;
-                        setTaskId(id);
+                        setSubmitted({ key, id });
                         setBusy(action === "text" ? "正在分析商品…" : "正在生成商品图…");
                     }, () => {});
                 },
@@ -179,11 +190,12 @@ export default function ProductImages() {
         } finally {
             if (saved && !signal.aborted) {
                 if (accepted) {
+                    void useSiteStore.getState().refresh();
                     try { await storage.state.removeItem(pendingKey); }
                     catch { setUnresolved(true); setNotice("任务已建立，请核实本地记录。"); }
                 } else {
                     setBusy("正在核实原任务…");
-                    await resolve(signal);
+                    await resolve(signal, key);
                 }
             }
             running.current = null;
@@ -266,7 +278,7 @@ export default function ProductImages() {
                     {error && <p role="alert" className="break-words text-sm text-destructive">{error}</p>}
                 </div>
             </fieldset>
-            <div ref={results} className="min-w-0"><Results key={owner} taskId={taskId} busy={busy} /></div>
+            <div ref={results} className="min-w-0"><Results key={`${owner}:${key}:${taskId}`} taskId={taskId} busy={busy} /></div>
         </div>
     </div>;
 }

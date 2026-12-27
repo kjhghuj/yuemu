@@ -35,7 +35,7 @@ def canvas_movement(database, run, kind):
         from app.database.messages import notify
         title = service + ("完成" if kind == "consume" else "任务结束，已解冻")
         notify(database, run.owner_id, f"canvas:{run.id}:{kind}", "作品", title,
-               f"{run.config['display']} · {run.id}", "/product-images" if image else "/canvas")
+               f"{run.config['display']} · {run.id}", f"/product-images?taskId={run.id}" if image else "/canvas")
     if DEVELOPMENT:
         return
     wallet = lock_wallet(database, run.owner_id)

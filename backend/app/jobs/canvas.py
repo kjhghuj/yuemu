@@ -131,7 +131,7 @@ def review_notice(db, run):
     from app.database.messages import notify
     image = run.target["page"] == "image"
     notify(db, run.owner_id, f"canvas:{run.id}:review", "作品", "电商作图待核账" if image else "画布任务待核账",
-           f"任务 {run.id} 正在人工核对，请勿重复提交。", "/product-images" if image else "/canvas")
+           f"任务 {run.id} 正在人工核对，请勿重复提交。", f"/product-images?taskId={run.id}" if image else "/canvas")
 
 
 def run_canvas(engine, services):
