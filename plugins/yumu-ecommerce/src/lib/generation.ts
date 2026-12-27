@@ -135,9 +135,15 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
     }
     if (!previewId) throw new Error("缺少审核编号，请重新确认。");
     // 先确认云端画布保存成功，响应丢失时才能用原报价和原提交编号续查。
-    await ctx.plugin.canvas().flush();
     const clear = { pendingKey: null, pendingQuoteId: null, pendingPreviewId: null };
-    if (!pending.pendingKey && director) {
+    const recoverOnly = !!pending.pendingKey && !!pending.pendingQuoteId;
+    if (!recoverOnly && director) {
+        try {
+            await ctx.plugin.canvas().flush();
+        } catch (error) {
+            if (read<GeneratorData>(ctx.getNode(nodeId)).pendingKey === key) await saveNode<GeneratorData>(ctx, nodeId, clear);
+            throw error;
+        }
         const latest = read<GeneratorData>(ctx.getNode(nodeId));
         if (latest.director?.preview?.preview_id !== previewId || latest.director.edits
             || director.context !== directorContext(generationInput(ctx, nodeId))) {
@@ -147,7 +153,7 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
     }
     let job: VideoJob;
     try {
-        job = await api.createJob(quoteId, key, previewId);
+        job = await api.createJob(quoteId, key, previewId, recoverOnly);
     } catch (error) {
         if (error instanceof ApiError && [404, 409, 422].includes(error.status)) {
             await saveNode<GeneratorData>(ctx, nodeId, clear);

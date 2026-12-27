@@ -337,13 +337,18 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             save();
             return quote;
         },
-        async createJob(quoteId, idempotencyKey, previewId) {
+        async createJob(quoteId, idempotencyKey, previewId, recoverOnly) {
             if (!previewId) fail(422, "请先审核提示词");
             await ready;
             const user = await currentUser();
             const existing = Object.values(state.jobs).find((item) => item.userId === user.id && item.idempotencyKey === idempotencyKey);
             if (existing && existing.data.quote_id !== quoteId) fail(409, "提交编号已用于其他报价");
             if (existing) return { ...existing.data };
+            if (recoverOnly) {
+                if (state.quotes[quoteId]?.userId === user.id) delete state.quotes[quoteId];
+                save();
+                fail(409, "未查到上次订单，请按当前素材重新核价并确认。");
+            }
             const draft = await db.getItem<OutputDraft>(previewKey(user.id, previewId));
             const entry = state.quotes[quoteId];
             if (!entry || entry.userId !== user.id) fail(404, "报价已失效，请重新获取报价");

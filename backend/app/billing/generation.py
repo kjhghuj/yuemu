@@ -84,7 +84,7 @@ def create_quote(
 
 def queue_generation(
     database: Session, *, owner_id: UUID, quote_id: UUID, idempotency_key: str,
-    preview_id: UUID,
+    preview_id: UUID, recover_only: bool = False,
 ) -> tuple[VideoJob, Order, Quote, bool]:
     # 同一账号的资金变化和幂等判断都在锁住钱包后完成。
     lock_catalog(database)
@@ -100,6 +100,12 @@ def queue_generation(
         return job, order, quote, False
 
     quote = database.scalar(select(Quote).where(Quote.id == quote_id, Quote.owner_id == owner_id))
+    if recover_only:
+        # 在同一钱包锁下作废未建单报价，阻止迟到的原请求再冻结余额。
+        if quote is not None and not database.scalar(select(Order.id).where(Order.quote_id == quote_id)):
+            quote.expires_at = datetime.now(UTC)
+            database.commit()
+        raise ApiError(409, "JOB_NOT_SUBMITTED", "未查到上次订单，请按当前素材重新核价并确认。")
     if quote is None:
         raise ApiError(404, "QUOTE_NOT_FOUND", "报价不存在，请重新获取报价。")
     if database.scalar(select(Order.id).where(Order.quote_id == quote_id)) is not None:

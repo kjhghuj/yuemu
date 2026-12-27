@@ -138,6 +138,7 @@ class VideoQuoteResponse(BaseModel):
 
 class CreateJobInput(BaseModel):
     quote_id: UUID
+    recover_only: bool = False
     idempotency_key: str
     preview_id: UUID
 
@@ -271,7 +272,7 @@ def create_video_job(
 ) -> VideoJobResponse:
     job, order, quote, created = queue_generation(
         database, owner_id=user.id, quote_id=body.quote_id, idempotency_key=body.idempotency_key,
-        preview_id=body.preview_id,
+        preview_id=body.preview_id, recover_only=body.recover_only,
     )
     result = _job_response(database, job, order, quote)
     database.commit()

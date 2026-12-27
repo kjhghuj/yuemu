@@ -74,7 +74,7 @@ export type YumuApi = {
     listAnalyses(projectId: string, nodeId: string): Promise<DirectorTask[]>;
     watchAnalysis(id: string, update: (task: DirectorTask) => void, signal: AbortSignal): Promise<void>;
     resumeAnalysis(id: string, version: number): Promise<DirectorTask>;
-    createJob(quoteId: string, idempotencyKey: string, previewId?: string | null): Promise<VideoJob>;
+    createJob(quoteId: string, idempotencyKey: string, previewId?: string | null, recoverOnly?: boolean): Promise<VideoJob>;
     getJob(id: string): Promise<VideoJob>;
     reuseOutput(id: string, project: string): Promise<OutputDraft>;
     listOpenJobs(projectId?: string): Promise<VideoJob[]>;
@@ -200,8 +200,8 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
                 return task.status !== "queued" && task.status !== "running";
             }, "连接中断，正在恢复导演进度…");
         },
-        createJob: (quoteId, idempotencyKey, previewId) => request("POST", "/videos/jobs", {
-            quote_id: quoteId, idempotency_key: idempotencyKey, preview_id: previewId,
+        createJob: (quoteId, idempotencyKey, previewId, recoverOnly) => request("POST", "/videos/jobs", {
+            quote_id: quoteId, idempotency_key: idempotencyKey, preview_id: previewId, recover_only: recoverOnly,
         }),
         getJob: (id) => request("GET", `/videos/jobs/${param(id)}`),
         reuseOutput: (id, project) => request("POST", "/videos/director/reuse/" + param(id) + "?project_id=" + param(project)),

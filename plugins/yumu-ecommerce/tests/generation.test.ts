@@ -50,5 +50,5 @@ test("结果节点等待报价时，旧定稿失效不得写入待提交状态�
     // 响应丢失后的重试必须使用原提交编号，即使当前画布已变化。
     generator.metadata.yumu = { pendingQuoteId: "q0", pendingKey: "key", pendingPreviewId: "p0" };
     await assert.rejects(startJob(ctx, "g"), /模拟提交/);
-    assert.deepEqual(api.createJob.mock.calls[1].arguments, ["q0", "key", "p0"]);
+    assert.deepEqual(api.createJob.mock.calls[1].arguments, ["q0", "key", "p0", true]);
 });

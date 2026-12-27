@@ -355,7 +355,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                 <Button type="button" size="sm" className={primaryAction} onClick={() => void run("submit")}
                     disabled={!!busy || (!retry && (analysis.running || !!draft.edits || locked || !!message || !preview?.preview_id))}>
                     {busy === "submit" ? <Spinner /> : <Sparkles />}
-                    {busy === "submit" ? "正在提交…" : retry ? "重试上次提交" : preview?.preview_id && preview.estimated_fen == null ? "获取最新报价"
+                    {busy === "submit" ? "正在提交…" : retry ? "核实上次订单" : preview?.preview_id && preview.estimated_fen == null ? "获取最新报价"
                         : quick && preview?.estimated_fen != null ? "确认生成视频" : `确认并生成视频${preview?.estimated_fen != null ? " · " + formatFen(preview.estimated_fen) : ""}`}
                 </Button>}
             </>}
