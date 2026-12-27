@@ -193,7 +193,7 @@ export function DedupDialog({ output, onClose }: { output: VideoOutput; onClose:
 
     return (
         <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-            <DialogContent className="max-w-md">
+            <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
                 <DialogTitle>去重副本</DialogTitle>
                 <DialogDescription>优先在当前设备生成，不占用服务器排队；原片不会被修改。</DialogDescription>
                 <div className="mt-1 flex flex-col gap-4">

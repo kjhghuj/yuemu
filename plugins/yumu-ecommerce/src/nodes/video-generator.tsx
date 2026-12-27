@@ -10,7 +10,7 @@ import { AnalysisProgress } from "../components/analysis-progress";
 import { directorContext, generationInput, requestedLanguage } from "../lib/generation";
 import { errorMessage, optionsOf, read, save, type GeneratorData, type ReferenceVideoData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
-import { NodeFrame, primaryAction } from "../components/node-frame";
+import { NodeEditor, NodeFrame, primaryAction } from "../components/node-frame";
 
 function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     useSyncExternalStore(ctx.subscribe, ctx.getSnapshot);
@@ -92,7 +92,8 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
         finally { setBusy(false); }
     }
     return <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="创作设置">
-        <fieldset disabled={busy} className="thin-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto text-xs" data-canvas-no-zoom data-canvas-shortcuts-ignore>
+        <NodeEditor title="创作设置" theme={theme} locked={busy}>
+        <fieldset disabled={busy} className="thin-scrollbar flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain text-xs" data-canvas-no-zoom data-canvas-shortcuts-ignore>
             <Options theme={theme} label="分辨率" value={resolution} options={resolutions} columns={3} onChange={resolution => patch({ resolution })} />
             <Options theme={theme} label="比例" value={ratio} options={ratios.map(value => ({ value, label: value }))} columns={3} onChange={ratio => patch({ ratio })} />
             {dropdown("目标市场", market, options?.markets ?? [], market => patch({ market }))}
@@ -119,6 +120,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                 : typeof estimate === "string" ? estimate : estimate ? "视频预计费用 " + formatFen(estimate.total)
                 + (estimate.saving ? " · 已省 " + formatFen(estimate.saving) : "") : "正在获取报价"}</p>}
         </fieldset>
+        </NodeEditor>
         {analysis.task && <div className="shrink-0">
             <AnalysisProgress compact task={analysis.task} theme={theme} error={analysis.errors[analysis.task.id]} />
             <Button variant="ghost" size="xs" className="w-full" onClick={() => void openReview(ctx, plans[0].id).catch(e => setError(errorMessage(e)))}>查看详情</Button>

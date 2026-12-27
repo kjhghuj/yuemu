@@ -1,5 +1,7 @@
 import { formatDuration } from "../lib/media";
-import type { ReactNode } from "react";
+import { Maximize2 } from "lucide-react";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@infinite-canvas/plugin-sdk/ui/dialog";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import type { CanvasNodeContext, CanvasTheme } from "@infinite-canvas/plugin-sdk";
 import type { VideoJob } from "@infinite-canvas/yumu-client";
 import { JOB_STAGES } from "@infinite-canvas/yumu-client";
@@ -26,6 +28,45 @@ export function NodeFrame({ ctx, icon, label, status, children }: FrameProps) {
             </div>
         </div>
     );
+}
+
+/** 草稿和提交状态由调用方持有，切换编辑区域不重新初始化任务。 */
+export function NodeEditor({ title, theme, locked, children, onClose }: {
+    title: string; theme: CanvasTheme; locked: boolean; children: ReactNode; onClose?: () => void;
+}) {
+    const [open, setOpen] = useState(!!onClose);
+    const [view, setView] = useState<{ top: number; height: number }>();
+    useLayoutEffect(() => {
+        const viewport = window.visualViewport;
+        if (!open || !viewport) return;
+        const update = () => setView({ top: viewport.offsetTop + viewport.height / 2, height: viewport.height });
+        update();
+        viewport.addEventListener("resize", update);
+        viewport.addEventListener("scroll", update);
+        return () => {
+            viewport.removeEventListener("resize", update);
+            viewport.removeEventListener("scroll", update);
+        };
+    }, [open]);
+    return <Dialog open={open} onOpenChange={next => {
+        if (locked && !next) return;
+        if (!next && onClose) onClose();
+        else setOpen(next);
+    }}>
+        {!onClose && <DialogTrigger className="flex shrink-0 items-center justify-center gap-2 rounded-md py-2 hover:bg-black/5 dark:hover:bg-white/10 lg:hidden lg:any-pointer-coarse:flex">
+            <Maximize2 className="size-4" />展开{title}
+        </DialogTrigger>}
+        {!open && children}
+        <DialogContent data-canvas-no-zoom data-canvas-shortcuts-ignore aria-describedby={undefined}
+            className="flex h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[calc(100%-2rem-env(safe-area-inset-left)-env(safe-area-inset-right))] flex-col gap-2 overflow-hidden p-4 text-sm sm:max-w-2xl"
+            style={{ top: view?.top, maxHeight: view && view.height - 24, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
+            onInteractOutside={event => event.preventDefault()}
+            onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}
+            onEscapeKeyDown={event => { if (event.isComposing || locked) event.preventDefault(); }}>
+            <DialogTitle className="shrink-0 pr-10 text-base">{title}</DialogTitle>
+            {open && children}
+        </DialogContent>
+    </Dialog>;
 }
 
 /** 进度全部来自后端任务状态：阶段、分段与百分比，前端不做模拟。 */

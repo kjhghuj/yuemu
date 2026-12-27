@@ -130,7 +130,7 @@ function ProductImagesContent({ ctx }: CanvasNodeContentProps) {
                 </div>
                 <p className="text-[11px]" style={muted}>第一张为主图，拖动排序；点角标可标记辅助图片用途</p>
                 <Dialog open={zoom !== null} onOpenChange={(open) => { if (!open) setZoom(null); }}>
-                    <DialogContent className="max-w-2xl p-3" aria-describedby={undefined}>
+                    <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto p-3" aria-describedby={undefined}>
                         <DialogTitle className="sr-only">查看商品图片</DialogTitle>
                         {zoom !== null && images[zoom] ? (
                             <div className="flex flex-col gap-2">

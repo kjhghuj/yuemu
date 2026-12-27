@@ -16,7 +16,7 @@ import { revealReview, startAnalysis, useAnalysis } from "../lib/analysis";
 import { AnalysisHistory } from "./analysis-history";
 import { AnalysisDetail } from "./analysis-progress";
 import { DirectorSettings } from "./director-settings";
-import { primaryAction } from "./node-frame";
+import { NodeEditor, primaryAction } from "./node-frame";
 
 export function DirectorPopover({ ctx, children, jobActive = false, openPlan }: {
     ctx: CanvasNodeContext;
@@ -28,7 +28,7 @@ export function DirectorPopover({ ctx, children, jobActive = false, openPlan }: 
     useImperativeHandle(openPlan, () => () => setOpen("plan"), []);
     useEffect(() => {
         if (!open) return;
-        const resize = () => revealReview(ctx, ctx.node.id);
+        const resize = () => { if (window.matchMedia("(min-width: 64rem) and (pointer: fine)").matches) revealReview(ctx, ctx.node.id); };
         window.addEventListener("resize", resize);
         return () => window.removeEventListener("resize", resize);
     }, [ctx, open]);
@@ -70,6 +70,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     openPlan?: Ref<() => void>;
 }) {
     const inline = ctx.node.type === TYPES.review;
+    const [mobile] = useState(() => window.matchMedia("(max-width: 63.999rem), (pointer: coarse)").matches);
     const data = read<GeneratorData>(ctx.node);
     const [draft, setDraft] = useState<DirectorSession>(() => data.director?.context === context
         ? data.director : { context, messages: [], brief: request.brief });
@@ -325,7 +326,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
 
     const content = (
         <>
-                {!inline && <header className="flex items-center gap-2">
+                {!inline && !mobile && <header className="flex items-center gap-2">
                     <Bot className="size-4 shrink-0" />
                     <h2 className="truncate text-sm font-medium">{ctx.node.title}</h2>
                     <span className="ml-auto truncate" style={{ color: theme.node.muted }}>{request.director_choice || model || "平台默认"}</span>
@@ -573,13 +574,20 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     if (inline) return (
         <div data-canvas-shortcuts-ignore data-canvas-no-zoom className="flex min-h-0 flex-1 flex-col gap-1"
             onKeyDown={event => event.stopPropagation()}>
-            {content}
+            <NodeEditor title="提示词审核" theme={theme} locked={savingSettings || busy === "submit"}>
+                {content}
+            </NodeEditor>
         </div>
+    );
+    if (mobile && onClose) return (
+        <NodeEditor title={ctx.node.title} theme={theme} locked={savingSettings || busy === "submit"} onClose={onClose}>
+            {content}
+        </NodeEditor>
     );
     return (
         <PopoverContent aria-label="导演 Agent 对话" data-canvas-shortcuts-ignore data-canvas-no-zoom
             side="right" sideOffset={14} collisionPadding={12} sticky="always" updatePositionStrategy="always"
-            className="flex flex-col overflow-hidden rounded-[20px] p-0 shadow-lg data-[side=right]:translate-x-[min(0px,calc(var(--radix-popover-content-available-width)-100%))] data-[side=left]:translate-x-[max(0px,calc(100%-var(--radix-popover-content-available-width)))]"
+            className="flex flex-col overflow-hidden rounded-[20px] p-0 shadow-lg max-lg:max-h-[calc(100dvh-24px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] data-[side=right]:translate-x-[min(0px,calc(var(--radix-popover-content-available-width)-100%))] data-[side=left]:translate-x-[max(0px,calc(100%-var(--radix-popover-content-available-width)))]"
             style={{
                 width: "min(664px, 100vw - 24px, max(352px, var(--radix-popover-content-available-width, 352px)))",
                 height: "min(790px, 100dvh - 24px)", background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text,
