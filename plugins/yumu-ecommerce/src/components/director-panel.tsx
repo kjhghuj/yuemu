@@ -5,8 +5,9 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
-import { api, development, loadRouting, formatFen, type DirectorTurn, type VideoQuoteRequest, type VideoOptions } from "@infinite-canvas/yumu-client";
+import { api, development, loadRouting, formatFen, type DirectorTurn, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput, startJob, withImageNotes } from "../lib/generation";
+import { videoSpecs } from "../lib/video-choices";
 import { enableJobSound } from "../lib/jobs";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
@@ -77,7 +78,7 @@ function ChatProgress({ status }: { status: string }) {
 export function DirectorConversation({ ctx, openPlan, onClose, request, context, jobActive, initialTab }: {
     initialTab: "chat" | "plan";
     ctx: CanvasNodeContext;
-    request: VideoQuoteRequest;
+    request: ReturnType<typeof generationInput>;
     context: string;
     jobActive?: boolean;
     onClose?: () => void;
@@ -126,14 +127,20 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const settingsVersion = useRef(0);
     const assetReady = !!request.video_asset_id && request.image_asset_ids.length > 0;
     const retry = !!data.pendingPreviewId && !!data.pendingKey && !!data.pendingQuoteId;
-    const locked = analysis.creating || !!busy || jobActive || retry || !assetReady;
+    const [options, setOptions] = useState<VideoOptions>();
+    const [optionsError, setOptionsError] = useState("");
+    const issue = request.assetIssue || (options ? videoSpecs(options, request.video_choice || options.default_video || "",
+        request.director_choice || options.default_director || "", request.resolution, request.ratio, request.durationMs).issue
+        : optionsError || "正在读取模型规格…");
+    const locked = analysis.creating || !!busy || jobActive || retry || !assetReady || !!issue;
     const [video, setVideo] = useState<Pick<VideoOptions, "video_mode" | "model_id"> | undefined>(() => draft.preview && ({
         video_mode: draft.preview.video_mode, model_id: draft.preview.segments[0].parameters.model,
     }));
     useEffect(() => {
         let current = true;
-        void api.getVideoOptions().then((options) => {
+        const refresh = () => void api.getVideoOptions().then((options) => {
             if (!current) return;
+            setOptions(options);
             const chosen = options.videos?.find(v => v.value === (request.video_choice || options.default_video));
             if (chosen?.model_id && chosen.video_mode) {
                 setVideo({ model_id: chosen.model_id, video_mode: chosen.video_mode });
@@ -142,8 +149,15 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
             } else {
                 setVideo(undefined);
             }
-        }).catch(() => undefined);
-        return () => { current = false; };
+        }).catch(e => { if (current) { setOptions(undefined); setOptionsError(errorMessage(e)); } });
+        refresh();
+        window.addEventListener("focus", refresh);
+        window.addEventListener("yumu-routing", refresh);
+        return () => {
+            current = false;
+            window.removeEventListener("focus", refresh);
+            window.removeEventListener("yumu-routing", refresh);
+        };
     }, [request.video_choice]);
     const preview = video && draft.preview?.video_mode === video.video_mode
         && draft.preview.segments.every((s) => s.parameters?.model === video.model_id) ? draft.preview : undefined;
@@ -345,6 +359,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         : data.director?.preview || data.director?.restored ? "按新设置重新分镜" : "设计视频";
     const actions = (
         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
+            {!retry && issue && <p role="status" className="w-full text-xs">{issue}</p>}
             {inline && !retry && (!preview?.preview_id || draft.edits || submitted) ?
                 <Button size="sm" className={quick ? primaryAction + " w-full" : "w-full"} disabled={locked || analysis.running || !!message || (!preview && !creativeBrief.trim())} onClick={() => void run("preview")}>
                     {busy === "preview" && <Spinner />}

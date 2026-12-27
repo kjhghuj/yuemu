@@ -7,7 +7,7 @@ import { enableJobSound, watchJob } from "./jobs";
 import { result } from "../nodes/video-result";
 import { TYPES } from "./types";
 
-export type Inputs = { videoAssetId?: string; imageAssetIds: string[]; imageNotes?: string };
+export type Inputs = { assetIssue?: string; durationMs?: number; videoAssetId?: string; imageAssetIds: string[]; imageNotes?: string };
 export const inputsReady = (inputs: Inputs) => Boolean(inputs.videoAssetId && inputs.imageAssetIds.length);
 
 /** 生成节点当前接入的素材：上游参考视频与商品图片的素材编号，顺序即主图在前的顺序。 */
@@ -18,13 +18,17 @@ export function readInputs(ctx: CanvasNodeContext, generatorId = ctx.node.id): I
         if (!sources.has(node.id)) continue;
         if (node.type === TYPES.referenceVideo) {
             const video = read<ReferenceVideoData>(node);
-            if (!video.uploading) inputs.videoAssetId ??= video.assetId;
+            if (!video.uploading && !inputs.videoAssetId) {
+                inputs.videoAssetId = video.assetId;
+                inputs.durationMs = video.durationMs;
+            }
         }
         else if (node.type === TYPES.productImages) {
             const slots = read<ProductImagesData>(node).images ?? [];
             // 缺失的历史主图不能让辅图自动补位。
-            if (slots.some(image => !image.assetId && image.error)) return { imageAssetIds: [] };
-            const images = slots.filter(image => image.assetId);
+            if (slots.some(image => image.uploading)) return { imageAssetIds: [], assetIssue: "商品图上传中，请等待上传完成。" };
+            if (slots.some(image => !image.assetId || image.error)) return { imageAssetIds: [], assetIssue: "商品图不可用，请移除或重新上传。" };
+            const images = slots;
             inputs.imageAssetIds = images.map((image) => image.assetId!);
             inputs.imageNotes = imageNotes(images);
         }
@@ -50,6 +54,8 @@ export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.i
         video_asset_id: inputs.videoAssetId ?? "",
         image_asset_ids: inputs.imageAssetIds,
         imageNotes: inputs.imageNotes,
+        assetIssue: inputs.assetIssue,
+        durationMs: inputs.durationMs,
         market,
         language,
         resolution,
@@ -78,13 +84,14 @@ export function generationSettings(settings: Partial<GeneratorData>) {
     };
 }
 
-export function directorContext(input: ReturnType<typeof generationInput>) {
+export function directorContext(input: VideoQuoteRequest & { imageNotes?: string }) {
     const context = [input.project_id, input.video_asset_id, input.image_asset_ids, input.market, input.language, input.resolution, input.ratio, input.director_choice, input.video_choice, input.brief];
     if (input.imageNotes) context.push(input.imageNotes);
     return JSON.stringify(context);
 }
 
-export function withImageNotes({ imageNotes, ...input }: ReturnType<typeof generationInput>): VideoQuoteRequest {
+export function withImageNotes({ imageNotes, assetIssue, durationMs: _duration, ...input }: ReturnType<typeof generationInput>): VideoQuoteRequest {
+    if (assetIssue) throw new Error(assetIssue);
     return imageNotes ? { ...input, brief: [input.brief, `辅助图用途：${imageNotes}。`].filter(Boolean).join("\n") } : input;
 }
 

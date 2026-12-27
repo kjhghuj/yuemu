@@ -40,6 +40,12 @@ test("结果节点等待报价时，旧定稿失效不得写入待提交状态�
     await assert.rejects(startJob(ctx, "g", quote as VideoQuote, director), /确认/);
     assert.equal(transact.mock.callCount(), 0);
     generator.metadata.yumu = { director };
+    for (const extra of [{ uploading: true }, { assetId: "bad", error: "未通过" }]) {
+        Object.assign(images.metadata.yumu, { images: [{ assetId: "image" }, extra] });
+        assert.ok(generationInput(ctx, "g").assetIssue);
+        await assert.rejects(startJob(ctx, "g", quote as VideoQuote, director), /确认/);
+    }
+    images.metadata.yumu.images.pop();
     changeDuringSave = true;
     await assert.rejects(startJob(ctx, "g", quote as VideoQuote, director), /保存期间/);
     assert.equal(api.createJob.mock.callCount(), 0);

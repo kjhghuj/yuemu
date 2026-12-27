@@ -181,6 +181,7 @@ export async function openReview(ctx: CanvasNodeContext, nodeId: string, analysi
 
 export function startAnalysis(ctx: CanvasNodeContext, nodeId: string, brief: string, open: boolean) {
     const input = generationInput(ctx, nodeId);
+    if (input.assetIssue) throw new Error(input.assetIssue);
     const target = requestedLanguage(brief);
     if (target && target !== input.language) {
         throw new Error("创作要求中的字幕或口播语言与所选语言不一致，请先核对创作设置。");

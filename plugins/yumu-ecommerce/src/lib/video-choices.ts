@@ -2,6 +2,20 @@ import { formatFen, type VideoOptions } from "@infinite-canvas/yumu-client";
 
 type Choice = NonNullable<VideoOptions["videos"]>[number];
 
+export function videoSpecs(options: VideoOptions | undefined, videoValue: string, directorValue: string, resolution: string, ratio: string, duration?: number) {
+    const selected = options?.videos?.find(item => item.value === videoValue);
+    const resolutions = options?.resolutions.filter(item => !selected?.resolutions.length || selected.resolutions.includes(item.value)) ?? [];
+    const ratios = options?.ratios.filter(item => !selected?.ratios.length || selected.ratios.includes(item)) ?? [];
+    const seconds = Math.ceil((duration ?? 0) / 1000);
+    const range = selected?.seconds_by_resolution?.[resolution] ?? selected?.seconds;
+    const durationError = duration && range && (seconds < range[0] || seconds > range[1])
+        ? "所选模型支持 " + range[0] + "～" + range[1] + " 秒，请调整时长或更换模型。"
+        : selected?.video_mode === "wan3" && duration && duration > 44997 ? "Wan3 要求原片不足 45 秒。" : "";
+    const valid = !durationError && resolutions.some(r => r.value === resolution) && ratios.includes(ratio)
+        && (!options?.videos || !!selected) && (!options?.directors || options.directors.some(d => d.value === directorValue));
+    return { selected, resolutions, ratios, seconds, valid, issue: valid ? "" : durationError || "请重新选择可用模型和支持的分辨率、比例。" };
+}
+
 export function videoAmount(price: number | undefined, durationMs?: number, unit = "second") {
     if (price == null || !durationMs) return null;
     return price * (unit === "second" ? Math.ceil(durationMs / 1000) : 1);

@@ -1,4 +1,4 @@
-import { videoAmount, videoChoices } from "../lib/video-choices";
+import { videoAmount, videoChoices, videoSpecs } from "../lib/video-choices";
 import { Sparkles } from "lucide-react";
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -34,16 +34,13 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     }, []);
     const videoValue = data.videoChoice || options?.default_video || "";
     const directorValue = data.directorChoice || options?.default_director || "";
-    const selected = options?.videos?.find(item => item.value === videoValue);
     const parents = ctx.getConnections().filter(c => c.toNodeId === node.id).map(c => ctx.getNode(c.fromNodeId));
     const source = parents.find(item => item?.type === TYPES.referenceVideo);
     const duration = read<ReferenceVideoData>(source).durationMs;
+    const { selected, resolutions, ratios, seconds, valid, issue } = videoSpecs(options, videoValue, directorValue, resolution, ratio, duration);
     const price = selected ? selected.prices[selected.unit === "call" ? "call" : resolution] : options?.prices?.[resolution];
     const choices = options?.videos && videoChoices(options, videoValue, resolution, ratio);
     const amount = videoAmount(price, duration, selected?.unit);
-    const resolutions = options?.resolutions.filter(item => !selected?.resolutions.length || selected.resolutions.includes(item.value)) ?? [];
-    const ratios = options?.ratios.filter(item => !selected?.ratios.length || selected.ratios.includes(item)) ?? [];
-    const seconds = Math.ceil((duration ?? 0) / 1000);
     const [estimate, setEstimate] = useState<{ total: number; saving: number } | string>();
     useEffect(() => {
         if (mockMode || !seconds || !videoValue) return;
@@ -53,12 +50,6 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             .then(result => { if (active) setEstimate(result); }, err => { if (active) setEstimate(errorMessage(err)); });
         return () => { active = false; };
     }, [seconds, resolution, videoValue, options]);
-    const range = selected?.seconds_by_resolution?.[resolution] ?? selected?.seconds;
-    const durationError = duration && range && (seconds < range[0] || seconds > range[1])
-        ? "所选模型支持 " + range[0] + "～" + range[1] + " 秒，请调整时长或更换模型。"
-        : selected?.video_mode === "wan3" && duration && duration > 44997 ? "Wan3 要求原片不足 45 秒。" : "";
-    const valid = !durationError && resolutions.some(r => r.value === resolution) && ratios.includes(ratio)
-        && (!options?.videos || !!selected) && (!options?.directors || options.directors.some(d => d.value === directorValue));
     function dropdown(label: string, value: string, items: readonly { value: string; label: string }[], change: (v: string) => void) {
         return <label className="flex items-center justify-between gap-2">{label}
             <select className="min-w-0 max-w-[76%] rounded-md px-2 py-1.5" style={{ background: theme.node.panel, color: theme.node.text }}
@@ -82,6 +73,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             const before = read<GeneratorData>(ctx.getNode(plan.id));
             if (before.pendingKey) throw new Error("请先核对上次提交");
             const input = generationInput(ctx, plan.id);
+            if (input.assetIssue) throw new Error(input.assetIssue);
             if (!input.video_asset_id || !input.image_asset_ids.length) throw new Error("请连接参考视频和商品图，并检查创作设置连线");
             const context = directorContext(input);
             if (before.director?.context === context || currentDraft) {
@@ -118,7 +110,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                 <div className="mt-3 grid gap-3">{advanced}</div>
             </details> : advanced}
             {quick && <span className="font-semibold">创作要求</span>}
-            {options && !valid && <p role="alert">{durationError || "请重新选择可用模型和支持的分辨率、比例。"}</p>}
+            {options && !valid && <p role="alert">{issue}</p>}
             <Textarea aria-label="创作要求" placeholder={quick ? "如：突出保冷效果，展示户外使用场景" : "输入创作要求"} value={data.brief ?? ""} onChange={e => {
                 const brief = e.target.value;
                 const target = requestedLanguage(brief);
