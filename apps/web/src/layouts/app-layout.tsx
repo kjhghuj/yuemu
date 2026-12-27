@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
-import { Link, Outlet, useLocation } from "react-router-dom";
+import { Link, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { environmentName, mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
 import { AccountMenu } from "../components/account-menu";
 import { Brand } from "../components/brand";
@@ -11,12 +11,25 @@ import { ThemeToggle } from "../components/theme-toggle";
 import { WalletBadge } from "../components/wallet-badge";
 import { useCompactLayout } from "../hooks/use-compact-layout";
 
+const scrollPositions = new Map<string, number>();
+
 /** 首页、登录页与各业务页面共用的顶栏布局；创作画布是全屏页面，不经过这里。 */
 export default function AppLayout() {
-    const { pathname } = useLocation();
+    const { pathname, key } = useLocation();
+    const navigation = useNavigationType();
     const home = pathname === "/";
     const mobileStudio = useCompactLayout() && pathname.startsWith("/quick/");
     const shell = useRef<HTMLDivElement>(null);
+    const main = useRef<HTMLElement>(null);
+    useLayoutEffect(() => {
+        const container = home ? shell.current : main.current;
+        if (!container) return;
+        const top = navigation === "POP" ? scrollPositions.get(key) ?? 0 : 0;
+        container.scrollTop = top;
+        const remember = () => scrollPositions.set(key, container.scrollTop);
+        container.addEventListener("scroll", remember);
+        return () => container.removeEventListener("scroll", remember);
+    }, [home, key, navigation]);
     useLayoutEffect(() => {
         const viewport = window.visualViewport;
         const root = shell.current;
@@ -69,7 +82,7 @@ export default function AppLayout() {
                 <p className="max-h-[25dvh] shrink-0 overflow-y-auto border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs wrap-anywhere text-muted-foreground">{announcement.title}　{announcement.body} {announcement.target && <Link className="underline" to={announcement.target}>查看</Link>}
                     <button className="ml-2 align-middle" aria-label="关闭横幅" onClick={() => void useSiteStore.getState().mark([announcement.key], "hidden").catch(() => toast.error("关闭失败，请重试"))}><X className="size-4" /></button></p>
             ) : null}
-            <main className={home ? undefined : "min-h-0 flex-1 overflow-y-auto"}><Outlet /></main>
+            <main ref={main} className={home ? undefined : "min-h-0 flex-1 overflow-y-auto"}><Outlet /></main>
         </div>
     );
 }
