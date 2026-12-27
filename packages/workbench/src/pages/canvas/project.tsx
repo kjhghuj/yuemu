@@ -675,7 +675,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 currentWorldX: world.x,
                 currentWorldY: world.y,
                 additive: event.shiftKey,
-                initialSelectedNodeIds: event.shiftKey ? Array.from(selectedNodeIdsRef.current) : [],
+                initialSelectedNodeIds: Array.from(selectedNodeIdsRef.current),
             };
             selectionBoxRef.current = nextSelectionBox;
             setSelectionBox(nextSelectionBox);
@@ -796,7 +796,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         dragRef.current.hasMoved = false;
         dragRef.current.initialSelectedNodes = new Map();
         dragRef.current.movedIds = new Set();
-        if (wasClick && clickedNodeId) {
+        if (clientX != null && wasClick && clickedNodeId) {
             const clickedNode = nodesRef.current.find((node) => node.id === clickedNodeId);
             const clickedDefinition = clickedNode ? getNodeDefinition(clickedNode.type) : undefined;
             if (clickedDefinition?.hidePanel || clickedDefinition?.panelPresentation) {
@@ -913,24 +913,31 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         [connectNodes, finishNodeDrag, getConnectionDropTarget, screenToCanvas, setConnecting],
     );
 
+    const cancelGesture = useCallback(() => {
+        finishNodeDrag();
+        const box = selectionBoxRef.current;
+        if (box) {
+            setSelectedNodeIds(new Set(box.initialSelectedNodeIds));
+            selectionBoxRef.current = null;
+            setSelectionBox(null);
+        }
+        if (!pendingConnectionCreateRef.current) setConnecting(null);
+    }, [finishNodeDrag, setConnecting]);
+
     useEffect(() => {
-        const handlePointerUp = (event: PointerEvent) => finishNodeDrag(event.clientX, event.clientY);
-        const cancelNodeDrag = () => finishNodeDrag();
-        window.addEventListener("mousemove", handleGlobalMouseMove);
-        window.addEventListener("mouseup", handleGlobalMouseUp);
-        window.addEventListener("pointerup", handlePointerUp);
-        window.addEventListener("pointercancel", cancelNodeDrag);
-        window.addEventListener("blur", cancelNodeDrag);
+        window.addEventListener("pointermove", handleGlobalMouseMove);
+        window.addEventListener("pointerup", handleGlobalMouseUp);
+        window.addEventListener("pointercancel", cancelGesture);
+        window.addEventListener("blur", cancelGesture);
         window.addEventListener("pointermove", handleGlobalPointerMove);
         return () => {
-            window.removeEventListener("mousemove", handleGlobalMouseMove);
-            window.removeEventListener("mouseup", handleGlobalMouseUp);
-            window.removeEventListener("pointerup", handlePointerUp);
-            window.removeEventListener("pointercancel", cancelNodeDrag);
-            window.removeEventListener("blur", cancelNodeDrag);
+            window.removeEventListener("pointermove", handleGlobalMouseMove);
+            window.removeEventListener("pointerup", handleGlobalMouseUp);
+            window.removeEventListener("pointercancel", cancelGesture);
+            window.removeEventListener("blur", cancelGesture);
             window.removeEventListener("pointermove", handleGlobalPointerMove);
         };
-    }, [finishNodeDrag, handleGlobalMouseMove, handleGlobalMouseUp, handleGlobalPointerMove]);
+    }, [cancelGesture, handleGlobalMouseMove, handleGlobalMouseUp, handleGlobalPointerMove]);
 
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
@@ -1040,8 +1047,11 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         previewRef.current = session.beginPreview();
         setIsNodeResizing(true);
     }, []);
-    const handleNodeResizeEnd = useCallback(() => {
-        try { previewRef.current!.commit({ kind: "ui" }); }
+    const handleNodeResizeEnd = useCallback((_nodeId: string, cancelled: boolean) => {
+        try {
+            if (cancelled) previewRef.current?.cancel();
+            else previewRef.current?.commit({ kind: "ui" });
+        }
         catch (error) { if (!session.signal.aborted) console.error("[canvas] resize cancelled", error); }
         previewRef.current = null;
         setIsNodeResizing(false);
@@ -1106,7 +1116,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     }, []);
 
     return (
-        <main className="relative isolate flex h-full min-h-0 overflow-hidden" style={{ background: theme.canvas.background, color: theme.node.text }}>
+        <main className="relative isolate flex h-full min-h-0 overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]" style={{ background: theme.canvas.background, color: theme.node.text }}>
             {view ? <CanvasSidePanel view={view} /> : null}
             <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                 {view ? <CanvasChrome session={session} view={view} /> : null}
@@ -1124,6 +1134,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                     onCanvasMouseDown={(event) => {
                         if (!referencePickerNodeId) handleCanvasMouseDown(event);
                     }}
+                    onGestureCancel={cancelGesture}
                     onCanvasDeselect={referencePickerNodeId ? undefined : deselectCanvas}
                     onCanvasDoubleClick={(event) => {
                         if (referencePickerNodeId) return;
