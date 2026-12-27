@@ -25,7 +25,7 @@ export async function restoreAnalysis(ctx: CanvasNodeContext, task: DirectorTask
         market, language, resolution, ratio, brief: source.generator_brief,
         directorChoice: request.director_choice, videoChoice: request.video_choice,
     };
-    const context = directorContext({ ...request, ...generationSettings(settings, true), imageNotes: imageNotes(images) });
+    const context = directorContext({ ...request, ...generationSettings(settings), imageNotes: imageNotes(images) });
     await insertGroup(canvas, signal, undefined, ([reference, products, generator, review]) => {
         reference.metadata = write<ReferenceVideoData>(reference, video ? {
             assetId: video.id, filename: video.filename, durationMs: video.duration_ms ?? undefined,

@@ -3,7 +3,7 @@ import { mock, test } from "node:test";
 import type { CanvasDocumentOp, CanvasNodeContext, CanvasNodeData } from "@infinite-canvas/plugin-sdk";
 import { initializeYumu, type DirectorTask, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
 import { matches, startAnalysis } from "../src/lib/analysis";
-import { directorContext, generationInput } from "../src/lib/generation";
+import { directorContext, generationInput, requestedLanguage } from "../src/lib/generation";
 import { read, type GeneratorData, type ProductImagesData } from "../src/lib/node-data";
 import { restoreAnalysis } from "../src/lib/restore-analysis";
 import { TYPES } from "../src/lib/types";
@@ -21,6 +21,21 @@ initializeYumu({ api: {
         id, status: "ready", url: "temporary", expires_at: new Date(Date.now() + 60000).toISOString(),
     })),
 } as unknown as YumuApi, admin: {} as YumuAdminApi, mock: true });
+
+test("审核不追加静音指令，语言冲突在请求前提示", async () => {
+    const { ctx, nodes } = canvas();
+    const brief = "生成对应视频内容的马来语字幕，叠加马来语画外音，朗读字幕";
+    const settings = read<GeneratorData>(nodes[2]);
+    settings.brief = brief;
+    settings.language = "en";
+    assert.equal(requestedLanguage(brief), "ms");
+    assert.equal(requestedLanguage("不要英文字幕"), undefined);
+    assert.equal(requestedLanguage("英文字幕，马来语口播"), undefined);
+    assert.equal(generationInput(ctx, "r").brief, brief);
+    assert.throws(() => startAnalysis(ctx, "r", brief, true), /语言不一致/);
+    settings.language = "ms";
+    assert.deepEqual(generationInput(ctx, "r"), generationInput(ctx, "g"));
+});
 
 function canvas() {
     const nodes = [

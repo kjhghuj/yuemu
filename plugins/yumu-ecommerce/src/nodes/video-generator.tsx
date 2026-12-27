@@ -7,7 +7,7 @@ import type { CanvasNodeContentProps, CanvasNodeDefinition, CanvasTheme } from "
 import { api, mockMode, DEFAULT_VIDEO_OPTIONS, formatFen, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { openReview, startAnalysis, useAnalysis } from "../lib/analysis";
 import { AnalysisProgress } from "../components/analysis-progress";
-import { directorContext, generationInput } from "../lib/generation";
+import { directorContext, generationInput, requestedLanguage } from "../lib/generation";
 import { errorMessage, optionsOf, read, save, type GeneratorData, type ReferenceVideoData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { NodeFrame, primaryAction } from "../components/node-frame";
@@ -108,7 +108,11 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
             {dropdown("导演模型", directorValue, options?.directors?.map(item => ({ ...item, label: item.label + " · 免费" })) ?? fallback, directorChoice => patch({ directorChoice }))}
             {dropdown("创作预设", "", [{ value: "", label: "选择并填入要求" }, ...["按原片节奏展示商品，保持外观一致", "突出核心卖点与细节特写", "以真实使用场景展示商品"].map(value => ({ value, label: value }))], value => patch({ brief: [data.brief, value].filter(Boolean).join("\n") }))}
             {options && !valid && <p role="alert">{durationError || "请重新选择可用模型和支持的分辨率、比例。"}</p>}
-            <Textarea aria-label="创作要求" placeholder="输入创作要求" value={data.brief ?? ""} onChange={e => patch({ brief: e.target.value })} />
+            <Textarea aria-label="创作要求" placeholder="输入创作要求" value={data.brief ?? ""} onChange={e => {
+                const brief = e.target.value;
+                const target = requestedLanguage(brief);
+                patch(target && target !== requestedLanguage(data.brief ?? "") ? { brief, language: target } : { brief });
+            }} />
             {error && <p role="alert" className="text-destructive">{error}</p>}
             {valid && selected && price == null && <p>当前规格未定价，仅可预览提示词。</p>}
             {valid && amount != null && <p className="tabular-nums">{mockMode ? "视频预计费用 " + formatFen(amount)
