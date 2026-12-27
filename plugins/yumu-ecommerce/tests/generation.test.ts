@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
-import { initializeYumu, type VideoQuote, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
+import { ApiError, initializeYumu, type VideoQuote, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput, startJob } from "../src/lib/generation";
 import { TYPES } from "../src/lib/types";
 
@@ -57,4 +57,11 @@ test("结果节点等待报价时，旧定稿失效不得写入待提交状态�
     generator.metadata.yumu = { pendingQuoteId: "q0", pendingKey: "key", pendingPreviewId: "p0" };
     await assert.rejects(startJob(ctx, "g"), /模拟提交/);
     assert.deepEqual(api.createJob.mock.calls[1].arguments, ["q0", "key", "p0", true]);
+    transact.mock.resetCalls();
+    api.createJob.mock.mockImplementationOnce(async () => { throw new ApiError(404, "接口不可用"); });
+    await assert.rejects(startJob(ctx, "g"), /接口不可用/);
+    assert.equal(transact.mock.callCount(), 0);
+    api.createJob.mock.mockImplementationOnce(async () => { throw new ApiError(409, "未建单", "JOB_NOT_SUBMITTED"); });
+    await assert.rejects(startJob(ctx, "g"), /未建单/);
+    assert.equal(transact.mock.callCount(), 1);
 });

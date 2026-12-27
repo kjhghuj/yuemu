@@ -347,7 +347,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             if (recoverOnly) {
                 if (state.quotes[quoteId]?.userId === user.id) delete state.quotes[quoteId];
                 save();
-                fail(409, "未查到上次订单，请按当前素材重新核价并确认。");
+                throw new ApiError(409, "未查到上次订单，请按当前素材重新核价并确认。", "JOB_NOT_SUBMITTED");
             }
             const draft = await db.getItem<OutputDraft>(previewKey(user.id, previewId));
             const entry = state.quotes[quoteId];

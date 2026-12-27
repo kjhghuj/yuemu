@@ -161,7 +161,7 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
     try {
         job = await api.createJob(quoteId, key, previewId, recoverOnly);
     } catch (error) {
-        if (error instanceof ApiError && [404, 409, 422].includes(error.status)) {
+        if (error instanceof ApiError && (recoverOnly ? error.code === "JOB_NOT_SUBMITTED" : [404, 409, 422].includes(error.status))) {
             await saveNode<GeneratorData>(ctx, nodeId, clear);
         }
         throw error;
