@@ -1,0 +1,4 @@
+interface:
+  display_name: "电商作图"
+  short_description: "从实拍商品图提炼可信卖点，设计封面、副图和详情图，保持系列一致"
+  default_prompt: "使用 $ecommerce-images 为商品实拍图设计一张电商封面。"

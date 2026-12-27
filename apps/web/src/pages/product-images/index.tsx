@@ -1,0 +1,188 @@
+import { useEffect, useRef, useState } from "react";
+import { ImagePlus, LoaderCircle, ScanEye, Sparkles, X } from "lucide-react";
+import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
+import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
+import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
+import { mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
+import { studioCall } from "@infinite-canvas/yumu-client/adapters/models";
+import { models } from "@workbench/services/api/models/runtime";
+import { storage } from "@workbench/services/storage/runtime";
+import { loadChannelConfig, useConfigStore } from "@workbench/stores/use-config-store";
+import { Results, usePreview } from "./results";
+import skill from "./ecommerce-images/SKILL.md?raw";
+
+const rules = skill.slice(skill.indexOf("# 电商作图"));
+const scenes = {
+    封面图: "突出主商品和一个主卖点，让买家在缩略图里看清产品。",
+    副图: "讲清一个功能或使用场景，展示实物细节。",
+    详情图: "从上到下展示卖点、细节和参数，适合手机阅读。",
+};
+type Scene = keyof typeof scenes;
+type Source = { file: File; storageKey: string };
+const accept = "image/png,image/jpeg,image/webp";
+const source = (file: File): Source => ({ file, storageKey: "product-" + crypto.randomUUID() });
+
+function Thumb({ item, title, remove }: { item: Source; title: string; remove: () => void }) {
+    const url = usePreview(item.file);
+    return <div className="relative size-24 overflow-hidden rounded-xl border">
+        {url && <img src={url} className="size-full object-contain" alt={title} />}
+        <span className="absolute bottom-0 left-0 bg-background/90 px-2 text-xs">{title}</span>
+        <Button type="button" size="icon-sm" variant="secondary" className="absolute top-0 right-0" aria-label={"移除" + title} onClick={remove}><X /></Button>
+    </div>;
+}
+
+export default function ProductImages() {
+    const owner = useAuthStore(s => s.user?.id);
+    const [scene, setScene] = useState<Scene>("封面图");
+    const [ratio, setRatio] = useState("1:1");
+    const [language, setLanguage] = useState("英文");
+    const [product, setProduct] = useState("");
+    const [brief, setBrief] = useState("");
+    const [plan, setPlan] = useState("");
+    const [photos, setPhotos] = useState<Source[]>([]);
+    const [logo, setLogo] = useState<Source>();
+    const [busy, setBusy] = useState("");
+    const [error, setError] = useState("");
+    const [taskId, setTaskId] = useState("");
+    const uploaded = useRef(new Set<string>());
+    const running = useRef<AbortController | null>(null);
+    const results = useRef<HTMLDivElement>(null);
+    const imageReady = useConfigStore(() => !!studioCall("image"));
+    const textReady = useConfigStore(() => !!studioCall("text"));
+    useEffect(() => () => running.current?.abort(), [owner]);
+
+    async function run(action: "text" | "image") {
+        if (running.current || !photos.length) return;
+        const controller = new AbortController();
+        const { signal } = controller;
+        running.current = controller;
+        setError("");
+        setBusy("正在核对模型和报价…");
+        const id = crypto.randomUUID();
+        const inputs = logo ? [...photos, logo] : photos;
+        const images = inputs.map(({ storageKey }) => ({ storageKey }));
+        const prompt = [
+            rules, `本次制作${ratio}的${scene}，图中文字要求为${language}。商品名或型号为${product.trim() || "以实拍为准"}。`,
+            `前${photos.length}张是商品图。` + (logo ? "最后一张是单独的店铺 Logo。" : "不添加店铺 Logo。"),
+            brief.trim() && "用户要求与已确认卖点\n" + brief.trim(),
+        ].filter(Boolean).join("\n\n");
+        try {
+            await loadChannelConfig();
+            signal.throwIfAborted();
+            const call = studioCall(action);
+            if (!call) throw new Error("模型暂不可用，请联系管理员核对渠道、发布状态和售价。");
+            const options = {
+                taskId: id, target: { page: "image" as const, recordId: id }, signal,
+                async beforeSubmit() {
+                    setBusy("正在上传商品素材…");
+                    for (const { storageKey, file } of inputs) {
+                        signal.throwIfAborted();
+                        if (uploaded.current.has(storageKey)) continue;
+                        await storage.images.setItem(storageKey, file);
+                        uploaded.current.add(storageKey);
+                    }
+                    setBusy(action === "text" ? "正在分析商品…" : "正在生成商品图…");
+                    setTaskId(id);
+                },
+            };
+            if (action === "text") {
+                const text = await models.generateText({ call, messages: [{ role: "user", content: [
+                    { type: "text", text: prompt + "\n请分析参考图，只输出一份可编辑的中文作图方案，明确构图、卖点和可直接上图的目标语言短句。不要添加推测性参数。" },
+                    ...images.map(image_url => ({ type: "image_url" as const, image_url })),
+                ] }] }, { ...options, onEvent() {} });
+                if (!signal.aborted) setPlan(text);
+            } else {
+                await models.generateImages({ call, images, options: { count: 1, ratio },
+                    prompt: prompt + (plan.trim() ? "\n采用以下已核对的方案\n" + plan.trim() : "") }, options);
+                if (!signal.aborted) results.current?.scrollIntoView({ block: "start" });
+            }
+        } catch (cause) {
+            if (!signal.aborted && !(cause instanceof ModelExecutionError && cause.code === "MODEL_TASK_CANCELLED")) {
+                setError(cause instanceof Error ? cause.message : "请求失败，请先刷新作图记录核对状态。");
+            }
+        } finally {
+            running.current = null;
+            if (!signal.aborted) setBusy("");
+        }
+    }
+
+    return <div className="mx-auto max-w-6xl px-4 py-5 sm:px-8 sm:py-8">
+        <h1 className="mb-6 text-2xl font-semibold">电商作图</h1>
+        <div className="grid items-start gap-8 lg:grid-cols-2 lg:gap-12">
+            <fieldset disabled={!!busy} className="min-w-0 space-y-5">
+                <div>
+                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
+                        {(Object.keys(scenes) as Scene[]).map(name => <Button variant="ghost" key={name} aria-pressed={scene === name}
+                            className="h-11 aria-pressed:bg-background aria-pressed:text-brand aria-pressed:shadow-xs"
+                            onClick={() => { if (scene !== name) { setScene(name); setRatio(name === "详情图" ? "3:4" : "1:1"); setPlan(""); } }}>{name}</Button>)}
+                    </div>
+                    <p className="mt-2 text-sm text-muted-foreground">{scenes[scene]}</p>
+                </div>
+                <div className="space-y-2">
+                    <h2 className="text-sm font-medium">商品实拍图</h2>
+                    <div className="flex flex-wrap gap-2">
+                        {photos.map((item, i) => <Thumb key={item.storageKey} item={item} title={i ? "参考 " + (i + 1) : "主商品"}
+                            remove={() => { setPhotos(photos.filter(p => p !== item)); setPlan(""); }} />)}
+                        <label className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-sm hover:bg-accent focus-within:ring-2 focus-within:ring-ring ${photos.length ? "size-24" : "h-36 w-full"}`}>
+                            <ImagePlus className="size-6 text-brand" />{photos.length ? "添加图片" : "选择商品图，可多选"}
+                            <input type="file" className="sr-only" accept={accept} multiple onChange={e => {
+                                const files = Array.from(e.target.files ?? []);
+                                e.target.value = "";
+                                setPhotos([...photos, ...files.map(source)]);
+                                setPlan("");
+                            }} />
+                        </label>
+                        {logo && <Thumb item={logo} title="店铺标识" remove={() => { setLogo(undefined); setPlan(""); }} />}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                        首张决定商品外观，支持 JPG、PNG、WebP
+                        <label className="cursor-pointer rounded-md py-2 text-brand focus-within:ring-2 focus-within:ring-ring">
+                            {logo ? "更换" : "添加"}店铺 Logo
+                            <input type="file" className="sr-only" accept={accept} onChange={e => {
+                                const file = e.target.files?.[0];
+                                if (file) { setLogo(source(file)); setPlan(""); }
+                                e.target.value = "";
+                            }} />
+                        </label>
+                    </div>
+                </div>
+                <label className="grid gap-2 text-sm font-medium">商品名称或型号
+                    <Input value={product} placeholder="选填，例如无线游戏鼠标" onChange={e => { setProduct(e.target.value); setPlan(""); }} />
+                </label>
+                <div className="grid grid-cols-2 gap-3 text-sm font-medium">
+                    <label className="grid gap-2">图片语言
+                        <select className="h-10 rounded-md border bg-background px-3" value={language} onChange={e => { setLanguage(e.target.value); setPlan(""); }}>
+                            {["英文", "简体中文", "马来语", "菲律宾语", "泰语", "印尼语", "越南语", "无文案"].map(value => <option key={value}>{value}</option>)}
+                        </select>
+                    </label>
+                    <label className="grid gap-2">画幅
+                        <select className="h-10 rounded-md border bg-background px-3" value={ratio} onChange={e => { setRatio(e.target.value); setPlan(""); }}>
+                            {["1:1", "3:4", "9:16"].map(value => <option key={value}>{value}</option>)}
+                        </select>
+                    </label>
+                </div>
+                <label className="grid gap-2 text-sm font-medium">卖点与设计要求
+                    <Textarea rows={3} value={brief} onChange={e => { setBrief(e.target.value); setPlan(""); }}
+                        placeholder="选填，例如突出 PAW3311，保留鼠标颜色，使用白底，去掉旧边框" />
+                </label>
+                {plan && <label className="grid gap-2 text-sm font-medium">作图方案 · 可修改
+                    <Textarea className="min-h-40" value={plan} onChange={e => setPlan(e.target.value)} />
+                    <span className="text-xs font-normal text-muted-foreground">请先核对卖点。更换素材或修改上方条件将清空当前方案。</span>
+                </label>}
+                <div className="space-y-3">
+                    <p className="text-xs text-muted-foreground">{mockMode ? "演示模式不调用真实模型。" : !imageReady ? "画图模型暂未开放或尚未定价。" : textReady ? "可以直接作图，也可以先分析商品。两项服务分别报价，确认后提交。" : "暂未开放商品分析，可直接使用实拍图作图。"}</p>
+                    <div className="flex gap-2">
+                        <Button variant="outline" className="h-11" disabled={!photos.length || !textReady} onClick={() => void run("text")}><ScanEye />{plan ? "重新分析" : "分析商品"}</Button>
+                        <Button className="h-11 flex-1 bg-brand text-on-brand hover:bg-brand/90" disabled={!photos.length || !imageReady} onClick={() => void run("image")}>
+                            {busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}生成{scene}
+                        </Button>
+                    </div>
+                    {busy && <p role="status" className="text-sm">{busy}</p>}
+                    {error && <p role="alert" className="break-words text-sm text-destructive">{error}</p>}
+                </div>
+            </fieldset>
+            <div ref={results} className="min-w-0"><Results key={owner} taskId={taskId} busy={busy} /></div>
+        </div>
+    </div>;
+}

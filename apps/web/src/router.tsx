@@ -14,6 +14,7 @@ import LoginPage from "./pages/login";
 import NotFoundPage from "./pages/not-found";
 import QuickPage from "./pages/quick";
 import ProjectsPage from "./pages/projects";
+import ProductImages from "./pages/product-images";
 import RechargePage from "./pages/recharge";
 
 /** 需要登录的页面：未登录时转到登录页，登录后回到原页面；进入时与后台对齐一次余额。 */
@@ -60,6 +61,7 @@ export const router = createBrowserRouter([
             { path: "/canvas", element: <ProjectsPage /> },
             { path: "/quick", element: <ProjectsPage /> },
             { path: "/quick/:id", element: <QuickPage /> },
+            { path: "/product-images", element: <ProductImages /> },
             { path: "/assets", element: <AssetsPage /> },
             { path: "/history", element: <HistoryPage /> },
             { path: "/recharge", element: <RechargePage /> },

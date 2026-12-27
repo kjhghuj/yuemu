@@ -1,4 +1,4 @@
-import { Film, Sparkles, FolderClosed, House, Images } from "lucide-react";
+import { Film, Sparkles, FolderClosed, House, Images, ImagePlus } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { MobileNavDrawer } from "@infinite-canvas/workbench/components/layout/mobile-nav-drawer";
@@ -19,8 +19,9 @@ export function MainNav({ variant = "bar" }: { variant?: "bar" | "canvas" }) {
     const pages = compact && variant !== "canvas"
         ? destinations.map(link => link.to === "/canvas" ? { ...link, title: "专业画布" } : link)
         : destinations;
-    const links = variant === "canvas" ? pages : [pathname === "/" && !compact ? home : quick, ...pages];
-    const items = (variant === "canvas" ? pages : [home, quick, ...pages]).map(({ icon: Icon, ...link }) => ({
+    const drawing = { to: "/product-images", title: "电商作图", icon: ImagePlus };
+    const links = variant === "canvas" ? pages : [pathname === "/" && !compact ? home : quick, drawing, ...pages];
+    const items = (variant === "canvas" ? pages : [home, quick, drawing, ...pages]).map(({ icon: Icon, ...link }) => ({
         id: link.to,
         to: link.to,
         title: link.title,
@@ -29,7 +30,7 @@ export function MainNav({ variant = "bar" }: { variant?: "bar" | "canvas" }) {
     }));
     return (
         <>
-            <nav aria-label="主导航" className={cn("hidden items-center md:flex", variant === "canvas" ? "gap-0.5" : "gap-4 lg:gap-10 xl:gap-14")}>
+            <nav aria-label="主导航" className={cn("hidden items-center md:flex", variant === "canvas" ? "gap-0.5" : "gap-3 lg:gap-5 xl:gap-10")}>
                 {links.map((link) => {
                     const active = pathname === link.to || pathname.startsWith(link.to + "/");
                     return (
@@ -45,7 +46,7 @@ export function MainNav({ variant = "bar" }: { variant?: "bar" | "canvas" }) {
                                     : cn("gap-1.5 rounded-md py-2", active ? "font-semibold text-brand" : "opacity-65 hover:opacity-100"),
                             )}
                         >
-                            <link.icon className={variant === "canvas" ? "size-4" : cn("size-[18px]", active && "fill-current/25")} />
+                            <link.icon className={variant === "canvas" ? "size-4" : cn("hidden size-[18px] lg:block", active && "fill-current/25")} />
                             <span className={variant === "canvas" ? "sr-only @4xl:not-sr-only" : undefined}>{link.title}</span>
                         </Link>
                     );

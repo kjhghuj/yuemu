@@ -1,4 +1,4 @@
-import { Clapperboard, Film, FolderClosed, Images, Plus, ReceiptText, Shirt, SlidersHorizontal, Smartphone, Sofa, Sparkles, Upload } from "lucide-react";
+import { Clapperboard, Film, FolderClosed, Images, ImagePlus, ReceiptText, Shirt, SlidersHorizontal, Smartphone, Sofa, Sparkles, Upload } from "lucide-react";
 import { api, formatFen, useAuthStore, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useVideoProjects } from "../../hooks/use-video-projects";
@@ -57,12 +57,8 @@ export default function HomePage() {
     const quote = [["视频时长", "20 秒"], ["生成单价", price == null ? "以生成前报价为准" : formatFen(price) + (perCall ? " / 次" : " / 秒")]];
     const tile = "group flex items-center rounded-2xl border border-white/20 bg-black/45 backdrop-blur-lg transition hover:border-white/45 hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2";
     const createLabel = <>
-        <span aria-hidden className="flex items-center gap-4">
-            <Images className="size-9! -rotate-12 opacity-40 transition-transform group-hover:-translate-x-2" />
-            <span className="grid h-12 w-20 place-items-center rounded-lg border border-white/35 bg-white/25 shadow-lg"><Plus className="size-6!" /></span>
-            <Clapperboard className="size-9! rotate-12 opacity-40 transition-transform group-hover:translate-x-2" />
-        </span>
-        {creating ? "正在创建…" : "快速创作"}
+        <Clapperboard className="size-8! transition-transform group-hover:-rotate-6" />
+        {creating ? "正在创建…" : "视频快速创作"}
     </>;
     return (
         <>
@@ -72,14 +68,17 @@ export default function HomePage() {
                 <div className="mx-auto max-w-[1248px] px-4 pb-12 sm:px-6">
                     <div className="flex h-[320px] flex-col items-center justify-center gap-5 pt-14 text-center drop-shadow-[0_2px_10px_#361728] sm:h-[360px] [@media(orientation:landscape)_and_(max-height:500px)]:h-auto [@media(orientation:landscape)_and_(max-height:500px)]:py-20">
                         <h1 className="text-[clamp(2rem,5vw,4rem)] font-semibold tracking-wider" style={{ fontFamily: 'STKaiti, KaiTi, "Noto Serif SC", serif' }}>让商品成为主角</h1>
-                        <p className="text-sm tracking-wide text-white/90">上传参考视频和商品图，和 AI 导演一起创作短片</p>
+                        <p className="text-sm tracking-wide text-white/90">用商品实拍图制作封面、副图、详情图和短片</p>
                     </div>
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                         <Button variant="ghost" disabled={(!!user && !ready && !error) || creating}
-                            className={`${tile} col-span-2 h-32 flex-col justify-center gap-3 text-base hover:text-white lg:row-span-2 lg:h-40`}
+                            className={`${tile} h-32 flex-col justify-center gap-3 text-base hover:text-white lg:row-span-2 lg:h-40`}
                             asChild={!user || !!error} onClick={user && !error ? () => void create("quick") : undefined}>
                             {!user || error ? <Link to="/quick">{createLabel}</Link> : createLabel}
                         </Button>
+                        <Link to="/product-images" className={`${tile} h-32 flex-col justify-center gap-3 font-medium lg:row-span-2 lg:h-40`}>
+                            <ImagePlus className="size-8 transition-transform group-hover:rotate-6" />电商作图
+                        </Link>
                         {shortcuts.map(({ to, title, icon: Icon, color }) => {
                             const content = <>{title}<span className={`grid size-9 rotate-6 place-items-center rounded-lg bg-gradient-to-br ${color} text-black/65 shadow-lg transition-transform group-hover:rotate-0 sm:size-11`}><Icon className="size-5 sm:size-6" /></span></>;
                             const className = `${tile} min-h-[74px] justify-between gap-1 px-2 min-[400px]:px-4 text-sm font-medium sm:px-8`;
