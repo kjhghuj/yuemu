@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import { Link, Outlet, useLocation, useNavigationType } from "react-router-dom";
+import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { environmentName, mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
 import { AccountMenu } from "../components/account-menu";
 import { Brand } from "../components/brand";
@@ -56,13 +57,27 @@ export default function AppLayout() {
         };
     }, [mobileStudio]);
     const announcement = useSiteStore(state => state.messages.find(item => item.banner && !item.hidden));
+    const notices = <>
+        {mockMode && (
+            <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">演示模式：后端尚未接入，当前使用模拟接口，数据只保存在本浏览器。</p>
+        )}
+        {announcement && (
+            <p className="max-h-[25dvh] shrink-0 overflow-y-auto border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs wrap-anywhere text-muted-foreground">{announcement.title}　{announcement.body} {announcement.target && <Link className="underline" to={announcement.target}>查看</Link>}
+                <button className="ml-2 align-middle" aria-label="关闭横幅" onClick={() => void useSiteStore.getState().mark([announcement.key], "hidden").catch(() => toast.error("关闭失败，请重试"))}><X className="size-4" /></button></p>
+        )}
+    </>;
     return (
-        <div ref={shell} className={home ? "h-dvh pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] overflow-y-auto bg-background text-foreground" : "flex h-dvh pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] flex-col bg-background text-foreground"}>
-            <header className={home && !mockMode && !announcement
-                ? "relative z-10 -mb-16 grid h-16 shrink-0 grid-cols-[auto_auto_1fr] items-center gap-2 bg-gradient-to-b from-black/60 to-transparent px-3 text-white sm:px-6 md:grid-cols-[1fr_auto_1fr] [&_button]:text-white"
-                : "grid h-14 shrink-0 grid-cols-[auto_auto_1fr] items-center gap-2 px-3 sm:px-6 md:grid-cols-[1fr_auto_1fr]"}>
+        <div ref={shell} className={cn(
+            "h-dvh bg-background text-foreground pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]",
+            home ? "overflow-y-auto" : "flex flex-col",
+        )}>
+            {home && notices}
+            <header className={cn(
+                "grid shrink-0 grid-cols-[auto_auto_1fr] items-center gap-2 px-3 sm:px-6 md:grid-cols-[1fr_auto_1fr]",
+                home ? "relative z-10 -mb-18 h-18 bg-linear-to-b from-black/30 to-transparent text-white lg:px-8 [&_button]:text-white [&_button:hover]:bg-white/10 [&_button:hover]:text-white [&_[aria-current]]:text-white" : "h-14",
+            )}>
                 <div className="flex items-center gap-3">
-                    <Brand />
+                    <Brand variant={home ? "home" : "bar"} />
                     <span className="hidden text-xs opacity-60 lg:inline">{environmentName}</span>
                 </div>
                 <MainNav />
@@ -75,13 +90,7 @@ export default function AppLayout() {
                     </div>
                 </div>
             </header>
-            {mockMode ? (
-                <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">演示模式：后端尚未接入，当前使用模拟接口，数据只保存在本浏览器。</p>
-            ) : null}
-            {announcement ? (
-                <p className="max-h-[25dvh] shrink-0 overflow-y-auto border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs wrap-anywhere text-muted-foreground">{announcement.title}　{announcement.body} {announcement.target && <Link className="underline" to={announcement.target}>查看</Link>}
-                    <button className="ml-2 align-middle" aria-label="关闭横幅" onClick={() => void useSiteStore.getState().mark([announcement.key], "hidden").catch(() => toast.error("关闭失败，请重试"))}><X className="size-4" /></button></p>
-            ) : null}
+            {!home && notices}
             <main ref={main} className={home ? undefined : "min-h-0 flex-1 overflow-y-auto"}><Outlet /></main>
         </div>
     );
