@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRight, PanelsTopLeft } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -13,7 +13,8 @@ import { setPluginCanvas } from "@workbench/lib/plugins/runtime";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
-import { quickFlow } from "canvas-plugin-yumu-ecommerce/lib/quick";
+import { quickFlows } from "canvas-plugin-yumu-ecommerce/lib/quick";
+import { read, type GeneratorData } from "canvas-plugin-yumu-ecommerce/lib/node-data";
 import { QuickView } from "canvas-plugin-yumu-ecommerce/components/node-frame";
 import { referenceVideo, productImages, generator, review } from "canvas-plugin-yumu-ecommerce/nodes/index";
 import { useReuseOutput } from "../../hooks/use-reuse-output";
@@ -53,6 +54,7 @@ const sections = ["创作设置", "AI 导演", "历史成片"] as const;
 
 function Studio({ session }: { session: CanvasSession }) {
     const navigate = useNavigate();
+    const [params, setParams] = useSearchParams();
     const { reuse, copying } = useReuseOutput();
     const [selected, select] = useState<RecordItem>();
     const [section, setSection] = useState<typeof sections[number]>("创作设置");
@@ -79,15 +81,26 @@ function Studio({ session }: { session: CanvasSession }) {
         return () => setPluginCanvas(null);
     }, [session]);
     const canvas = "/canvas/" + encodeURIComponent(session.projectId);
-    const flow = quickFlow(nodes, connections);
-    if (!flow) return <div className="grid h-full place-content-center justify-items-center gap-4">
-        <p>无法确定唯一的创作流程，请在专业画布中编辑。</p>
-        <Button asChild><Link to={canvas}>打开专业画布</Link></Button>
-    </div>;
+    const groups = quickFlows(nodes, connections);
+    const flow = groups.length === 1 ? groups[0] : groups.find(item => item.review.id === params.get("group"));
+    const chooseGroup = (group: string) => setParams({ group }, { replace: true });
+    if (!flow) return <section className="mx-auto flex min-h-full max-w-md flex-col justify-center gap-3 p-6">
+        {groups.length ? <>
+            <h1 className="text-xl font-semibold">选择要编辑的创作组</h1>
+            {groups.map(({ review, settings }, index) => (
+                <Button key={review.id} variant="outline" className="h-12 justify-start" onClick={() => chooseGroup(review.id)}>
+                    创作组 {index + 1}
+                    <span className="truncate text-muted-foreground">{read<GeneratorData>(settings).brief || "未填写创作要求"}</span>
+                </Button>
+            ))}
+        </> : <p>创作组连线不完整或共用了素材节点，请在专业画布中调整。</p>}
+        <Button asChild variant="ghost"><Link to={canvas}>返回专业画布</Link></Button>
+    </section>;
+    const groupId = flow.review.id;
     async function openCanvas() {
         try {
             await session.flush();
-            if (!session.signal.aborted) navigate(canvas);
+            if (!session.signal.aborted) navigate(groups.length === 1 ? canvas : canvas + "?" + new URLSearchParams({ group: groupId }));
         } catch { toast.error("项目保存失败，请重试。"); }
     }
     const context = (node: typeof nodes[number]) => buildNodeContext(host, node, theme, 1);
@@ -108,10 +121,14 @@ function Studio({ session }: { session: CanvasSession }) {
             <aside className="contents lg:flex lg:min-h-0 lg:flex-col lg:border-r">
                 <div className={`flex min-h-0 flex-1 flex-col ${selected || section !== "创作设置" ? "max-lg:hidden" : ""}`}>
                     <div className="flex shrink-0 items-center justify-between px-4 py-4 lg:px-5 xl:px-6">
-                        <h1 className="text-lg font-semibold">创作设置</h1>
+                        {groups.length === 1 ? <h1 className="text-lg font-semibold">创作设置</h1> :
+                            <select aria-label="切换创作组" className="min-w-0 rounded-md bg-background py-1 text-base font-semibold"
+                                value={groupId} onChange={event => chooseGroup(event.target.value)}>
+                                {groups.map(({ review }, i) => <option key={review.id} value={review.id}>创作组 {i + 1}</option>)}
+                            </select>}
                         <Button size="sm" variant="ghost" onClick={() => void openCanvas()}><PanelsTopLeft />专业画布</Button>
                     </div>
-                    <div className="thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 lg:px-5 xl:px-6">
+                    <div key={groupId} className="thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 lg:px-5 xl:px-6">
                         <div className="h-56"><Video ctx={context(flow.video)} /></div>
                         <div className="sm:[&_.grid-cols-3]:grid-cols-4"><Products ctx={context(flow.images)} /></div>
                         <div><Settings ctx={context(flow.settings)} /></div>
@@ -128,7 +145,7 @@ function Studio({ session }: { session: CanvasSession }) {
             </aside>
             <div className={`flex min-h-0 min-w-0 flex-col p-3 lg:p-5 xl:p-7 ${!selected && section !== "AI 导演" ? "max-lg:hidden" : ""}`} style={{ background: theme.canvas.background }}>
                 <div inert={!!selected} className={selected ? "hidden" : "min-h-0 flex-1"}>
-                    <Director ctx={context(flow.review)} />
+                    <Director key={groupId} ctx={context(flow.review)} />
                 </div>
                 {selected && <HistoryPreview reuse={reuse} copying={copying} key={selected.job_id} item={selected} back={() => {
                     setSection("历史成片");

@@ -1,19 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Asset, OutputDraft } from "@infinite-canvas/yumu-client";
-import { quickFlow } from "../src/lib/quick";
+import { quickFlow, quickFlows } from "../src/lib/quick";
 import { TYPES } from "../src/lib/types";
 import { fillWorkflow } from "../src/lib/restore-analysis";
 import { read, type GeneratorData, type ProductImagesData } from "../src/lib/node-data";
 import { buildWorkflow } from "../src/workflow";
 
-test("快速创作只打开唯一流程，多次生成的结果不影响识别", () => {
+test("快速创作只自动打开唯一流程，多次生成的结果不影响识别", () => {
     const { nodes, connections } = buildWorkflow({ x: 0, y: 0 });
     const extra = { ...nodes[4], id: "another" };
     assert.equal(quickFlow([...nodes, extra], connections)?.review.id, nodes[3].id);
     assert.equal(quickFlow(nodes, connections.slice(1)), null);
     assert.equal(quickFlow([...nodes, { ...extra, type: TYPES.generator }], connections), null);
     assert.equal(quickFlow(nodes, [...connections, { fromNodeId: "other", toNodeId: nodes[3].id }]), null);
+});
+
+test("多组画布按连线配对素材和审核节点，必须显式选组且不能共用输入", () => {
+    const first = buildWorkflow({ x: 0, y: 0 });
+    const second = buildWorkflow({ x: 1800, y: 0 });
+    const nodes = [...first.nodes, ...second.nodes];
+    const connections = [...second.connections, ...first.connections];
+    assert.equal(quickFlow(nodes, connections), null);
+    assert.deepEqual(quickFlows(nodes, connections).map(group => [group.video.id, group.images.id, group.settings.id, group.review.id]),
+        [first, second].map(group => group.nodes.slice(0, 4).map(node => node.id)));
+    const shared = connections.map(edge => edge.fromNodeId === second.nodes[0].id
+        ? { ...edge, fromNodeId: first.nodes[0].id } : edge);
+    assert.deepEqual(quickFlows(nodes, shared), []);
+    assert.deepEqual(quickFlows(nodes, connections.slice(1)), []);
 });
 
 test("同款保留主辅图位置、手工改稿和用途，不能带入历史报价或直接生成", () => {
