@@ -106,14 +106,16 @@ function Studio({ session }: { session: CanvasSession }) {
                     onClick={() => { select(undefined); setSection(name); }}>{name}</Button>)}
             </nav>
             <aside className="contents lg:flex lg:min-h-0 lg:flex-col lg:border-r">
-                <div className={`thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 lg:px-5 xl:px-6 ${selected || section !== "创作设置" ? "max-lg:hidden" : ""}`}>
-                    <div className="flex items-center justify-between">
+                <div className={`flex min-h-0 flex-1 flex-col ${selected || section !== "创作设置" ? "max-lg:hidden" : ""}`}>
+                    <div className="flex shrink-0 items-center justify-between px-4 py-4 lg:px-5 xl:px-6">
                         <h1 className="text-lg font-semibold">创作设置</h1>
                         <Button size="sm" variant="ghost" onClick={() => void openCanvas()}><PanelsTopLeft />专业画布</Button>
                     </div>
-                    <div className="h-56"><Video ctx={context(flow.video)} /></div>
-                    <div className="sm:[&_.grid-cols-3]:grid-cols-4"><Products ctx={context(flow.images)} /></div>
-                    <div><Settings ctx={context(flow.settings)} /></div>
+                    <div className="thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 lg:px-5 xl:px-6">
+                        <div className="h-56"><Video ctx={context(flow.video)} /></div>
+                        <div className="sm:[&_.grid-cols-3]:grid-cols-4"><Products ctx={context(flow.images)} /></div>
+                        <div><Settings ctx={context(flow.settings)} /></div>
+                    </div>
                 </div>
                 {!selected && section === "创作设置" && <Button className="mx-4 my-2 h-11 lg:hidden" onClick={() => {
                     setSection("AI 导演");

@@ -40,11 +40,11 @@ function CanvasNav({ scope }: { scope: ScopeBinding }) {
     }
     return (
         <div className="flex shrink-0 items-center gap-1 @3xl:gap-3">
-            <div className="hidden @sm:contents"><Brand variant="canvas" /></div>
+            <div className="hidden @md:contents"><Brand variant="canvas" /></div>
             <MainNav variant="canvas" />
             <Button variant="ghost" size="sm" disabled={switching} onClick={() => void openSimple()}
-                className="px-1 text-xs text-inherit hover:bg-black/5 hover:text-inherit has-[>svg]:px-1 dark:hover:bg-white/10 @sm:text-sm @sm:has-[>svg]:px-2">
-                <Sparkles className="hidden @sm:block" />简单模式
+                className="px-1 text-xs text-inherit hover:bg-black/5 hover:text-inherit has-[>svg]:px-1 dark:hover:bg-white/10 @md:text-sm @md:has-[>svg]:px-2">
+                <Sparkles className="hidden @md:block" />简单模式
             </Button>
             <span aria-hidden className="mx-1 hidden h-4 w-px shrink-0 bg-current/15 @xl:block" />
         </div>
