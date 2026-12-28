@@ -395,7 +395,8 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     }
 
     const designLabel = modelChanged ? "保留原稿并重新核价" : draft.edits ? (draft.restored && quick ? "确认方案并重新核价" : "保存修改并重新核价")
-        : submitted ? (quick ? "按此方案再做一条" : "已提交 · 重新核价")
+        : submitted && !quick ? "已提交 · 重新核价"
+        : submitted ? (job?.status === "failed" ? "按原方案重试" : "按此方案再做一条")
         : !quick ? "生成提示词"
         : data.director?.preview || data.director?.restored ? "按新设置生成方案" : "让导演出方案";
     const generating = quick && (jobActive || busy === "submit");
@@ -412,7 +413,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         </div>
     ) : (
         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
-            {!retry && submitted && job && <p role="status" className="w-full text-xs">
+            {!retry && submitted && job && <p role="status" className={`w-full text-xs ${job.status === "failed" ? "text-destructive" : ""}`}>
                 {job.status === "completed" ? "视频已生成，可在「历史成片」查看。" : job.message || "生成未完成，请重新确认方案。"}
             </p>}
             {stale && <div className="w-full text-xs">

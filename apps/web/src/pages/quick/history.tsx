@@ -67,11 +67,11 @@ export function HistoryRail({ project, selected, select }: {
                 if (!local || item.project_id === project) items.set(item.job_id, item);
             }
             const next = [...items.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-            const finished: VideoJob["status"][] = [];
+            const finished: Pick<VideoJob, "status" | "message">[] = [];
             for (const row of next) {
                 if (!tracked.current.has(row.job_id)) continue;
-                const status = "status" in row ? row.status : "completed";
-                if (!JOB_ACTIVE.includes(status)) finished.push(status);
+                if (!("status" in row)) finished.push({ status: "completed", message: null });
+                else if (!JOB_ACTIVE.includes(row.status)) finished.push(row);
             }
             tracked.current = new Set(next.filter(batchJob).map(row => row.job_id));
             notifyFinishedJobs(finished);

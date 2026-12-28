@@ -28,6 +28,9 @@ window.addEventListener("focus", () => void useSiteStore.getState().refresh());
 window.addEventListener("yumu:video-ready", () => {
     toast.success("视频已生成，可在结果节点或历史作品中查看。", workbenchMessageOptions.success);
 });
+window.addEventListener("yumu:video-failed", event => {
+    toast.error((event as CustomEvent<string | null>).detail || "视频生成失败。", workbenchMessageOptions.error);
+});
 
 createRoot(document.getElementById("root")!).render(
     <React.StrictMode>

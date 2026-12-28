@@ -3,15 +3,31 @@ import { mock, test } from "node:test";
 import type { CanvasDocumentOp, CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import { ApiError, initializeYumu, type VideoJob, type VideoQuote, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput, startJob } from "../src/lib/generation";
+import { isWatchedJob, watchJob } from "../src/lib/jobs";
 import { TYPES } from "../src/lib/types";
 import { read, type GeneratorData, type ResultData } from "../src/lib/node-data";
 import { buildWorkflow } from "../src/workflow";
 
 const api = {
     quoteVideo: mock.fn<YumuApi["quoteVideo"]>(),
+    getJob: mock.fn<YumuApi["getJob"]>(),
     createJob: mock.fn<YumuApi["createJob"]>(async () => { throw new Error("模拟提交"); }),
 };
 initializeYumu({ api: api as unknown as YumuApi, admin: {} as YumuAdminApi, mock: true });
+
+test("轮询发现渠道拒绝后只提示一次并停止跟踪，不自动重提", async t => {
+    Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });
+    t.after(() => Reflect.deleteProperty(globalThis, "window"));
+    const messages: string[] = [];
+    window.addEventListener("yumu:video-failed", event => messages.push((event as CustomEvent).detail));
+    const job = { job_id: "rejected", status: "queued" } as VideoJob;
+    api.getJob.mock.mockImplementationOnce(async () => ({ ...job, status: "failed", message: "提交失败，请重试" }));
+    watchJob(job);
+    await Promise.resolve();
+    assert.deepEqual(messages, ["提交失败，请重试"]);
+    assert.equal(isWatchedJob(job.job_id), false);
+    assert.equal(api.createJob.mock.callCount(), 0);
+});
 
 test("结果节点等待报价时，旧定稿失效不得写入待提交状态或下单", async () => {
     const quote = { quote_id: "q", model_id: "happywan", video_mode: "happywan", can_generate: true } as const;

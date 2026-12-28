@@ -55,15 +55,17 @@ function publish(entry: Entry, patch: Partial<State>) {
     for (const listener of entry.listeners) listener();
 }
 
-export function notifyFinishedJobs(statuses: VideoJob["status"][]) {
-    if (!statuses.length) return;
+export function notifyFinishedJobs(jobs: Pick<VideoJob, "status" | "message">[]) {
+    if (!jobs.length) return;
     void useWalletStore.getState().refresh();
     void useSiteStore.getState().refresh();
-    if (statuses.includes("completed")) {
+    const failed = jobs.find(job => job.status === "failed");
+    if (failed) {
+        window.dispatchEvent(new CustomEvent("yumu:video-failed", { detail: failed.message }));
+        playJobSound("failed");
+    } else if (jobs.some(job => job.status === "completed")) {
         window.dispatchEvent(new Event("yumu:video-ready"));
         playJobSound("completed");
-    } else if (statuses.includes("failed")) {
-        playJobSound("failed");
     }
 }
 
@@ -76,7 +78,7 @@ async function poll(id: string, entry: Entry) {
             window.dispatchEvent(new Event("yumu:jobs-changed"));
             if (entry.watching) {
                 entry.watching = false;
-                notifyFinishedJobs([job.status]);
+                notifyFinishedJobs([job]);
             }
             if (!entry.listeners.size) entries.delete(id);
             return;
@@ -108,6 +110,7 @@ export const isWatchedJob = (id: string) => !!entries.get(id)?.watching;
 
 export function watchJob(job: VideoJob) {
     if (JOB_ACTIVE.includes(job.status)) getEntry(job.job_id, job);
+    else if (job.status === "failed") notifyFinishedJobs([job]);
     window.dispatchEvent(new Event("yumu:jobs-changed"));
 }
 
