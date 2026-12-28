@@ -5,12 +5,15 @@ import { development, api, ApiError, tokenKey, type User } from "../api";
 // 页面只用已经确认身份的会话，避免其他标签页换号后把旧画布写入新账号。
 let session: string | null = null;
 export const getToken = () => session;
+// 本机固定账号没有会话令牌，前台与后台分别记住用户主动退出的选择。
+const localLogoutKey = () => `${tokenKey}-signed-out`;
 
 type AuthState = {
     user: User | null;
     /** 是否已完成登录状态恢复；恢复完成前不渲染需要登录的页面。 */
     ready: boolean;
     restore(): Promise<void>;
+    loginLocal(): Promise<void>;
     login(email: string, code: string): Promise<void>;
     logout(): Promise<void>;
     /** 登录失效时由接口层调用，路由随即回到登录页。 */
@@ -22,7 +25,10 @@ export const useAuthStore = create<AuthState>((set) => ({
     ready: false,
     async restore() {
         if (development) {
-            set({ user: await api.me(), ready: true });
+            const key = localLogoutKey();
+            const user = localStorage.getItem(key) ? null : await api.me();
+            // 等待账号信息时，其他标签页也可能已经退出。
+            set({ user: localStorage.getItem(key) ? null : user, ready: true });
             return;
         }
         const token = localStorage.getItem(tokenKey);
@@ -40,6 +46,12 @@ export const useAuthStore = create<AuthState>((set) => ({
         }
         set({ ready: true });
     },
+    async loginLocal() {
+        if (!development) return;
+        const user = await api.me();
+        localStorage.removeItem(localLogoutKey());
+        set({ user });
+    },
     async login(email, code) {
         const { token, user } = await api.login(email, code);
         localStorage.setItem(tokenKey, token);
@@ -47,13 +59,17 @@ export const useAuthStore = create<AuthState>((set) => ({
         set({ user });
     },
     async logout() {
+        if (development) {
+            localStorage.setItem(localLogoutKey(), "1");
+            set({ user: null });
+            return;
+        }
         const token = session;
         try {
             await api.logout();
-        } catch (error) {
-            console.error("[yumu] 退出登录失败", error);
+        } finally {
+            if (session === token) useAuthStore.getState().expire();
         }
-        if (session === token) useAuthStore.getState().expire();
     },
     expire() {
         if (localStorage.getItem(tokenKey) === session) localStorage.removeItem(tokenKey);
@@ -63,6 +79,9 @@ export const useAuthStore = create<AuthState>((set) => ({
 }));
 
 if (typeof window !== "undefined") window.addEventListener("storage", (event) => {
+    if (development && event.key === localLogoutKey() && event.newValue) {
+        useAuthStore.setState({ user: null });
+    }
     if (session && (event.key === tokenKey || event.key === null) && localStorage.getItem(tokenKey) !== session) {
         useAuthStore.getState().expire();
     }

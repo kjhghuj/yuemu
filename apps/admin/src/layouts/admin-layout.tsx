@@ -1,14 +1,14 @@
 import { useEffect, useRef, type ComponentType } from "react";
 import {
-    ReceiptText, Crown, Megaphone, Clapperboard, Coins, Cpu, Network, ExternalLink, LayoutDashboard, LogOut, Moon, ScanEye, ScrollText, Settings2, Sun, Ticket, Users, Wallet, WandSparkles,
+    ReceiptText, Crown, Megaphone, Clapperboard, Coins, Cpu, Network, ExternalLink, LayoutDashboard, Moon, ScanEye, ScrollText, Settings2, Sun, Ticket, Users, Wallet, WandSparkles,
 } from "lucide-react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
-import { development, mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
+import { mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
 import { MobileNavDrawer } from "@workbench/components/layout/mobile-nav-drawer";
-import { frontUrl } from "../components/admin-ui";
+import { AdminLogoutButton, frontUrl } from "../components/admin-ui";
 
 const nav = [
     { to: "overview", label: "数据概览", icon: LayoutDashboard },
@@ -32,7 +32,6 @@ const nav = [
 export default function AdminLayout() {
     const user = useAuthStore((state) => state.user);
     const dark = useThemeStore((state) => state.baseTheme === "dark");
-    const navigate = useNavigate();
     const { pathname } = useLocation();
     const navigation = useRef<HTMLElement>(null);
     useEffect(() => {
@@ -45,10 +44,6 @@ export default function AdminLayout() {
         return () => observer.disconnect();
     }, [pathname]);
     const toggleTheme = () => useThemeStore.getState().setTheme(dark ? "light" : "dark");
-    const logout = async () => {
-        await useAuthStore.getState().logout();
-        navigate("/login", { replace: true });
-    };
     const themeTitle = dark ? "切换为浅色主题" : "切换为深色主题";
     return (
         <div className="flex h-dvh pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] flex-col bg-background text-foreground md:flex-row">
@@ -67,7 +62,7 @@ export default function AdminLayout() {
                     <div className="flex shrink-0 items-center gap-1 md:hidden">
                         <Button variant="ghost" size="icon-sm" asChild><a href={frontUrl} title="返回前台" aria-label="返回前台"><ExternalLink /></a></Button>
                         <Button variant="ghost" size="icon-sm" aria-label={themeTitle} onClick={toggleTheme}>{dark ? <Sun /> : <Moon />}</Button>
-                        {!development && <Button variant="ghost" size="icon-sm" aria-label="退出登录" onClick={() => void logout()}><LogOut /></Button>}
+                        <AdminLogoutButton />
                     </div>
                 </div>
                 <nav ref={navigation} aria-label="管理导航" className="hidden min-h-0 gap-1 md:flex px-3 py-2 md:flex-col md:overflow-y-auto md:py-3">
@@ -86,12 +81,16 @@ export default function AdminLayout() {
                     ))}
                 </nav>
                 <div className="mt-auto hidden border-t border-border px-4 py-4 md:block">
-                    <p className="truncate text-sm font-medium" title={user?.email ?? undefined}>{user?.nickname || user?.email}</p>
-                    <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
-                    <div className="mt-3 flex items-center gap-1">
-                        <Button variant="ghost" size="sm" className="px-2.5" asChild><a href={frontUrl}><ExternalLink />返回前台</a></Button>
+                    <div className="flex items-center justify-between gap-1">
+                        <div className="min-w-0">
+                            <p className="truncate text-sm font-medium" title={user?.email ?? undefined}>{user?.nickname || user?.email}</p>
+                            <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
+                        </div>
                         <Button variant="ghost" size="icon-sm" aria-label={themeTitle} onClick={toggleTheme}>{dark ? <Sun /> : <Moon />}</Button>
-                        {!development && <Button variant="ghost" size="icon-sm" aria-label="退出登录" onClick={() => void logout()}><LogOut /></Button>}
+                    </div>
+                    <div className="mt-3 flex items-center justify-between">
+                        <Button variant="ghost" size="sm" className="has-[>svg]:px-1" asChild><a href={frontUrl}><ExternalLink />返回前台</a></Button>
+                        <AdminLogoutButton />
                     </div>
                 </div>
             </aside>

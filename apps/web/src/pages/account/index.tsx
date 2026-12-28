@@ -1,5 +1,4 @@
 import { ChevronRight, Headset, LogOut, ShieldCheck } from "lucide-react";
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "@infinite-canvas/plugin-sdk/ui/badge";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -12,12 +11,7 @@ import { useLogout } from "../../hooks/use-logout";
 export default function AccountPage() {
     const user = useAuthStore((state) => state.user);
     const support = useSiteStore((state) => state.settings?.support_contact);
-    const logout = useLogout();
-    const [busy, setBusy] = useState(false);
-    const signOut = async () => {
-        setBusy(true);
-        await logout();
-    };
+    const { logout, busy } = useLogout();
     const row = "flex items-center gap-3 py-4 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
     return (
@@ -33,8 +27,13 @@ export default function AccountPage() {
                         {user?.is_admin ? <Badge variant="secondary">管理员</Badge> : null}
                     </p>
                     <p className="mt-1 break-all text-sm text-muted-foreground">{user?.email}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">使用邮箱验证码登录，无需设置密码。</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                        {development ? "退出后，可使用本机账号重新登录。" : "退出后，再次登录需验证邮箱。"}
+                    </p>
                 </div>
+                <Button variant="outline" className="shrink-0 hover:text-destructive sm:ml-auto" disabled={busy} onClick={() => void logout()}>
+                    <LogOut />{busy ? "正在退出…" : "退出登录"}
+                </Button>
             </section>
 
             <section className="mt-5 rounded-2xl border border-border bg-card p-4 sm:p-6">
@@ -67,17 +66,6 @@ export default function AccountPage() {
                     ) : null}
                 </ul>
             ) : null}
-
-            {!development && <section className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 sm:p-6">
-                <div>
-                    <h2 className="font-medium">退出登录</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">画布内容保存到云端后退出，下次需要重新验证邮箱。</p>
-                </div>
-                <Button variant="outline" className="hover:text-destructive" disabled={busy} onClick={() => void signOut()}>
-                    <LogOut />
-                    退出登录
-                </Button>
-            </section>}
         </div>
     );
 }

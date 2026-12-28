@@ -1,14 +1,36 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CircleAlert, LoaderCircle } from "lucide-react";
+import { CircleAlert, LoaderCircle, LogOut } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Label } from "@infinite-canvas/plugin-sdk/ui/label";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { JOB_ACTIVE, JOB_STAGES, ApiError, type AdminVideoJob } from "@infinite-canvas/yumu-client";
+import { JOB_ACTIVE, JOB_STAGES, ApiError, useAuthStore, type AdminVideoJob } from "@infinite-canvas/yumu-client";
 
 /** 客户创作界面的地址：后台固定部署在前台的 /admin/ 下。 */
 export const frontUrl = import.meta.env.BASE_URL.replace(/admin\/$/, "");
+
+export function AdminLogoutButton() {
+    const [busy, setBusy] = useState(false);
+    async function logout() {
+        setBusy(true);
+        try {
+            await useAuthStore.getState().logout();
+            toast.success("已退出管理后台", { position: "bottom-center" });
+        } catch {
+            if (useAuthStore.getState().user) toast.error("退出失败，请重试。");
+            else toast.warning("已在本机退出，未能确认服务器会话是否已注销。", { position: "bottom-center" });
+        } finally {
+            setBusy(false);
+        }
+    }
+    return (
+        <Button variant="ghost" size="sm" className="hover:text-destructive has-[>svg]:px-1" disabled={busy} onClick={logout} title="退出登录">
+            {busy ? <LoaderCircle className="animate-spin" /> : <LogOut />}
+            <span>退出<span className="max-[359px]:sr-only">登录</span></span>
+        </Button>
+    );
+}
 
 /** 管理列表的读取状态：读取条件变化后不再展示旧数据，刷新失败时保留上一次的结果。load 的引用需要保持稳定，条件变化时用 useCallback。 */
 export function useAdminList<T>(load: () => Promise<T>) {

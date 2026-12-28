@@ -3,7 +3,7 @@ import { ArrowLeft, LoaderCircle, Mail, ShieldCheck } from "lucide-react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { ApiError, api, mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
+import { ApiError, api, development, mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
 import { Brand } from "../../components/brand";
 import { ThemeToggle } from "../../components/theme-toggle";
 import headphones from "../home/headphones.webp";
@@ -43,11 +43,14 @@ export default function LoginPage({ register = false }: { register?: boolean }) 
     });
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        if (!busy) void run("login", () => useAuthStore.getState().login(email.trim(), code.trim()));
+        if (busy) return;
+        const auth = useAuthStore.getState();
+        void run("login", development ? auth.loginLocal : () => auth.login(email.trim(), code.trim()));
     };
 
     // 邮箱验证同时支持登录和注册，切换入口时保留原来的访问目标。
     if (user) return <Navigate to={state?.from ?? "/canvas"} replace />;
+    if (development && register) return <Navigate to="/login" replace state={state} />;
     return (
         <div className="relative isolate grid min-h-full grid-rows-[clamp(7rem,100svh_-_33rem,46svh)_1fr] sm:landscape:grid-cols-[1fr_max(41%,26rem)] sm:landscape:grid-rows-1">
             <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between p-4 lg:p-6">
@@ -72,10 +75,11 @@ export default function LoginPage({ register = false }: { register?: boolean }) 
                     <Brand variant="auth" />
                     <h1 className="mt-7 text-3xl font-semibold tracking-tight md:mt-12 [@media(max-height:40rem)]:sr-only">{register ? "创建账号" : "欢迎回来"}</h1>
                     <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                        {register ? "验证邮箱即可注册，已有账号将直接登录" : "使用邮箱验证码登录，新邮箱将自动注册"}
+                        {development ? "本机使用固定管理员账号，无需邮箱验证。" :
+                            register ? "验证邮箱即可注册，已有账号将直接登录" : "使用邮箱验证码登录，新邮箱将自动注册"}
                     </p>
                     <form onSubmit={submit} className="mt-8 text-left [@media(max-height:40rem)]:mt-4">
-                        <div className="relative">
+                        {!development && <div className="relative">
                             <Mail className={icon} />
                             <Input id="login-email" name="email" type="email" autoComplete="email" aria-label="邮箱" placeholder="请输入邮箱地址"
                                 className={field} pattern={emailPattern.source} required readOnly={!!busy} value={email}
@@ -85,8 +89,8 @@ export default function LoginPage({ register = false }: { register?: boolean }) 
                                     setCode("");
                                     setError("");
                                 }} />
-                        </div>
-                        <div className="relative mt-4">
+                        </div>}
+                        {!development && <div className="relative mt-4">
                             <ShieldCheck className={icon} />
                             <Input ref={codeInput} id="login-code" name="code" inputMode="numeric" autoComplete="one-time-code"
                                 aria-label="邮箱验证码" aria-describedby="login-hint" placeholder="6 位验证码" className={`${field} pr-30`}
@@ -96,23 +100,23 @@ export default function LoginPage({ register = false }: { register?: boolean }) 
                                 disabled={!emailPattern.test(email.trim()) || !!busy} onClick={sendCode}>
                                 {busy === "send" ? <><LoaderCircle className="animate-spin" />发送中</> : sent ? "重新发送" : "获取验证码"}
                             </Button>
-                        </div>
-                        <div id="login-hint" className="flex min-h-9 items-center px-3 text-[13px] leading-5 wrap-anywhere text-muted-foreground">
+                        </div>}
+                        {(!development || error) && <div id="login-hint" className="flex min-h-9 items-center px-3 text-[13px] leading-5 wrap-anywhere text-muted-foreground">
                             {error ? <p role="alert" className="text-destructive">{error}</p>
                                 : sent && <p role="status">{mockMode ? "演示模式不发送邮件，验证码为 123456。" : "验证码已发送，请查收邮件。"}</p>}
-                        </div>
+                        </div>}
                         <Button type="submit" className="h-12 w-full cursor-pointer rounded-full text-base font-semibold" disabled={!!busy}>
                             {busy === "login" && <LoaderCircle className="animate-spin" />}
-                            {register ? "注册并登录" : "登录"}
+                            {development ? "使用本机账号登录" : register ? "注册并登录" : "登录"}
                         </Button>
                     </form>
-                    <div className="mt-7 text-sm text-muted-foreground [@media(max-height:40rem)]:mt-4">
+                    {!development && <div className="mt-7 text-sm text-muted-foreground [@media(max-height:40rem)]:mt-4">
                         {register ? "已有账号？" : "还没有账号？"}
                         <Link to={register ? "/login" : "/register"} replace state={state}
                             className="ml-1 rounded-sm py-2 font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-2">
                             {register ? "立即登录" : "立即注册"}
                         </Link>
-                    </div>
+                    </div>}
                 </div>
             </section>
         </div>

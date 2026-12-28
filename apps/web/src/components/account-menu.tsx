@@ -13,12 +13,12 @@ import { useLogout } from "../hooks/use-logout";
 export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" }) {
     const user = useAuthStore((state) => state.user);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    const logout = useLogout();
+    const { logout, busy } = useLogout();
     const copy = useCopyText();
     const member = useSiteStore(state => state.member);
     const Badge = member?.badge === "皇冠" ? Crown : member?.badge === "星标" ? Star : Gem;
     const support = useSiteStore((state) => state.settings?.support_contact);
-    if (!user) return <Button asChild variant="ghost" className="rounded-full px-4 hover:bg-current/10 hover:text-inherit"><Link to="/login">注册 / 登录</Link></Button>;
+    if (!user) return <Button asChild variant="ghost" className="rounded-full px-4 hover:bg-current/10 hover:text-inherit"><Link to="/login">{development ? "登录" : "注册 / 登录"}</Link></Button>;
     const canvas = variant === "canvas";
     const itemClassName = cn(
         "flex cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-sm outline-none [&_svg]:size-4 [&_svg]:opacity-70",
@@ -32,17 +32,18 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                 <button
                     type="button"
                     aria-label="账户菜单"
-                    title={user.nickname || user.email}
+                    title="账户与退出登录"
                     data-canvas-shortcuts-ignore
                     className={cn(
-                        "grid size-8 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full text-sm font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                        canvas ? !user.avatar_url && "bg-primary text-primary-foreground" : "flex w-auto items-center gap-1 rounded-l-none px-2.5 hover:bg-current/10",
+                        "flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                        canvas ? "rounded-md px-1 hover:bg-black/5 dark:hover:bg-white/10" : "rounded-l-none px-2.5 hover:bg-current/10",
                     )}
                 >
                     {user.avatar_url
-                        ? <img src={user.avatar_url} alt="" className={canvas ? "size-full object-cover" : "size-5 rounded-full object-cover"} />
-                        : canvas ? (user.nickname || user.email).slice(0, 1).toUpperCase() : <User className="size-4" />}
-                    {!canvas && <ChevronDown className="size-3" />}
+                        ? <img src={user.avatar_url} alt="" className="size-5 rounded-full object-cover" />
+                        : <User className="size-4" />}
+                    <span className={canvas ? "hidden @5xl:inline" : "hidden lg:inline"}>账户</span>
+                    <ChevronDown className="size-3" />
                 </button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
@@ -78,10 +79,10 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                     {!canvas && support && <DropdownMenu.Item className={itemClassName} onSelect={() => void copy(support, "客服联系方式已复制")}>
                         <Headset />复制客服联系方式
                     </DropdownMenu.Item>}
-                    {!development && <DropdownMenu.Separator className="my-1 border-t border-current/15" />}
-                    {!development && <DropdownMenu.Item className={cn(itemClassName, "text-destructive")} onSelect={() => void logout()}>
-                        <LogOut />退出登录
-                    </DropdownMenu.Item>}
+                    <DropdownMenu.Separator className="my-1 border-t border-current/15" />
+                    <DropdownMenu.Item className={cn(itemClassName, "text-destructive")} disabled={busy} onSelect={() => void logout()}>
+                        <LogOut />{busy ? "正在退出…" : "退出登录"}
+                    </DropdownMenu.Item>
                 </DropdownMenu.Content>
             </DropdownMenu.Portal>
         </DropdownMenu.Root>

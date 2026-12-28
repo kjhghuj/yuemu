@@ -1,7 +1,7 @@
 import { ShieldX } from "lucide-react";
-import { createBrowserRouter, Link, Navigate, useLocation } from "react-router-dom";
+import { createBrowserRouter, Navigate, useLocation } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
-import { frontUrl } from "./components/admin-ui";
+import { AdminLogoutButton, frontUrl } from "./components/admin-ui";
 import { useAuthStore } from "@infinite-canvas/yumu-client";
 import AdminLayout from "./layouts/admin-layout";
 import CodesPage from "./pages/codes";
@@ -25,16 +25,16 @@ import UsersPage from "./pages/users";
 function RequireAdmin() {
     const user = useAuthStore((state) => state.user);
     const location = useLocation();
-    if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    if (!user) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}${location.hash}` }} />;
     if (!user.is_admin) {
         return (
             <div className="grid min-h-dvh place-items-center px-4 text-center">
                 <div>
                     <ShieldX className="mx-auto size-8 text-muted-foreground" aria-hidden />
                     <h1 className="mt-3 text-lg font-semibold">没有权限</h1>
-                    <p className="mt-1 text-sm text-muted-foreground">当前账号 {user.email} 不是管理员，无法进入管理后台。</p>
+                    <p className="mt-1 text-sm text-muted-foreground">当前账号 {user.email} 没有管理权限，请退出后使用管理员账号登录。</p>
                     <div className="mt-5 flex justify-center gap-2">
-                        <Button variant="outline" asChild><Link to="/login" state={{ from: location.pathname }}>切换账号</Link></Button>
+                        <AdminLogoutButton />
                         <Button asChild><a href={frontUrl}>返回悦目助手</a></Button>
                     </div>
                 </div>
