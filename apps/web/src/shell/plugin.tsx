@@ -1,8 +1,7 @@
-// 画布顶栏的站点导航、余额与账户菜单。创作画布沿用上游的画布与独立顶栏，
-// 这些内容通过官方扩展点挂进画布顶栏，画布页不再单独叠一条应用顶栏。
+// 站点导航由 AppLayout 提供，画布工具栏只保留项目操作。
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Sparkles } from "lucide-react";
+import { PanelsTopLeft } from "lucide-react";
 import { toast } from "sonner";
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -10,12 +9,8 @@ import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { quickFlow } from "canvas-plugin-yumu-ecommerce/lib/quick";
 import { contribute, definePlugin, type PluginApplicationActions } from "@infinite-canvas/plugin-sdk";
 import { applicationActions } from "@infinite-canvas/plugin-sdk/builtin";
-import { AccountMenu } from "../components/account-menu";
-import { Brand } from "../components/brand";
-import { MainNav } from "../components/main-nav";
-import { WalletBadge } from "../components/wallet-badge";
 
-function CanvasNav({ scope }: { scope: ScopeBinding }) {
+function SimpleModeButton({ scope }: { scope: ScopeBinding }) {
     const navigate = useNavigate();
     const [switching, setSwitching] = useState(false);
     async function openSimple() {
@@ -39,29 +34,18 @@ function CanvasNav({ scope }: { scope: ScopeBinding }) {
         }
     }
     return (
-        <div className="flex shrink-0 items-center gap-1 @3xl:gap-3">
-            <div className="hidden @md:contents"><Brand variant="canvas" /></div>
-            <MainNav variant="canvas" />
-            <Button variant="ghost" size="sm" disabled={switching} onClick={() => void openSimple()}
-                className="px-1 text-xs text-inherit hover:bg-black/5 hover:text-inherit has-[>svg]:px-1 dark:hover:bg-white/10 @md:text-sm @md:has-[>svg]:px-2">
-                <Sparkles className="hidden @md:block" />简单模式
-            </Button>
-            <span aria-hidden className="mx-1 hidden h-4 w-px shrink-0 bg-current/15 @xl:block" />
-        </div>
+        <Button variant="ghost" size="sm" disabled={switching} onClick={() => void openSimple()} title="切换当前项目到简单模式"
+            className="text-inherit hover:bg-black/5 hover:text-inherit has-[>svg]:px-2 dark:hover:bg-white/10">
+            <PanelsTopLeft />简单模式
+        </Button>
     );
 }
 
 const actions: PluginApplicationActions = {
     transform: ({ target, items }) => {
         if (target.variant !== "canvas") return [...items];
-        if (target.region === "canvas-leading") {
-            return [{ id: "yumu-shell:nav", type: "content", title: "悦目助手导航", content: <CanvasNav scope={target.canvasScope!} /> }, ...items];
-        }
-        return [
-            ...items,
-            { id: "yumu-shell:wallet", type: "content", title: "账户余额", content: <WalletBadge variant="canvas" /> },
-            { id: "yumu-shell:account", type: "content", title: "账户菜单", content: <AccountMenu variant="canvas" /> },
-        ];
+        if (target.region === "status") return items.filter(item => item.id !== "builtin:theme");
+        return [...items, { id: "yumu-shell:simple", type: "content", title: "简单模式", content: <SimpleModeButton scope={target.canvasScope!} /> }];
     },
 };
 

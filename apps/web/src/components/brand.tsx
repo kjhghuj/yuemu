@@ -3,8 +3,8 @@ import { Link } from "react-router-dom";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { useSiteStore } from "@infinite-canvas/yumu-client";
 
-/** 站点标识：后台配置了 Logo 时使用 Logo，否则使用品牌图标。画布顶栏里要给项目名称让出宽度，窄一档才显示文字。 */
-export function Brand({ variant = "bar" }: { variant?: "bar" | "canvas" | "home" | "auth" }) {
+/** 站点标识：后台配置了 Logo 时使用 Logo，否则使用品牌图标。 */
+export function Brand({ variant = "bar" }: { variant?: "bar" | "home" | "auth" }) {
     const logo = useSiteStore((state) => state.settings?.logo_url);
     const home = variant === "home";
     const auth = variant === "auth";
@@ -17,7 +17,6 @@ export function Brand({ variant = "bar" }: { variant?: "bar" | "canvas" | "home"
                 "inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md text-base font-medium tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                 home && "text-lg font-semibold tracking-normal",
                 auth && "gap-3 text-2xl font-semibold tracking-normal",
-                variant === "canvas" && "px-1.5 py-1 transition hover:bg-black/5 dark:hover:bg-white/10",
             )}
         >
             {logo ? (
@@ -29,7 +28,6 @@ export function Brand({ variant = "bar" }: { variant?: "bar" | "canvas" | "home"
             )}
             <span className={cn(
                 variant === "bar" && "hidden min-[420px]:inline",
-                variant === "canvas" && "hidden @5xl:inline",
                 home && "hidden min-[374px]:inline",
             )}>悦目助手</span>
         </Link>

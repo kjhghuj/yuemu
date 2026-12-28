@@ -26,7 +26,7 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
     );
     return (
         <>
-            {!canvas && <Link to="/membership" className="hidden max-w-40 items-center gap-1 px-2 text-xs xl:flex"><Badge className="size-3.5" style={{color:member?.color}} /><span className="truncate">{member ? member.name + " · 续费" : "开通会员"}</span></Link>}
+            <Link to="/membership" target={canvas ? "_blank" : undefined} rel="noopener" className="hidden max-w-40 items-center gap-1 px-2 text-xs xl:flex"><Badge className="size-3.5" style={{color:member?.color}} /><span className="truncate">{member ? member.name + " · 续费" : "开通会员"}</span></Link>
         <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
                 <button
@@ -34,15 +34,12 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                     aria-label="账户菜单"
                     title="账户与退出登录"
                     data-canvas-shortcuts-ignore
-                    className={cn(
-                        "flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                        canvas ? "rounded-md px-1 hover:bg-black/5 dark:hover:bg-white/10" : "rounded-l-none px-2.5 hover:bg-current/10",
-                    )}
+                    className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-r-full px-2.5 text-sm font-medium whitespace-nowrap outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                     {user.avatar_url
                         ? <img src={user.avatar_url} alt="" className="size-5 rounded-full object-cover" />
                         : <User className="size-4" />}
-                    <span className={canvas ? "hidden @5xl:inline" : "hidden lg:inline"}>账户</span>
+                    <span className="hidden lg:inline">账户</span>
                     <ChevronDown className="size-3" />
                 </button>
             </DropdownMenu.Trigger>
@@ -61,9 +58,9 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                     <DropdownMenu.Item asChild className={itemClassName}>
                         <Link to="/membership" target={canvas ? "_blank" : undefined} rel="noopener"><Badge style={{color:member?.color}} />{member ? member.name + " · 续费" : "开通会员"}</Link>
                     </DropdownMenu.Item>
-                    {!canvas && <DropdownMenu.Item className={itemClassName} onSelect={() => void copy(user.id, "账号 ID 已复制")}>
+                    <DropdownMenu.Item className={itemClassName} onSelect={() => void copy(user.id, "账号 ID 已复制")}>
                         <Copy /><span className="truncate" title={user.id}>ID {user.id}</span>
-                    </DropdownMenu.Item>}
+                    </DropdownMenu.Item>
                     <DropdownMenu.Separator className="my-1 border-t border-current/15" />
                     <DropdownMenu.Item asChild className={itemClassName}>
                         <Link to="/account"><User />个人中心</Link>
@@ -76,7 +73,7 @@ export function AccountMenu({ variant = "bar" }: { variant?: "bar" | "canvas" })
                             <a href={`${import.meta.env.BASE_URL}admin/`}><ShieldCheck />管理后台</a>
                         </DropdownMenu.Item>
                     ) : null}
-                    {!canvas && support && <DropdownMenu.Item className={itemClassName} onSelect={() => void copy(support, "客服联系方式已复制")}>
+                    {support && <DropdownMenu.Item className={itemClassName} onSelect={() => void copy(support, "客服联系方式已复制")}>
                         <Headset />复制客服联系方式
                     </DropdownMenu.Item>}
                     <DropdownMenu.Separator className="my-1 border-t border-current/15" />

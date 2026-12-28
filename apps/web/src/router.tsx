@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { createBrowserRouter, Navigate, Outlet, useLocation } from "react-router-dom";
+import { createBrowserRouter, Navigate, useLocation } from "react-router-dom";
 import { useAuthStore, useWalletStore } from "@infinite-canvas/yumu-client";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import AppLayout from "./layouts/app-layout";
@@ -57,14 +57,10 @@ export const router = createBrowserRouter([
         ],
     },
     {
-        // 创作画布占满整屏，导航、余额与头像通过扩展点挂在画布顶栏。
-        element: <RequireAuth><div className="h-dvh overflow-hidden bg-background text-foreground"><Outlet /></div></RequireAuth>,
-        children: [{ path: "/canvas/:id", element: <CanvasEntry /> }],
-    },
-    {
         element: <RequireAuth><AppLayout /></RequireAuth>,
         children: [
             { path: "/canvas", element: <ProjectsPage /> },
+            { path: "/canvas/:id", element: <CanvasEntry /> },
             { path: "/quick", element: <NewQuickProject /> },
             { path: "/quick/:id", element: <QuickPage /> },
             { path: "/product-images", element: <ProductImages /> },

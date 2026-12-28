@@ -1,7 +1,9 @@
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
-import { Link, Outlet, useLocation, useNavigationType } from "react-router-dom";
+import { Link, Outlet, useLocation, useMatch, useNavigationType } from "react-router-dom";
+import { canvasThemes } from "@workbench/lib/canvas-theme";
+import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
 import { AccountMenu } from "../components/account-menu";
@@ -14,11 +16,13 @@ import { useCompactLayout } from "../hooks/use-compact-layout";
 
 const scrollPositions = new Map<string, number>();
 
-/** 登录和注册页保留站点公告，隐藏业务导航。创作画布不经过这里。 */
+/** 画布沿用站点导航，编辑器独立管理视口和滚动。 */
 export default function AppLayout({ hideHeader = false }: { hideHeader?: boolean }) {
     const { pathname, key } = useLocation();
     const navigation = useNavigationType();
     const home = pathname === "/";
+    const canvas = !!useMatch("/canvas/:id");
+    const theme = canvasThemes[useThemeStore(s => s.theme)];
     const mobileStudio = useCompactLayout() && pathname.startsWith("/quick/");
     const shell = useRef<HTMLDivElement>(null);
     const main = useRef<HTMLElement>(null);
@@ -72,23 +76,27 @@ export default function AppLayout({ hideHeader = false }: { hideHeader?: boolean
             home ? "overflow-y-auto" : "flex flex-col",
         )}>
             {home && notices}
-            {!hideHeader && <header className={cn(
+            {!hideHeader && <header data-canvas-shortcuts-ignore
+                style={canvas ? { background: theme.node.panel, color: theme.node.text, borderColor: theme.node.stroke } : undefined}
+                className={cn(
                 "grid shrink-0 grid-cols-[auto_auto_1fr] items-center justify-items-start gap-2 px-3 sm:px-6 md:grid-cols-[1fr_auto_1fr]",
+                canvas && "border-b lg:px-8",
                 home ? "relative z-10 -mb-18 h-18 bg-linear-to-b from-black/30 to-transparent text-white lg:px-8 [&_button]:text-white [&_button:hover]:bg-white/10 [&_button:hover]:text-white [&_[aria-current]]:text-white" : "h-14",
             )}>
-                <Brand variant={home ? "home" : "bar"} />
+                <Brand variant={home || canvas ? "home" : "bar"} />
                 <MainNav />
                 <div className="flex items-center justify-self-end gap-0.5 sm:gap-1">
                     <ThemeToggle />
                     <Notifications />
                     <div className="flex items-center divide-x divide-current/15 rounded-full border border-current/15 bg-current/5 backdrop-blur-lg">
                         <WalletBadge />
-                        <AccountMenu />
+                        <AccountMenu variant={canvas ? "canvas" : "bar"} />
                     </div>
                 </div>
             </header>}
-            {!home && notices}
-            <main ref={main} className={home ? undefined : "min-h-0 flex-1 overflow-y-auto"}><Outlet /></main>
+            {!home && !canvas && notices}
+            {canvas ? <div className="min-h-0 flex-1 overflow-hidden [&>main]:p-0"><Outlet /></div>
+                : <main ref={main} className={home ? undefined : "min-h-0 flex-1 overflow-y-auto"}><Outlet /></main>}
         </div>
     );
 }
