@@ -1,9 +1,11 @@
-import { Clapperboard, Film, FolderClosed, Images, ImagePlus, ReceiptText, Shirt, SlidersHorizontal, Smartphone, Sofa, Sparkles, Upload } from "lucide-react";
+import { Shirt, SlidersHorizontal, Smartphone, Sofa, Sparkles, Upload } from "lucide-react";
 import { api, formatFen, useAuthStore, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useVideoProjects } from "../../hooks/use-video-projects";
 import { useCompactLayout } from "../../hooks/use-compact-layout";
-import dusk from "./dusk.svg?url";
+import { Sky } from "./sky";
+import headline from "./title.webp";
+import tools from "./tools.webp";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -22,10 +24,10 @@ const scenes = [
 ];
 
 const shortcuts = [
-    { to: "/canvas", title: "我的项目", icon: FolderClosed, color: "from-amber-100 to-orange-400" },
-    { to: "/assets", title: "我的素材", icon: Images, color: "from-sky-100 to-indigo-400" },
-    { to: "/history", title: "历史作品", icon: Film, color: "from-pink-100 to-rose-400" },
-    { to: "#price", title: "查看价格", icon: ReceiptText, color: "from-teal-100 to-teal-500" },
+    { to: "/canvas", title: "我的项目", position: "100% 0" },
+    { to: "/assets", title: "我的素材", position: "0 100%" },
+    { to: "/history", title: "历史作品", position: "50% 100%" },
+    { to: "#price", title: "查看价格", position: "100% 100%" },
 ];
 
 function Section({ id, title, description, children }: { id?: string; title: string; description: string; children: ReactNode }) {
@@ -37,6 +39,10 @@ function Section({ id, title, description, children }: { id?: string; title: str
         </section>
     );
 }
+
+const tile = "group flex cursor-pointer items-center rounded-2xl border border-[#15162e]/15 bg-white/85 text-[#15162e] transition-colors hover:border-[#15162e]/30 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-white/20 dark:bg-[#0c0d20]/75 dark:text-white dark:hover:border-white/45 dark:hover:bg-[#282742]/80";
+const action = `${tile} h-32 flex-col justify-center gap-2 text-base font-semibold lg:row-span-2 lg:h-42`;
+const illustration = "shrink-0 bg-[length:300%_200%] bg-no-repeat motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:-rotate-6 motion-safe:group-hover:scale-110";
 
 export default function HomePage() {
     const compact = useCompactLayout();
@@ -55,33 +61,33 @@ export default function HomePage() {
     const price = options?.priced_resolutions.includes("720p")
         ? model?.prices[model.unit === "call" ? "call" : "720p"] : undefined;
     const quote = [["视频时长", "20 秒"], ["生成单价", price == null ? "以生成前报价为准" : formatFen(price) + (perCall ? " / 次" : " / 秒")]];
-    const tile = "group flex items-center rounded-2xl border border-white/20 bg-black/45 backdrop-blur-lg transition hover:border-white/45 hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2";
     const createLabel = <>
-        <Clapperboard className="size-8! transition-transform group-hover:-rotate-6" />
+        <span aria-hidden className={`${illustration} size-[72px] lg:size-24`} style={{ backgroundImage: `url(${tools})` }} />
         {creating ? "正在创建…" : "视频快速创作"}
     </>;
     return (
         <>
-            <section className="relative isolate bg-[#211b2b] text-white">
-                <img alt="" src={dusk} className="absolute inset-0 -z-20 size-full object-cover" />
-                <div className="absolute inset-0 -z-10 bg-gradient-to-t from-background via-black/25 via-15% to-black/30" />
-                <div className="mx-auto max-w-[1248px] px-4 pb-12 sm:px-6">
-                    <div className="flex h-[320px] flex-col items-center justify-center gap-5 pt-14 text-center drop-shadow-[0_2px_10px_#361728] sm:h-[360px] [@media(orientation:landscape)_and_(max-height:500px)]:h-auto [@media(orientation:landscape)_and_(max-height:500px)]:py-20">
-                        <h1 className="text-[clamp(2rem,5vw,4rem)] font-semibold tracking-wider" style={{ fontFamily: 'STKaiti, KaiTi, "Noto Serif SC", serif' }}>让商品成为主角</h1>
-                        <p className="text-sm tracking-wide text-white/90">用商品实拍图制作封面、副图、详情图和短片</p>
+            <section className="relative isolate text-white">
+                <div className="mx-auto flex max-w-[1248px] flex-col px-4 pb-9 sm:px-6 lg:pb-11">
+                    <div className="flex h-[280px] flex-col items-center justify-center pt-14 text-center sm:h-[320px] lg:h-[clamp(320px,39svh,410px)]">
+                        <h1 className="w-[min(80vw,510px)] sm:max-lg:w-[min(62vw,460px)]">
+                            <img alt="让商品成为主角" src={headline} width="1248" height="416" className="-my-[4%] w-full drop-shadow-lg" />
+                        </h1>
+                        <p className="text-[13px] tracking-wide text-white/90 text-shadow-md sm:text-base">用商品实拍图，创作电商短片、封面和详情图</p>
                     </div>
+                    <Sky />
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                        <Button variant="ghost" disabled={(!!user && !ready && !error) || creating}
-                            className={`${tile} h-32 flex-col justify-center gap-3 text-base hover:text-white lg:row-span-2 lg:h-40`}
+                        <Button disabled={(!!user && !ready && !error) || creating} className={action}
                             asChild={!user || !!error} onClick={user && !error ? () => void create("quick") : undefined}>
                             {!user || error ? <Link to="/quick">{createLabel}</Link> : createLabel}
                         </Button>
-                        <Link to="/product-images" className={`${tile} h-32 flex-col justify-center gap-3 font-medium lg:row-span-2 lg:h-40`}>
-                            <ImagePlus className="size-8 transition-transform group-hover:rotate-6" />电商作图
+                        <Link to="/product-images" className={action}>
+                            <span aria-hidden className={`${illustration} size-[72px] lg:size-24`} style={{ backgroundImage: `url(${tools})`, backgroundPosition: "50% 0" }} />
+                            电商作图
                         </Link>
-                        {shortcuts.map(({ to, title, icon: Icon, color }) => {
-                            const content = <>{title}<span className={`grid size-9 rotate-6 place-items-center rounded-lg bg-gradient-to-br ${color} text-black/65 shadow-lg transition-transform group-hover:rotate-0 sm:size-11`}><Icon className="size-5 sm:size-6" /></span></>;
-                            const className = `${tile} min-h-[74px] justify-between gap-1 px-2 min-[400px]:px-4 text-sm font-medium sm:px-8`;
+                        {shortcuts.map(({ to, title, position }) => {
+                            const content = <>{title}<span aria-hidden className={`${illustration} size-10 sm:size-12`} style={{ backgroundImage: `url(${tools})`, backgroundPosition: position }} /></>;
+                            const className = `${tile} h-16 justify-between gap-1 px-3 text-sm font-medium sm:px-7 lg:h-[78px] lg:text-[15px]`;
                             return to === "#price" ? <a key={to} href={to} className={className}>{content}</a>
                                 : <Link key={to} to={compact && to === "/canvas" ? "/quick" : to} className={className}>{content}</Link>;
                         })}
