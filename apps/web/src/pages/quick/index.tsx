@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, PanelsTopLeft } from "lucide-react";
 import { toast } from "sonner";
@@ -18,8 +18,30 @@ import { QuickView } from "canvas-plugin-yumu-ecommerce/components/node-frame";
 import { referenceVideo, productImages, generator, review } from "canvas-plugin-yumu-ecommerce/nodes/index";
 import { useReuseOutput } from "../../hooks/use-reuse-output";
 import { useCompactLayout } from "../../hooks/use-compact-layout";
+import { useVideoProjects } from "../../hooks/use-video-projects";
 import { HistoryPreview, HistoryRail, type RecordItem } from "./history";
-import { ErrorView } from "../../components/state-views";
+import { ErrorView, LoadingView, StateView } from "../../components/state-views";
+
+export function NewQuickProject() {
+    const hydrated = useCanvasStore(s => s.hydrated);
+    const error = useCanvasStore(s => s.loadError);
+    const { scope, create } = useVideoProjects();
+    const started = useRef(false);
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        if (!hydrated || error || !scope || scope.signal.aborted || started.current) return;
+        started.current = true;
+        void create("quick", true).then(id => {
+            if (!id && !scope.signal.aborted) setFailed(true);
+        });
+    }, [hydrated, error, scope, create]);
+    if (error) return <ErrorView message="暂时无法读取创作项目" onRetry={() => void useCanvasStore.getState().load()} />;
+    if (failed) return <StateView>
+        <p role="alert">新项目未能保存，请先到「我的项目」检查是否已创建。</p>
+        <Button asChild variant="outline"><Link to="/canvas">返回我的项目</Link></Button>
+    </StateView>;
+    return <LoadingView label="正在新建项目…" />;
+}
 
 export default function QuickPage() {
     const error = useCanvasStore(s => s.loadError);

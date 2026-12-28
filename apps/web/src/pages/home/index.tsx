@@ -3,11 +3,8 @@ import { Link } from "react-router-dom";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Copy, SlidersHorizontal, Sparkles, Upload } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@infinite-canvas/plugin-sdk/ui/dialog";
-import { api, formatFen, useAuthStore, type VideoOptions } from "@infinite-canvas/yumu-client";
+import { api, formatFen, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { useCopyText } from "@workbench/hooks/use-copy-text";
-import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
-import { useCompactLayout } from "../../hooks/use-compact-layout";
-import { useVideoProjects } from "../../hooks/use-video-projects";
 import { Sky } from "./sky";
 import headline from "./title.webp";
 import tools from "./tools.webp";
@@ -131,15 +128,6 @@ const action = `${tile} h-32 flex-col justify-center gap-2 text-base font-semibo
 const illustration = "shrink-0 bg-[length:300%_200%] bg-no-repeat motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:-rotate-6 motion-safe:group-hover:scale-110";
 
 export default function HomePage() {
-    const compact = useCompactLayout();
-    const user = useAuthStore((state) => state.user);
-    const ready = useCanvasStore((state) => state.hydrated);
-    const error = useCanvasStore((state) => state.loadError);
-    const { create, creating } = useVideoProjects();
-    const createLabel = <>
-        <span aria-hidden className={`${illustration} size-[72px] lg:size-24`} style={{ backgroundImage: `url(${tools})` }} />
-        {creating ? "正在创建…" : "视频快速创作"}
-    </>;
     return (
         <>
             <section className="relative isolate text-white">
@@ -152,10 +140,10 @@ export default function HomePage() {
                     </div>
                     <Sky />
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                        <Button disabled={(!!user && !ready && !error) || creating} className={action}
-                            asChild={!user || !!error} onClick={user && !error ? () => void create("quick") : undefined}>
-                            {!user || error ? <Link to="/quick">{createLabel}</Link> : createLabel}
-                        </Button>
+                        <Link to="/quick" className={action}>
+                            <span aria-hidden className={`${illustration} size-[72px] lg:size-24`} style={{ backgroundImage: `url(${tools})` }} />
+                            视频快速创作
+                        </Link>
                         <Link to="/product-images" className={action}>
                             <span aria-hidden className={`${illustration} size-[72px] lg:size-24`} style={{ backgroundImage: `url(${tools})`, backgroundPosition: "50% 0" }} />
                             电商作图
@@ -164,7 +152,7 @@ export default function HomePage() {
                             const content = <>{title}<span aria-hidden className={`${illustration} size-10 sm:size-12`} style={{ backgroundImage: `url(${tools})`, backgroundPosition: position }} /></>;
                             const className = `${tile} h-16 justify-between gap-1 px-3 text-sm font-medium sm:px-7 lg:h-[78px] lg:text-[15px]`;
                             return to === "#price" ? <a key={to} href={to} className={className}>{content}</a>
-                                : <Link key={to} to={compact && to === "/canvas" ? "/quick" : to} className={className}>{content}</Link>;
+                                : <Link key={to} to={to} className={className}>{content}</Link>;
                         })}
                     </div>
                 </div>

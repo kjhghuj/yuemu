@@ -17,13 +17,13 @@ export function useCanvasProjectActions(viewKey: string, parentSignal?: AbortSig
         console.error("[canvas] project action", error);
         if (!binding.signal.aborted && !(error instanceof PluginError && ["PLUGIN_INACTIVE", "PLUGIN_SCOPE_CLOSED", "PLUGIN_PROJECT_CHANGED"].includes(error.code))) toast.error(text, workbenchMessageOptions.error);
     }, []);
-    const createProject = useCallback(async (title: string) => {
+    const createProject = useCallback(async (...args: Parameters<typeof createCanvasProject>) => {
         if (!scope || scope.signal.aborted || pending.current?.scope === scope) return null;
         const request = { scope };
         pending.current = request;
         setCreatingScope(scope);
         try {
-            const projectId = await createCanvasProject(title);
+            const projectId = await createCanvasProject(...args);
             return scope.signal.aborted ? null : projectId;
         } catch (error) {
             reportFailure(error, scope, "暂时无法保存画布，请重试。");

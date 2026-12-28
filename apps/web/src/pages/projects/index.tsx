@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { quickFlow } from "canvas-plugin-yumu-ecommerce/lib/quick";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ArrowDownWideNarrow, Check, EllipsisVertical, Grid3X3, Images, List, LoaderCircle, Minus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useAsset, usablePreviewUrl } from "canvas-plugin-yumu-ecommerce/lib/assets";
@@ -10,6 +10,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { formatTime } from "@infinite-canvas/yumu-client";
 import { useVideoProjects } from "../../hooks/use-video-projects";
+import { useCompactLayout } from "../../hooks/use-compact-layout";
 import { useCanvasStore, type CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
 import { TYPES } from "canvas-plugin-yumu-ecommerce/lib/types";
 import { ErrorView, LoadingView, StateView } from "../../components/state-views";
@@ -28,8 +29,8 @@ function ProjectCard({ project, onRename, onDelete, list }: ProjectCardProps) {
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(project.title);
     const [failed, setFailed] = useState("");
-    const quick = useLocation().pathname === "/quick";
-    const simple = quick && quickFlow(project.nodes, project.connections);
+    const compact = useCompactLayout();
+    const simple = compact && quickFlow(project.nodes, project.connections);
     const title = project.title || "未命名项目";
     const groups = project.nodes.filter(node => node.type === TYPES.generator).length;
     const image = project.nodes.filter(node => node.type === TYPES.productImages)
@@ -69,7 +70,7 @@ function ProjectCard({ project, onRename, onDelete, list }: ProjectCardProps) {
                     </form>
                 ) : (
                     <div className="flex items-center justify-between gap-1">
-                        <h2 className="truncate text-sm font-semibold">{title}{quick && !simple && <small className="ml-2 text-muted-foreground">专业画布</small>}</h2>
+                        <h2 className="truncate text-sm font-semibold">{title}{compact && !simple && <small className="ml-2 text-muted-foreground">专业画布</small>}</h2>
                         <DropdownMenu.Root>
                             <DropdownMenu.Trigger asChild>
                                 <Button ref={trigger} size="icon-sm" variant="ghost" disabled={pending} aria-label={`${title}的更多操作`}
@@ -99,7 +100,7 @@ function ProjectCard({ project, onRename, onDelete, list }: ProjectCardProps) {
 }
 
 export default function ProjectsPage() {
-    const quick = useLocation().pathname === "/quick";
+    const compact = useCompactLayout();
     const hydrated = useCanvasStore((state) => state.hydrated);
     const loadError = useCanvasStore((state) => state.loadError);
     const load = useCanvasStore((state) => state.load);
@@ -131,7 +132,7 @@ export default function ProjectsPage() {
     return (
         <div className="mx-auto w-full max-w-[1476px] px-4 py-8 sm:px-6">
             <header className="mb-4 flex flex-wrap items-center justify-between gap-4 sm:mb-10">
-                <h1 className="text-lg font-semibold">{quick ? "快速创作" : "我的项目"}</h1>
+                <h1 className="text-lg font-semibold">我的项目</h1>
                 <div className="flex flex-wrap items-center gap-2">
                     {!list && <div className="flex h-10 items-center rounded-full border bg-card px-1">
                         <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label="缩小卡片" disabled={size === 0} onClick={() => setSize(size - 1)}><Minus /></Button>
@@ -166,7 +167,7 @@ export default function ProjectsPage() {
                                 aria-pressed={list === Boolean(index)} onClick={() => setList(Boolean(index))}><Icon /></Button>
                         ))}
                     </div>
-                    <Button className="h-10 rounded-full px-5" disabled={!hydrated || creating} aria-busy={creating} onClick={() => void create(quick ? "quick" : "canvas")}>
+                    <Button className="h-10 rounded-full px-5" disabled={!hydrated || creating} aria-busy={creating} onClick={() => void create(compact ? "quick" : "canvas")}>
                         {creating ? <LoaderCircle className="animate-spin" /> : <Plus />}新建
                     </Button>
                 </div>
@@ -177,7 +178,7 @@ export default function ProjectsPage() {
                 <StateView><p>没有匹配的项目</p><Button variant="ghost" onClick={() => setSearch("")}>清空搜索</Button></StateView>
             ) : (
                 <div className={list ? "grid gap-3" : `grid gap-4 ${mobileColumns} ${columns}`}>
-                    {!query && <button type="button" disabled={creating} onClick={() => void create(quick ? "quick" : "canvas")}
+                    {!query && <button type="button" disabled={creating} onClick={() => void create(compact ? "quick" : "canvas")}
                         className={`flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-foreground/25 bg-card text-sm text-muted-foreground transition-colors hover:border-foreground/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring ${list ? "py-5" : "min-h-44 flex-col"}`}>
                         {creating ? <LoaderCircle className="size-5 animate-spin" /> : <Plus className="size-5" strokeWidth={1.5} />}新建项目
                     </button>}

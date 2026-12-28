@@ -14,14 +14,11 @@ const destinations = [
 export function MainNav({ variant = "bar" }: { variant?: "bar" | "canvas" }) {
     const { pathname } = useLocation();
     const home = { to: "/", title: "首页", icon: House };
-    const quick = { to: "/quick", title: "快速创作", icon: Sparkles };
+    const quick = { to: "/quick", title: pathname.startsWith("/quick/") ? "新建快速创作" : "快速创作", icon: Sparkles };
     const compact = useCompactLayout();
-    const pages = compact && variant !== "canvas"
-        ? destinations.map(link => link.to === "/canvas" ? { ...link, title: "专业画布" } : link)
-        : destinations;
     const drawing = { to: "/product-images", title: "电商作图", icon: ImagePlus };
-    const links = variant === "canvas" ? pages : [pathname === "/" && !compact ? home : quick, drawing, ...pages];
-    const items = (variant === "canvas" ? pages : [home, quick, drawing, ...pages]).map(({ icon: Icon, ...link }) => ({
+    const links = variant === "canvas" ? destinations : [pathname === "/" && !compact ? home : quick, drawing, ...destinations];
+    const items = (variant === "canvas" ? destinations : [home, quick, drawing, ...destinations]).map(({ icon: Icon, ...link }) => ({
         id: link.to,
         to: link.to,
         title: link.title,
