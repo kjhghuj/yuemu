@@ -5,10 +5,10 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
-import { api, useAuthStore, development, loadRouting, formatFen, type DirectorTurn, type VideoOptions } from "@infinite-canvas/yumu-client";
+import { api, useAuthStore, development, loadRouting, formatFen, JOB_ACTIVE, type DirectorTurn, type VideoOptions } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput, startJob, withImageNotes } from "../lib/generation";
 import { videoSpecs } from "../lib/video-choices";
-import { enableJobSound } from "../lib/jobs";
+import { enableJobSound, type useJob } from "../lib/jobs";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { useAsset } from "../lib/assets";
@@ -20,10 +20,9 @@ import { AnalysisDetail } from "./analysis-progress";
 import { DirectorSettings } from "./director-settings";
 import { NodeEditor, primaryAction, QuickView } from "./node-frame";
 
-export function DirectorPopover({ ctx, children, jobActive = false, openPlan }: {
+export function DirectorPopover({ ctx, children, openPlan }: {
     ctx: CanvasNodeContext;
     children: ReactElement;
-    jobActive?: boolean;
     openPlan?: Ref<() => void>;
 }) {
     const [open, setOpen] = useState<"chat" | "plan" | null>(null);
@@ -42,7 +41,7 @@ export function DirectorPopover({ ctx, children, jobActive = false, openPlan }: 
             {/* 锚点在触发器之后挂载，避免 Radix 首次渲染时用临时按钮锚点覆盖节点位置。 */}
             <PopoverAnchor className="pointer-events-none absolute inset-0" />
             {open && request && <DirectorConversation key={context + (read<GeneratorData>(ctx.node).openReview ?? "")} ctx={ctx} request={request} context={context}
-                initialTab={open} jobActive={jobActive} onClose={() => setOpen(null)} />}
+                initialTab={open} onClose={() => setOpen(null)} />}
         </Popover>
     );
 }
@@ -85,12 +84,12 @@ type Unsent = {
 };
 const unsent = new Map<string, Unsent>();
 
-export function DirectorConversation({ ctx, openPlan, onClose, request, context, jobActive, initialTab }: {
+export function DirectorConversation({ ctx, openPlan, onClose, request, context, generation, initialTab }: {
     initialTab: "chat" | "plan";
     ctx: CanvasNodeContext;
     request: ReturnType<typeof generationInput>;
     context: string;
-    jobActive?: boolean;
+    generation?: ReturnType<typeof useJob>;
     onClose?: () => void;
     openPlan?: Ref<() => void>;
 }) {
@@ -140,6 +139,8 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const settingsVersion = useRef(0);
     const assetReady = !!request.video_asset_id && request.image_asset_ids.length > 0;
     const retry = !!data.pendingPreviewId && !!data.pendingKey && !!data.pendingQuoteId;
+    const job = generation?.job;
+    const jobActive = !!generation && !retry && (!job || JOB_ACTIVE.includes(job.status));
     const questions = draft.messages.at(-1)?.questions ?? [];
     const stale = saved && Object.keys(answers).length && (saved.context !== context
         || JSON.stringify(saved.questions) !== JSON.stringify(questions)) ? saved : undefined;
@@ -273,7 +274,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
             signal.throwIfAborted();
             if (action === "submit" && retry) {
                 await startJob(ctx);
-                setNotice(quick ? "已确认提交，请在历史成片查看进度。" : "已确认提交，可在结果节点查看进度。");
+                if (!quick) setNotice("已确认提交，可在结果节点查看进度。");
                 return;
             }
             const current = generationInput(ctx);
@@ -294,7 +295,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                 }
                 if (!quote.can_generate) throw new Error(`余额不足，当前可用 ${formatFen(quote.available_balance_fen)}，请先充值。`);
                 await startJob(ctx, ctx.node.id, quote, draft);
-                setNotice(quick ? "已提交，请在历史成片查看进度。" : "已提交到后台，进度见结果节点。可以继续制作下一条视频。");
+                if (!quick) setNotice("已提交到后台，进度见结果节点。可以继续制作下一条视频。");
                 return;
             }
             if (action === "next") {
@@ -390,11 +391,22 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     }
 
     const designLabel = modelChanged ? "保留原稿并重新核价" : draft.edits ? (draft.restored && quick ? "确认方案并重新核价" : "保存修改并重新核价")
-        : submitted ? "已提交 · 重新核价"
+        : submitted ? (quick ? "按此方案再做一条" : "已提交 · 重新核价")
         : !quick ? "生成提示词"
         : data.director?.preview || data.director?.restored ? "按新设置重新分镜" : "设计视频";
-    const actions = (
+    const generating = quick && (jobActive || busy === "submit");
+    const actions = generating ? (
+        <div className="space-y-1 pt-2" role="status">
+            <Button type="button" disabled aria-busy="true" className="w-full bg-muted text-muted-foreground tabular-nums disabled:opacity-100">
+                <Spinner />{jobActive && job?.status === "review" ? "等待核查" : "生成中"} {jobActive && job ? Math.min(100, Math.max(0, job.progress)) : 0}%
+            </Button>
+            {jobActive && generation?.error && <p className="text-xs text-destructive">进度查询失败，请勿重复提交。{generation.error}</p>}
+        </div>
+    ) : (
         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t pt-2" style={{ borderColor: theme.node.stroke }}>
+            {!retry && submitted && job && <p role="status" className="w-full text-xs">
+                {job.status === "completed" ? "视频已生成，可在「历史成片」查看。" : job.message || "生成未完成，请重新确认方案。"}
+            </p>}
             {stale && <div className="w-full text-xs">
                 <p role="status">创作条件或问题已变化，旧选答已保留。恢复原条件可继续作答。</p>
                 <Button size="xs" variant="ghost" onClick={() => {
@@ -639,7 +651,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                             ))}
                         </div>
                         {quick && tab === "plan" ? quick(<>
-                            {!modelChanged && preview?.estimated_fen != null && !draft.edits && !submitted && <div className="flex items-center justify-between py-2">
+                            {!generating && !modelChanged && preview?.estimated_fen != null && !draft.edits && !submitted && <div className="flex items-center justify-between py-2">
                                 本次费用<strong className="text-xl tabular-nums">{formatFen(preview.estimated_fen)}</strong>
                             </div>}
                             {actions}

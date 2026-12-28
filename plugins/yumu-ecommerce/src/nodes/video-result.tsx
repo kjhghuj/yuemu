@@ -27,7 +27,8 @@ function ResultContent({ ctx }: CanvasNodeContentProps) {
     const sourceData = read<GeneratorData>(source);
     const history = sourceData.history ?? [];
     // 未指定成片时显示最近一次完成的版本。
-    const { job, error: pollError } = useJob(data.directJobId ?? sourceData.jobId);
+    // 审核节点记录最近一次提交，结果节点只跟踪分配给自己的任务。
+    const { job, error: pollError } = useJob(data.directJobId);
     const outputId = data.directJobId ? job?.output_id : data.outputId ?? history.at(-1)?.outputId;
     const running = Boolean(job && JOB_ACTIVE.includes(job.status));
     const output = useOutput(running ? null : outputId);

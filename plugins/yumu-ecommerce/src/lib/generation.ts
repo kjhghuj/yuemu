@@ -179,7 +179,7 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
         const output = { yumu: { directJobId: job.job_id } };
         await ctx.transact([
             { type: "update_node", id: nodeId, metadata: write<GeneratorData>(source, {
-                ...clear, jobId: null, submittedPreviewId: previewId,
+                ...clear, jobId: job.job_id, submittedPreviewId: previewId,
             }) },
             ...(blank ? [{ type: "update_node" as const, id: blank.id, metadata: output }] : addResult(ctx, source, output)),
         ]);

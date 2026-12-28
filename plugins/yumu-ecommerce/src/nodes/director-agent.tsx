@@ -6,6 +6,7 @@ import { consumeReview, matches, useAnalysis } from "../lib/analysis";
 import { DirectorConversation, DirectorPopover } from "../components/director-panel";
 import { NodeFrame, QuickView } from "../components/node-frame";
 import { directorContext, generationInput } from "../lib/generation";
+import { useJob } from "../lib/jobs";
 import { save, errorMessage, read, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 
@@ -16,7 +17,8 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
     const quick = useContext(QuickView);
     const request = generationInput(ctx);
     const openPlan = useRef<() => void>(null);
-    const command = read<GeneratorData>(node).openReview;
+    const { openReview: command, director: session, jobId } = read<GeneratorData>(node);
+    const generation = useJob(quick ? jobId : null);
     useEffect(() => {
         if (command && consumeReview(command)) openPlan.current?.();
     }, [command]);
@@ -38,7 +40,6 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
             if (!ctx.scope.signal.aborted) setWriteError(errorMessage(error));
         });
     }, [task, node.id, ctx]);
-    const session = read<GeneratorData>(node).director;
     if (node.type === TYPES.review) {
         const context = directorContext(request);
         return (
@@ -46,7 +47,7 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
                 status={<span>{request.resolution} · {request.ratio}</span>}>
                 {writeError && <p role="alert" className="text-destructive">{writeError}</p>}
                 <DirectorConversation key={context} ctx={ctx} request={request} context={context}
-                    initialTab="plan" openPlan={openPlan} />
+                    initialTab="plan" openPlan={openPlan} generation={quick && jobId ? generation : undefined} />
             </NodeFrame>
         );
     }
