@@ -69,6 +69,7 @@ type Unsent = {
     context: string;
 };
 const unsent = new Map<string, Unsent>();
+type Action = "chat" | "preview" | "replan" | "submit" | "next";
 
 export function DirectorConversation({ ctx, openPlan, onClose, request, context, generation, initialTab }: {
     initialTab: "chat" | "plan";
@@ -116,7 +117,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const [sent, setSent] = useState("");
     const [partial, setPartial] = useState("");
     const [status, setStatus] = useState("");
-    const [busy, setBusy] = useState<"chat" | "preview" | "replan" | "submit" | "next" | null>(null);
+    const [busy, setBusy] = useState<Action | "check" | null>(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const history = useRef<HTMLDivElement>(null);
@@ -238,7 +239,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         return () => observer.disconnect();
     }, [tab, draft.messages, sent, partial, status, designing, preview?.preview_id]);
 
-    async function run(action: NonNullable<typeof busy>, withoutVoice = false) {
+    async function run(action: Action, withoutVoice = false) {
         if (scope.aborted || running.current || (locked && !(action === "submit" && retry))) return;
         if (action === "chat" && (!message || (currentQuestion && (!lastQuestion || replies.includes(""))))) return;
         if ((action === "preview" || action === "replan") && (!draft.brief.trim() || message || (quick && currentQuestion))) return;
@@ -258,7 +259,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         const started = performance.now();
         const traceId = crypto.randomUUID();
         const mark = (stage: string) => console.debug("director", traceId, stage, performance.now() - started);
-        setBusy(action);
+        setBusy(quick && action === "submit" && (retry || preview?.estimated_fen == null) ? "check" : action);
         setError("");
         setNotice("");
         let chatSaved = false;
@@ -398,10 +399,14 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         : !quick ? "生成提示词"
         : data.director?.preview || data.director?.restored ? "按新设置生成方案" : "让导演出方案";
     const generating = quick && (jobActive || busy === "submit");
+    const progress = jobActive ? job : undefined;
+    const progressLabel = jobActive && !job
+        ? (generation?.error ? "暂时无法读取进度" : "正在读取进度…")
+        : `${progress?.status === "review" ? "等待核查" : "生成中"} ${Math.min(100, Math.max(0, progress?.progress ?? 0))}%`;
     const actions = generating ? (
         <div className="space-y-1 pt-2" role="status">
             <Button type="button" disabled aria-busy="true" className="w-full bg-muted text-muted-foreground tabular-nums disabled:opacity-100">
-                <Spinner />{jobActive && job?.status === "review" ? "等待核查" : "生成中"} {jobActive && job ? Math.min(100, Math.max(0, job.progress)) : 0}%
+                <Spinner />{progressLabel}
             </Button>
             {jobActive && generation?.error && <p className="text-xs text-destructive">进度查询失败，请勿重复提交。{generation.error}</p>}
         </div>
@@ -431,8 +436,9 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
             {submitted ? <Button type="button" size="sm" disabled={locked} onClick={() => void run("next")}>新对话，制作下一条</Button> :
                 <Button type="button" size="sm" className={primaryAction} onClick={() => void run("submit")}
                     disabled={!!busy || (!retry && (modelChanged || analysis.running || !!draft.edits || locked || !!message || !preview?.preview_id))}>
-                    {busy === "submit" ? <Spinner /> : <Sparkles />}
-                    {busy === "submit" ? "正在提交…" : retry ? "核实上次订单" : preview?.preview_id && preview.estimated_fen == null ? "获取最新报价"
+                    {busy === "submit" || busy === "check" ? <Spinner /> : <Sparkles />}
+                    {busy === "check" ? (retry ? "正在核实订单…" : "正在获取报价…")
+                        : busy === "submit" ? "正在提交…" : retry ? "核实上次订单" : preview?.preview_id && preview.estimated_fen == null ? "获取最新报价"
                         : quick && preview?.estimated_fen != null ? "确认生成视频" : `确认并生成视频${preview?.estimated_fen != null ? " · " + formatFen(preview.estimated_fen) : ""}`}
                 </Button>}
             </>}
