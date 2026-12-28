@@ -14,8 +14,8 @@ import { useCompactLayout } from "../hooks/use-compact-layout";
 
 const scrollPositions = new Map<string, number>();
 
-/** 首页、登录页与各业务页面共用的顶栏布局；创作画布是全屏页面，不经过这里。 */
-export default function AppLayout() {
+/** 登录和注册页保留站点公告，隐藏业务导航。创作画布不经过这里。 */
+export default function AppLayout({ hideHeader = false }: { hideHeader?: boolean }) {
     const { pathname, key } = useLocation();
     const navigation = useNavigationType();
     const home = pathname === "/";
@@ -72,7 +72,7 @@ export default function AppLayout() {
             home ? "overflow-y-auto" : "flex flex-col",
         )}>
             {home && notices}
-            <header className={cn(
+            {!hideHeader && <header className={cn(
                 "grid shrink-0 grid-cols-[auto_auto_1fr] items-center gap-2 px-3 sm:px-6 md:grid-cols-[1fr_auto_1fr]",
                 home ? "relative z-10 -mb-18 h-18 bg-linear-to-b from-black/30 to-transparent text-white lg:px-8 [&_button]:text-white [&_button:hover]:bg-white/10 [&_button:hover]:text-white [&_[aria-current]]:text-white" : "h-14",
             )}>
@@ -89,7 +89,7 @@ export default function AppLayout() {
                         <AccountMenu />
                     </div>
                 </div>
-            </header>
+            </header>}
             {!home && notices}
             <main ref={main} className={home ? undefined : "min-h-0 flex-1 overflow-y-auto"}><Outlet /></main>
         </div>

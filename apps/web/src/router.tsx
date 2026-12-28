@@ -47,7 +47,13 @@ export const router = createBrowserRouter([
         element: <AppLayout />,
         children: [
             { path: "/", element: <HomePage /> },
+        ],
+    },
+    {
+        element: <AppLayout hideHeader />,
+        children: [
             { path: "/login", element: <LoginPage /> },
+            { path: "/register", element: <LoginPage register /> },
         ],
     },
     {
