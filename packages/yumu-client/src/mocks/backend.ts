@@ -299,7 +299,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         },
         async prepareDirector() { return { accepted: true }; },
         async directorChat(body) {
-            return { reply: "演示模式已记录要求，请重新预览。", brief: [body.brief, body.messages.at(-1)?.text].join("\n"), questions: [] };
+            return { reply: "已记录你的要求。", brief: [body.brief, body.messages.at(-1)?.text].join("\n"), questions: [] };
         },
         async startAnalysis(input) {
             const existing = analyses.get(input.id);

@@ -1,7 +1,7 @@
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 
 export function PromptEditor({ value, full, disabled, onChange }: {
-    value: string; full: boolean; disabled: boolean; onChange: (value: string) => void;
+    value: string; full: boolean; disabled: boolean; onChange?: (value: string) => void;
 }) {
     const lines = value.split("\n");
     let shot = 0;
@@ -16,12 +16,12 @@ export function PromptEditor({ value, full, disabled, onChange }: {
             if (time) shot++;
             return <div key={i} className={!full && time ? "rounded-md border p-2" : ""}>
                 {time && <span className="text-xs tabular-nums text-muted-foreground">{!full && "镜头 " + shot + " · "}{time}</span>}
-                <Textarea aria-label={time || "提示词正文 " + (i + 1)} readOnly={disabled}
+                {onChange ? <Textarea aria-label={time || "提示词正文 " + (i + 1)} readOnly={disabled}
                     className={full ? "min-h-7 rounded-none border-0 px-1 py-0 shadow-none" : "min-h-12"}
                     value={line.slice(time.length)} onChange={e => {
                         lines[i] = time + e.target.value.replace(/[\r\n]+/g, " ");
                         onChange(lines.join("\n"));
-                    }} />
+                    }} /> : <p className="wrap-anywhere whitespace-pre-wrap">{line.slice(time.length)}</p>}
             </div>;
         })}
     </div>;

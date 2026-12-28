@@ -11,12 +11,11 @@ import { videoSpecs } from "../lib/video-choices";
 import { enableJobSound, type useJob } from "../lib/jobs";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
-import { useAsset } from "../lib/assets";
 import { PromptEditor } from "./prompt-editor";
 import { Spinner } from "./asset-picker";
 import { revealReview, startAnalysis, useAnalysis } from "../lib/analysis";
 import { AnalysisHistory } from "./analysis-history";
-import { AnalysisDetail } from "./analysis-progress";
+import { AnalysisDetail, AnalysisProgress } from "./analysis-progress";
 import { DirectorSettings } from "./director-settings";
 import { NodeEditor, primaryAction, QuickView } from "./node-frame";
 
@@ -44,19 +43,6 @@ export function DirectorPopover({ ctx, children, openPlan }: {
                 initialTab={open} onClose={() => setOpen(null)} />}
         </Popover>
     );
-}
-
-function QuickReference({ id, ready }: { id: string; ready: boolean }) {
-    const asset = useAsset(id);
-    return <div className="flex min-h-full flex-col items-center justify-center gap-4 py-4 text-center">
-        {asset?.url && asset.status === "ready" ?
-            <video controls playsInline preload="metadata" className="max-h-[42vh] max-w-full rounded-xl" src={asset.url} /> :
-            <div className="grid aspect-[9/14] w-36 place-items-center rounded-2xl border border-dashed border-foreground/20 bg-background/60">
-                <Film className="size-10 text-muted-foreground/50" strokeWidth={1.25} />
-            </div>}
-        <h3 className="text-base font-medium">{ready ? "素材已就绪" : id ? "添加商品图片" : "从一条参考视频开始"}</h3>
-        <p className="max-w-xs text-sm leading-6 text-muted-foreground">{ready ? "填写创作要求后点击「设计视频」，或先与 AI 导演对话。" : "上传参考视频和商品图片，AI 导演会为你设计分镜。确认方案和报价后再生成视频。"}</p>
-    </div>;
 }
 
 function ChatProgress({ status }: { status: string }) {
@@ -118,8 +104,9 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const owner = useAuthStore(s => s.user?.id);
     const draftKey = JSON.stringify([owner, request.project_id, ctx.node.id]);
     const [saved, setSaved] = useState(() => unsent.get(draftKey));
-    const [tab, setTab] = useState<string>(saved && quick ? "chat" : initialTab);
-    useImperativeHandle(openPlan, () => () => setTab("plan"), []);
+    const planTab = quick ? "chat" : "plan";
+    const [tab, setTab] = useState<string>(initialTab);
+    useImperativeHandle(openPlan, () => () => setTab(planTab), [planTab]);
     const [savingSettings, setSavingSettings] = useState(false);
     const [model, setModel] = useState("");
     const [text, setText] = useState(saved?.text ?? "");
@@ -133,6 +120,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const history = useRef<HTMLDivElement>(null);
+    const planStart = useRef<HTMLDivElement>(null);
     const input = useRef<HTMLTextAreaElement>(null);
     const questionTitle = useRef<HTMLLegendElement>(null);
     const running = useRef<AbortController | null>(null);
@@ -155,7 +143,8 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const issue = request.assetIssue || (options ? videoSpecs(options, request.video_choice || options.default_video || "",
         request.director_choice || options.default_director || "", request.resolution, request.ratio, request.durationMs).issue
         : optionsError || "正在读取模型规格…");
-    const locked = !!stale || analysis.creating || !!busy || jobActive || retry || !assetReady || !!issue;
+    const designing = !!quick && (analysis.creating || analysis.running);
+    const locked = !!stale || analysis.creating || designing || !!busy || jobActive || retry || !assetReady || !!issue;
     const [video, setVideo] = useState<Pick<VideoOptions, "video_mode" | "model_id"> | undefined>(() => draft.preview && ({
         video_mode: draft.preview.video_mode, model_id: draft.preview.segments[0].parameters.model,
     }));
@@ -198,7 +187,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const keepPrompts = !!preview?.preview_id;
     const { theme } = ctx;
     const scope = ctx.scope.signal;
-    const currentQuestion = !stale && !freeChat && !sent ? questions[step] : undefined;
+    const currentQuestion = !stale && !freeChat && !sent && !(quick && preview) ? questions[step] : undefined;
     const answer = answers[step];
     const lastQuestion = step === questions.length - 1;
     const replies = (stale?.questions ?? questions).map(({ question }, i) => {
@@ -233,24 +222,26 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     useEffect(() => {
         const log = history.current;
         if (tab !== "chat" || !log) return;
+        // 新方案从开头读，流式回复则跟随最新文字。
+        const position = () => { log.scrollTop = planStart.current?.offsetTop ?? log.scrollHeight; };
         if (log.clientHeight) {
-            log.scrollTop = log.scrollHeight;
+            position();
             return;
         }
         // 隐藏时收到回复，等对话区重新参与布局再定位。
         const observer = new ResizeObserver(() => {
             if (!log.clientHeight) return;
-            log.scrollTop = log.scrollHeight;
+            position();
             observer.disconnect();
         });
         observer.observe(log);
         return () => observer.disconnect();
-    }, [tab, draft.messages, busy, partial, status]);
+    }, [tab, draft.messages, sent, partial, status, designing, preview?.preview_id]);
 
     async function run(action: NonNullable<typeof busy>, withoutVoice = false) {
         if (scope.aborted || running.current || (locked && !(action === "submit" && retry))) return;
         if (action === "chat" && (!message || (currentQuestion && (!lastQuestion || replies.includes(""))))) return;
-        if ((action === "preview" || action === "replan") && (!draft.brief.trim() || message)) return;
+        if ((action === "preview" || action === "replan") && (!draft.brief.trim() || message || (quick && currentQuestion))) return;
         if (action === "submit") {
             if (!retry && (modelChanged || analysis.running || draft.edits || !preview?.preview_id || message || submitted)) return;
             enableJobSound();
@@ -270,6 +261,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         setBusy(action);
         setError("");
         setNotice("");
+        let chatSaved = false;
         try {
             signal.throwIfAborted();
             if (action === "submit" && retry) {
@@ -354,17 +346,28 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
             if (JSON.stringify(latest.director) !== JSON.stringify(data.director) || latest.pendingKey || latest.jobId !== data.jobId) throw new Error("方案已更改或已提交生成，本次导演结果未保存到项目。");
             await save<GeneratorData>(ctx, { director: next }, signal);
             if (signal.aborted) return;
-            if (next.preview) setVideo({ video_mode: next.preview.video_mode, model_id: next.preview.segments[0].parameters.model });
+            if (next.preview) {
+                setVideo({ video_mode: next.preview.video_mode, model_id: next.preview.segments[0].parameters.model });
+                if (quick) setEditing(false);
+            }
             setDraft(next);
             if (action === "chat") {
                 mark("saved");
+                chatSaved = true;
+                setSent("");
+                setPartial("");
                 setAnswers({});
                 setStep(0);
                 setFreeChat(false);
+                if (quick && !next.messages.at(-1)?.questions?.length) {
+                    setBusy("preview");
+                    setEditing(false);
+                    await startAnalysis(ctx, ctx.node.id, next.brief, false);
+                }
             }
         } catch (cause) {
             if (!signal.aborted) {
-                if (action === "chat") {
+                if (action === "chat" && !chatSaved) {
                     mark("error");
                     setText(text);
                 }
@@ -393,7 +396,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const designLabel = modelChanged ? "保留原稿并重新核价" : draft.edits ? (draft.restored && quick ? "确认方案并重新核价" : "保存修改并重新核价")
         : submitted ? (quick ? "按此方案再做一条" : "已提交 · 重新核价")
         : !quick ? "生成提示词"
-        : data.director?.preview || data.director?.restored ? "按新设置重新分镜" : "设计视频";
+        : data.director?.preview || data.director?.restored ? "按新设置生成方案" : "让导演出方案";
     const generating = quick && (jobActive || busy === "submit");
     const actions = generating ? (
         <div className="space-y-1 pt-2" role="status">
@@ -419,10 +422,10 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                 <Button size="xs" variant="ghost" onClick={() => { setAnswers({}); setStep(0); }}>清空旧选答</Button>
             </div>}
             {!retry && issue && <p role="status" className="w-full text-xs">{issue}</p>}
-            {inline && !retry && (!preview?.preview_id || draft.edits || submitted || modelChanged) ?
+            {inline && !retry && (designing || !preview?.preview_id || draft.edits || submitted || modelChanged) ?
                 <Button size="sm" className={quick ? primaryAction + " w-full" : "w-full"} disabled={locked || analysis.running || !!message || (!preview && !creativeBrief.trim())} onClick={() => void run("preview")}>
-                    {busy === "preview" && <Spinner />}
-                    {designLabel}
+                    {(busy === "preview" || designing) && <Spinner />}
+                    {designing ? "正在设计方案…" : designLabel}
                 </Button> : <>
             {(draft.edits || submitted || modelChanged) && !retry && <Button size="sm" disabled={locked || !!message} onClick={() => void run("preview")}>重新预览并核对</Button>}
             {submitted ? <Button type="button" size="sm" disabled={locked} onClick={() => void run("next")}>新对话，制作下一条</Button> :
@@ -435,6 +438,71 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
             </>}
         </footer>
     );
+    const analysisError = data.analysisId && analysis.errors[data.analysisId];
+    const analysisNotice = <>
+        {analysisError && analysisError !== error && <p role="alert">{analysisError}</p>}
+        {analysis.task?.message && <p className="py-2 text-xs text-destructive" role="alert">{analysis.task.message}
+            <Button size="xs" variant="ghost" onClick={() => setTab("history")}>查看历史</Button></p>}
+    </>;
+    const originalPlan = (data.director?.restored || (quick && data.director?.preview)) && data.director && data.director.context !== context && <details className="text-xs">
+        <summary className="cursor-pointer">{quick ? "设置或素材已变化，查看原方案" : "素材失效或设置已变更，请补齐后重新分镜。查看恢复原稿"}</summary>
+        <p className="whitespace-pre-wrap break-words">{(data.director.edits ?? data.director.preview?.segments.map(s => s.prompt))?.join("\n")}</p>
+    </details>;
+    const replan = inline && keepPrompts && <Button type="button" size="xs" variant="ghost" disabled={locked || analysis.running || !!message}
+        onClick={() => void run("replan")}>重新分镜并替换原稿</Button>;
+    const plan = <>
+        {modelChanged && <p role="status">视频模型已变化，以下为原稿。请重新核价，生成方式不兼容时可恢复原设置或重新分镜。</p>}
+        {!quick && replan}
+        {preview?.preview_id && <details className="break-all text-xs" style={{ color: theme.node.muted }}>
+            <summary className="cursor-pointer">核对素材与参数 · 主图及辅图 {request.image_asset_ids.length} 张</summary>
+            <p>预览编号 {preview.preview_id}</p>
+            <p>参考视频 {request.video_asset_id}</p>
+            {request.image_asset_ids.map((id, i) => <p key={id}>{i ? "辅图 " + i : "主图"} · {id}</p>)}
+            <p>{request.market || "未指定市场"} · {request.language} · {request.resolution} · {request.ratio}</p>
+            <p>导演 {request.director_choice || model || "平台默认"} · 视频 {preview.segments[0]?.parameters.model ?? target}</p>
+            {quick && replan}
+        </details>}
+        {preview?.warnings.map((warning, index) => <p key={index} className="text-xs" style={{ color: theme.node.muted }}>{warning}</p>)}
+        {preview?.segments.some((segment) => segment.issue?.includes("口播")) &&
+            <Button type="button" size="sm" variant="ghost" disabled={locked || !!message} onClick={() => void run("preview", true)}>
+                明确不生成口播并重新预览
+            </Button>}
+        {!inline && preview?.preview_id && <div className="flex items-center gap-2">
+            <Button size="xs" variant="ghost" aria-pressed={!full} onClick={() => setFull(false)}>分镜模式</Button>
+            <Button size="xs" variant="ghost" aria-pressed={full} onClick={() => setFull(true)}>完整提示词</Button>
+            {draft.edits && <span role="status">已修改，请重新预览</span>}
+        </div>}
+        {preview?.segments.map((segment, index) => (
+            <article key={segment.ordinal} className="space-y-2 border-t pt-3 text-sm" style={{ borderColor: theme.node.stroke }}>
+                <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="font-medium">{!quick && inline && whole ? target : whole ? "全片" : `第 ${segment.ordinal} 段`}</h4>
+                    <span className="mr-auto text-xs tabular-nums" style={{ color: theme.node.muted }}>
+                        原片 {(segment.start_ms / 1000).toFixed(3)} – {(segment.end_ms / 1000).toFixed(3)} 秒
+                    </span>
+                    {segment.prompt && (!quick || editing) && <Button type="button" size="sm" variant="ghost" disabled={!!busy}
+                        onClick={() => void copy(prompts[index], whole ? "全片提示词" : `第 ${segment.ordinal} 段提示词`)}><Copy />复制提示词</Button>}
+                </div>
+                {segment.issue && <p className="text-destructive">{segment.issue}</p>}
+                {segment.prompt && <>
+                    {!quick && !full && <div className="rounded-xl px-3 py-2 text-xs" style={{ background: theme.canvas.background }}>
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium">建议参数</span>
+                            <Button type="button" size="xs" variant="ghost" disabled={!!busy} title="复制 JSON 参数"
+                                onClick={() => void copy(JSON.stringify(segment.parameters, null, 2), whole ? "全片参数" : `第 ${segment.ordinal} 段参数`)}><Copy />复制参数</Button>
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 py-1 tabular-nums">
+                            <span className="min-w-0 break-all">{segment.parameters.model}</span>
+                            <span>{segment.parameters.aspect_ratio}</span><span>{segment.parameters.resolution}</span>
+                            <span>有效 {((segment.end_ms - segment.start_ms) / 1000).toFixed(3)} 秒</span>
+                            <span>请求 {segment.parameters.seconds} 秒</span>
+                        </div>
+                    </div>}
+                    {preview.preview_id ? <PromptEditor value={prompts[index]} full={full} disabled={locked}
+                        onChange={quick && !editing ? undefined : value => editPrompt(index, value)} /> : <p>{segment.prompt}</p>}
+                </>}
+            </article>
+        ))}
+    </>;
     const content = (
         <>
                 {!inline && !mobile && <header className="flex items-center gap-2">
@@ -445,15 +513,24 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                 </header>}
                 <Tabs data-canvas-no-zoom value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0 overflow-y-auto overscroll-contain select-text">
                     <TabsList variant="line" aria-label="导演工作区" className="w-full shrink-0 justify-start overflow-x-auto overflow-y-hidden border-b [&>button]:flex-none [&>button]:px-2" style={{ borderColor: theme.node.stroke }}>
-                        {inline && <TabsTrigger value="plan"><ListVideo />{quick ? "视频方案" : "正文"}</TabsTrigger>}
-                        <TabsTrigger value="chat" disabled={savingSettings}><MessageSquare />对话</TabsTrigger>
+                        {inline && !quick && <TabsTrigger value="plan"><ListVideo />正文</TabsTrigger>}
+                        <TabsTrigger value="chat" disabled={savingSettings}>{quick ? <><Bot />导演对话</> : <><MessageSquare />对话</>}</TabsTrigger>
                         {!inline && <TabsTrigger value="plan" disabled={savingSettings}><ListVideo />{whole ? "全片提示词" : "分镜"}</TabsTrigger>}
                         <TabsTrigger value="history" disabled={savingSettings}><History />{quick ? "分析记录" : "历史"}</TabsTrigger>
+                        {quick && <span className="ml-auto shrink-0 pl-2 text-xs">{request.resolution} · {request.ratio}</span>}
                         {!inline && development && <TabsTrigger value="settings" disabled={!!busy}><Settings2 />设置</TabsTrigger>}
                     </TabsList>
                     <TabsContent value="chat" className="min-h-48 data-[state=active]:flex flex-col">
-                        <div ref={history} role="log" aria-label="导演对话" className="thin-scrollbar min-h-20 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 py-4 text-sm leading-relaxed">
-                            {inline && !draft.messages.length && !sent && creativeBrief && (
+                        <div ref={history} role="log" aria-label="导演对话" className="thin-scrollbar relative min-h-20 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 py-4 text-sm leading-relaxed">
+                            {quick && originalPlan}
+                            {quick && !draft.messages.length && !sent && !preview && !designing && <div className="space-y-2">
+                                <p className="font-medium">你好，我是你的 AI 导演。</p>
+                                <p>{!assetReady ? "先在「创作设置」添加参考视频和商品图，再告诉我想突出什么。"
+                                    : creativeBrief ? `我收到了你的创作要求。点击「${designLabel}」，也可以直接发消息补充细节。`
+                                    : "素材已就绪。告诉我你想怎么拍，比如「开头给商品一个特写，再展示使用效果」。"}</p>
+                                <p className="text-xs text-muted-foreground">方案会发到这里，你可以直接回复修改意见。确认报价后才会生成视频。</p>
+                            </div>}
+                            {inline && !draft.messages.length && !sent && creativeBrief && (!quick || !preview) && (
                                 <p className="whitespace-pre-wrap break-words" style={{ color: theme.node.muted }}>{creativeBrief}</p>
                             )}
                             {draft.messages.concat(sent ? [{ role: "user", text: sent }] : []).map((turn, index) => (
@@ -469,10 +546,27 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                                 <p className="whitespace-pre-wrap break-words">{partial}</p>
                             </div>}
                             {!preview && draft.priorPrompts && <details className="py-2 text-xs">
-                                <summary className="cursor-pointer">查看修改前正文</summary>
+                                <summary className="cursor-pointer">{quick ? "查看修改前的方案" : "查看修改前正文"}</summary>
                                 <p className="whitespace-pre-wrap break-words">{draft.priorPrompts.join("\n\n")}</p>
                             </details>}
-                            {!sent && !currentQuestion && (preview || creativeBrief.trim()) && <div className="flex flex-wrap items-center gap-2">
+                            {quick && !sent && <>
+                                {designing ? analysis.task && analysis.running ? (
+                                    <AnalysisProgress task={analysis.task} theme={theme} error={analysis.errors[analysis.task.id]} />
+                                ) : <p role="status" className="flex items-center gap-2"><Spinner />正在准备视频方案…</p> : <>
+                                    {analysisNotice}
+                                    {preview && <div ref={planStart} className="space-y-3 rounded-2xl rounded-tl-sm p-4" style={{ background: theme.node.panel }}>
+                                        <div className="flex items-center gap-2">
+                                            <Bot className="size-4" /><h3 className="flex-1 font-semibold">导演的视频方案</h3>
+                                            {keepPrompts && <Button variant="ghost" size="xs" disabled={locked} onClick={() => setEditing(!editing)}>
+                                                {editing ? "结束编辑" : "手动编辑"}
+                                            </Button>}
+                                        </div>
+                                        {plan}
+                                        <p className="text-xs text-muted-foreground">想调整镜头、字幕或口播？直接发消息告诉我。</p>
+                                    </div>}
+                                </>}
+                            </>}
+                            {!quick && !sent && !currentQuestion && (preview || creativeBrief.trim()) && <div className="flex flex-wrap items-center gap-2">
                                 <Button type="button" variant="ghost" size="sm" className="border"
                                     style={{ borderColor: theme.node.stroke }} disabled={!!busy || (!preview && (locked || !!message))}
                                     onClick={() => {
@@ -524,14 +618,15 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                             </div>
                         </div> : <div className="shrink-0 rounded-2xl border p-3 focus-within:ring-1 focus-within:ring-ring" style={{ borderColor: theme.node.stroke, background: theme.canvas.background }}>
                             <p className="mb-2 flex items-center gap-2" style={{ color: theme.node.muted }}>
-                                {jobActive ? "正在生成，导演操作已暂停" : assetReady ? <>
+                                {jobActive ? "视频生成期间，导演操作已暂停" : assetReady ? <>
                                     <Film className="size-3.5" />参考视频
                                     <Images className="ml-2 size-3.5" />{request.image_asset_ids.length} 张商品图
                                 </> : quick ? "请在创作设置中添加参考视频和商品图" : "请连接参考视频和商品图"}
                             </p>
                             <Textarea ref={input} aria-label="给导演的消息" value={text} readOnly={locked} rows={3}
                                 className="max-h-28 min-h-12 resize-none overflow-y-auto overscroll-contain border-0 bg-transparent px-1 py-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
-                                placeholder={!assetReady ? (quick ? "添加素材后就可以对话" : "连接素材后就可以对话") : sent ? "正在等待导演回复…" : "说说你想怎么拍…"} onChange={(event) => setText(event.target.value)}
+                                placeholder={jobActive ? "生成结束后可以继续修改" : !assetReady ? (quick ? "添加素材后就可以对话" : "连接素材后就可以对话") : sent ? "正在等待导演回复…"
+                                    : designing ? "导演正在设计方案…" : quick && preview ? "告诉导演你想怎么改…" : "说说你想怎么拍…"} onChange={(event) => setText(event.target.value)}
                                 onKeyDown={(event) => {
                                     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                                         event.preventDefault();
@@ -539,31 +634,26 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                                     }
                                 }} />
                             <div className="flex flex-wrap items-center justify-between gap-1 pl-1">
-                                <span className="text-xs" style={{ color: theme.node.muted }}>Shift + Enter 换行</span>
+                                <span className="text-xs" style={{ color: theme.node.muted }}>{quick && message ? "发送后，导演会按你的要求更新方案" : "Shift + Enter 换行"}</span>
                                 {freeChat && !sent && <Button type="button" variant="ghost" size="xs" disabled={locked || !!text.trim()}
                                     onClick={() => setFreeChat(false)}>继续回答</Button>}
                                 <Button type="button" size="icon-sm" className="rounded-full" aria-label="发送" title="发送（Enter）" disabled={locked || !message} onClick={() => void run("chat")}><ArrowUp /></Button>
                             </div>
                         </div>}
                     </TabsContent>
-                    <TabsContent value="plan" className="min-h-40 data-[state=active]:flex flex-col">
+                    {!quick && <TabsContent value="plan" className="min-h-40 data-[state=active]:flex flex-col">
                         {analysis.creating && !analysis.running ? <div role="status" className="flex items-center gap-2 py-4"><Spinner />正在保存项目并提交导演分析…</div> :
                         analysis.task && analysis.running && !editing ? <>
                             <AnalysisDetail task={analysis.task} theme={theme} error={analysis.errors[analysis.task.id]} />
                             <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setEditing(true)}>修改要求，保留本次分析</Button>
                         </> : <>
-                        {data.analysisId && analysis.errors[data.analysisId] && <p role="alert">{analysis.errors[data.analysisId]}</p>}
-                        {analysis.task?.message && <p className="py-2 text-xs text-destructive" role="alert">{analysis.task.message}
-                            <Button size="xs" variant="ghost" onClick={() => setTab("history")}>查看历史</Button></p>}
+                        {analysisNotice}
                         {analysis.running && <Button variant="ghost" size="xs" onClick={() => setEditing(false)}>返回实时分镜</Button>}
                         <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1 py-3">
-                            {(data.director?.restored || (quick && data.director?.preview)) && data.director && data.director.context !== context && <details className="text-xs">
-                                <summary className="cursor-pointer">{quick ? "设置或素材已变化，查看原方案" : "素材失效或设置已变更，请补齐后重新分镜。查看恢复原稿"}</summary>
-                                <p className="whitespace-pre-wrap break-words">{(data.director.edits ?? data.director.preview?.segments.map(s => s.prompt))?.join("\n")}</p>
-                            </details>}
+                            {originalPlan}
                             {inline ? <>
-                                {quick && !preview && !draft.messages.length && !data.director?.preview && !data.director?.restored ? <QuickReference id={request.video_asset_id} ready={assetReady} /> : !preview && <p className="whitespace-pre-wrap break-words leading-5" style={{ color: theme.node.muted }}>
-                                    {!assetReady ? (quick ? "请在创作设置中上传参考视频和商品图片，再填写创作要求。" : "请先连接创作设置、参考视频和商品图。") : creativeBrief || "请在创作设置中填写要求，或与导演对话。"}
+                                {!preview && <p className="whitespace-pre-wrap break-words leading-5" style={{ color: theme.node.muted }}>
+                                    {!assetReady ? "请先连接创作设置、参考视频和商品图。" : creativeBrief || "请在创作设置中填写要求，或与导演对话。"}
                                 </p>}
                                 {!!message && <p>请先发送或清空对话草稿。</p>}
                             </> : <>
@@ -598,68 +688,13 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                                 {draft.restored ? "历史方案需重新预览并核对最新报价。" : preview.estimated_fen == null ? "预览时未定价，可在后台「价格管理」设置后获取报价。" : `${preview.pricing?.saving ? "原价 " + formatFen(preview.pricing.base) + "，会员优惠 " + formatFen(preview.pricing.saving) + "，" : ""}预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
                             </p>}
                             </>}
-                            {modelChanged && <p role="status">视频模型已变化，以下为原稿。请重新核价，生成方式不兼容时可恢复原设置或重新分镜。</p>}
-                            {inline && keepPrompts && <Button type="button" size="xs" variant="ghost" disabled={locked || analysis.running || !!message}
-                                onClick={() => void run("replan")}>重新分镜并替换原稿</Button>}
-                            {preview?.preview_id && <details className="break-all text-xs" style={{ color: theme.node.muted }}>
-                                <summary className="cursor-pointer">核对素材与参数 · 主图及辅图 {request.image_asset_ids.length} 张</summary>
-                                <p>预览编号 {preview.preview_id}</p>
-                                <p>参考视频 {request.video_asset_id}</p>
-                                {request.image_asset_ids.map((id, i) => <p key={id}>{i ? "辅图 " + i : "主图"} · {id}</p>)}
-                                <p>{request.market || "未指定市场"} · {request.language} · {request.resolution} · {request.ratio}</p>
-                                <p>导演 {request.director_choice || model || "平台默认"} · 视频 {preview.segments[0]?.parameters.model ?? target}</p>
-                            </details>}
-                            {preview?.warnings.map((warning, index) => <p key={index} className="text-xs" style={{ color: theme.node.muted }}>{warning}</p>)}
-                            {preview?.segments.some((segment) => segment.issue?.includes("口播")) &&
-                                <Button type="button" size="sm" variant="ghost" disabled={locked || !!message} onClick={() => void run("preview", true)}>
-                                    明确不生成口播并重新预览
-                                </Button>}
-                            {!inline && preview?.preview_id && <div className="flex items-center gap-2">
-                                <Button size="xs" variant="ghost" aria-pressed={!full} onClick={() => setFull(false)}>分镜模式</Button>
-                                <Button size="xs" variant="ghost" aria-pressed={full} onClick={() => setFull(true)}>完整提示词</Button>
-                                {draft.edits && <span role="status">已修改，请重新预览</span>}
-                            </div>}
-                            {preview?.segments.map((segment, index) => (
-                                <article key={segment.ordinal} className="space-y-2 border-t pt-3 text-sm" style={{ borderColor: theme.node.stroke }}>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <h4 className="font-medium">{inline && whole ? target : whole ? "全片" : `第 ${segment.ordinal} 段`}</h4>
-                                        <span className="mr-auto text-xs tabular-nums" style={{ color: theme.node.muted }}>
-                                            原片 {(segment.start_ms / 1000).toFixed(3)} – {(segment.end_ms / 1000).toFixed(3)} 秒
-                                        </span>
-                                        {segment.prompt && <Button type="button" size="sm" variant="ghost" disabled={!!busy}
-                                            onClick={() => void copy(prompts[index], whole ? "全片提示词" : `第 ${segment.ordinal} 段提示词`)}><Copy />复制提示词</Button>}
-                                    </div>
-                                    {segment.issue && <p className="text-destructive">{segment.issue}</p>}
-                                    {segment.prompt && <>
-                                        {!quick && !full && <div className="rounded-xl px-3 py-2 text-xs" style={{ background: theme.canvas.background }}>
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="font-medium">建议参数</span>
-                                                <Button type="button" size="xs" variant="ghost" disabled={!!busy} title="复制 JSON 参数"
-                                                    onClick={() => void copy(JSON.stringify(segment.parameters, null, 2), whole ? "全片参数" : `第 ${segment.ordinal} 段参数`)}><Copy />复制参数</Button>
-                                            </div>
-                                            <div className="flex flex-wrap gap-x-4 gap-y-1 py-1 tabular-nums">
-                                                <span className="min-w-0 break-all">{segment.parameters.model}</span>
-                                                <span>{segment.parameters.aspect_ratio}</span><span>{segment.parameters.resolution}</span>
-                                                <span>有效 {((segment.end_ms - segment.start_ms) / 1000).toFixed(3)} 秒</span>
-                                                <span>请求 {segment.parameters.seconds} 秒</span>
-                                            </div>
-                                        </div>}
-                                        {preview.preview_id ? <PromptEditor value={prompts[index]} full={full} disabled={locked}
-                                            onChange={value => editPrompt(index, value)} /> : <p>{segment.prompt}</p>}
-                                    </>}
-                                </article>
-                            ))}
+                            {plan}
                         </div>
-                        {quick && tab === "plan" ? quick(<>
-                            {!generating && !modelChanged && preview?.estimated_fen != null && !draft.edits && !submitted && <div className="flex items-center justify-between py-2">
-                                本次费用<strong className="text-xl tabular-nums">{formatFen(preview.estimated_fen)}</strong>
-                            </div>}
-                            {actions}
-                        </>) : actions}
+                        {actions}
                         </>}
-                    </TabsContent>
+                    </TabsContent>}
                     <TabsContent value="history" className="min-h-48 flex-col gap-2 py-3 text-xs data-[state=active]:flex">
-                        <AnalysisHistory ctx={ctx} analysis={analysis} onClose={onClose ?? (() => setTab("plan"))} />
+                        <AnalysisHistory ctx={ctx} analysis={analysis} onClose={onClose ?? (() => setTab(planTab))} />
                     </TabsContent>
                     {!inline && <TabsContent value="settings" className="thin-scrollbar min-h-40 overflow-y-auto overscroll-contain px-1 py-3">
                         <DirectorSettings saving={savingSettings} setSaving={setSavingSettings} onSaved={updateModel} onBack={() => {
@@ -668,6 +703,12 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                         }} />
                     </TabsContent>}
                 </Tabs>
+                {quick && (generating || (tab === "chat" && (retry || !currentQuestion))) && quick(<>
+                    {!generating && !designing && !modelChanged && preview?.estimated_fen != null && !draft.edits && !submitted && <div className="flex items-center justify-between py-2">
+                        本次费用<strong className="text-xl tabular-nums">{formatFen(preview.estimated_fen)}</strong>
+                    </div>}
+                    {actions}
+                </>)}
                 <div data-canvas-no-zoom className="max-h-24 shrink-0 space-y-1 overflow-y-auto overscroll-contain text-[11px]" style={{ color: theme.node.muted }}>
                     {error && <p role="alert" className="break-words text-destructive">{error}</p>}
                     {notice && <p role="status">{notice}</p>}

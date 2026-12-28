@@ -205,7 +205,6 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database, timing):
             video_url = director_url(services, key, deadline)
             image_urls = [director_url(services, a.object_key, deadline) for a in assets[1:]]
             timing.mark("media_ready")
-        target = config["display"]
         layout = "全片时间轴" if mode == "happywan" else "分段五层要求"
         packet = body.model_dump(exclude={"trace_id", "previous_call", "video_asset_id", "image_asset_ids", "project_id"})
         packet["duration_ms"] = video.duration_ms
@@ -230,7 +229,8 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database, timing):
                 "外观依据、保留区域和已确认的声画要求。未要求修改的动作写成跟随底片，不指定新的起止姿势或表情。"
                 "用户给定的时间码、字幕原文和台词逐字保留。"
                 "系统会按节点自动附上辅助图用途，brief 不要重复附注。"
-                f"用户要求成稿时，说明如何点击「输出 {target} 提示词」查看正文和建议参数，不编造剪点、模型参数或已生成的结果。"
+                "修改方案时，参考 prior_prompts，在 brief 中保留未要求修改的内容，按最新要求调整相关镜头。"
+                "用户要求成稿时，说明创作思路或本次改动，不指引界面操作，不编造剪点、模型参数或已生成的结果。"
                 "用户未确认的提议不写成要求，明确保留用户对字幕和口播的否定指令。不输出链接或任何内部信息。"
                 "明确不要配音或旁白时，在 brief 声音要求中统一写「不生成口播」。"
                 "逐项核对用户已确认的要求。口播或字幕未指定时，brief 完全省略对应项，不写默认值、禁用指令、待确认说明或备选方案。"

@@ -42,12 +42,16 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
     }, [task, node.id, ctx]);
     if (node.type === TYPES.review) {
         const context = directorContext(request);
+        const conversation = <>
+            {writeError && <p role="alert" className="text-destructive">{writeError}</p>}
+            <DirectorConversation key={context} ctx={ctx} request={request} context={context}
+                initialTab={quick ? "chat" : "plan"} openPlan={openPlan} generation={quick && jobId ? generation : undefined} />
+        </>;
+        if (quick) return <section className="flex h-full min-h-0 flex-col text-sm">{conversation}</section>;
         return (
-            <NodeFrame ctx={ctx} icon={<Bot className="size-4" />} label={quick ? "AI 导演" : node.title}
+            <NodeFrame ctx={ctx} icon={<Bot className="size-4" />} label={node.title}
                 status={<span>{request.resolution} · {request.ratio}</span>}>
-                {writeError && <p role="alert" className="text-destructive">{writeError}</p>}
-                <DirectorConversation key={context} ctx={ctx} request={request} context={context}
-                    initialTab="plan" openPlan={openPlan} generation={quick && jobId ? generation : undefined} />
+                {conversation}
             </NodeFrame>
         );
     }
