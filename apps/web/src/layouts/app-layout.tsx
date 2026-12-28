@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import { Link, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
-import { environmentName, mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
+import { mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
 import { AccountMenu } from "../components/account-menu";
 import { Brand } from "../components/brand";
 import { MainNav } from "../components/main-nav";
@@ -73,13 +73,10 @@ export default function AppLayout({ hideHeader = false }: { hideHeader?: boolean
         )}>
             {home && notices}
             {!hideHeader && <header className={cn(
-                "grid shrink-0 grid-cols-[auto_auto_1fr] items-center gap-2 px-3 sm:px-6 md:grid-cols-[1fr_auto_1fr]",
+                "grid shrink-0 grid-cols-[auto_auto_1fr] items-center justify-items-start gap-2 px-3 sm:px-6 md:grid-cols-[1fr_auto_1fr]",
                 home ? "relative z-10 -mb-18 h-18 bg-linear-to-b from-black/30 to-transparent text-white lg:px-8 [&_button]:text-white [&_button:hover]:bg-white/10 [&_button:hover]:text-white [&_[aria-current]]:text-white" : "h-14",
             )}>
-                <div className="flex items-center gap-3">
-                    <Brand variant={home ? "home" : "bar"} />
-                    <span className="hidden text-xs opacity-60 lg:inline">{environmentName}</span>
-                </div>
+                <Brand variant={home ? "home" : "bar"} />
                 <MainNav />
                 <div className="flex items-center justify-self-end gap-0.5 sm:gap-1">
                     <ThemeToggle />

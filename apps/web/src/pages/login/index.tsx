@@ -3,7 +3,7 @@ import { ArrowLeft, LoaderCircle, Mail, ShieldCheck } from "lucide-react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { ApiError, api, environmentName, mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
+import { ApiError, api, mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
 import { Brand } from "../../components/brand";
 import { ThemeToggle } from "../../components/theme-toggle";
 import headphones from "../home/headphones.webp";
@@ -54,8 +54,7 @@ export default function LoginPage({ register = false }: { register?: boolean }) 
                 <Link to="/" className="pointer-events-auto inline-flex items-center gap-2 rounded-md px-2 py-1.5 text-white text-shadow-sm transition-colors hover:bg-white/15 focus-visible:outline-2">
                     <ArrowLeft className="size-4" />返回首页
                 </Link>
-                <div className="pointer-events-auto flex items-center gap-3 text-xs text-white sm:landscape:text-muted-foreground [&_button]:text-inherit [&_button:hover]:bg-current/10 [&_button:hover]:text-inherit [&_button:focus-visible]:ring-current">
-                    {environmentName}
+                <div className="pointer-events-auto text-white sm:landscape:text-muted-foreground [&_button]:text-inherit [&_button:hover]:bg-current/10 [&_button:hover]:text-inherit [&_button:focus-visible]:ring-current">
                     <ThemeToggle />
                 </div>
             </div>

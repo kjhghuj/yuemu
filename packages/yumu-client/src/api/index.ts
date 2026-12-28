@@ -6,9 +6,9 @@ export { ApiError, createHttpApi, type YumuApi } from "./http";
 export type * from "./types";
 export type { YumuAdminApi } from "./admin";
 
+const environments = ["development", "test", "production"] as const;
 export let apiBase = "/api/v1";
-export let environment: "development" | "test" | "production" = "production";
-export let environmentName = "";
+export let environment: typeof environments[number] = "production";
 export let development = false;
 
 export async function loadEnvironment(base: string) {
@@ -17,10 +17,8 @@ export async function loadEnvironment(base: string) {
     const response = await fetch(`${base}/environment`, { cache: "no-store" });
     if (!response.ok) throw new Error("无法读取运行环境");
     environment = (await response.json()).environment;
-    environmentName = { development: "开发", test: "测试", production: "生产" }[environment];
-    if (!environmentName) throw new Error("未知运行环境");
+    if (!environments.includes(environment)) throw new Error("未知运行环境");
     development = environment === "development";
-    document.title += ` · ${environmentName}环境`;
 }
 
 export let api: YumuApi;

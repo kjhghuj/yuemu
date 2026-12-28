@@ -6,7 +6,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
-import { development, environmentName, mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
+import { development, mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
 import { MobileNavDrawer } from "@workbench/components/layout/mobile-nav-drawer";
 import { frontUrl } from "../components/admin-ui";
 
@@ -62,7 +62,7 @@ export default function AdminLayout() {
                         <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-gradient-to-br from-brand to-electric text-white">
                             <Clapperboard className="size-3.5" />
                         </span>
-                        <span className="truncate">悦目助手 <span className="text-muted-foreground">{environmentName}后台</span></span>
+                        <span className="truncate">悦目助手 <span className="text-muted-foreground">后台</span></span>
                     </Link>
                     <div className="flex shrink-0 items-center gap-1 md:hidden">
                         <Button variant="ghost" size="icon-sm" asChild><a href={frontUrl} title="返回前台" aria-label="返回前台"><ExternalLink /></a></Button>
