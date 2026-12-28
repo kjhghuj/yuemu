@@ -13,10 +13,19 @@ from app.providers.director_channel import DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint, public_address
 from app.providers.glm import DirectorContentFiltered, DirectorRejected, DirectorResponseError, director_events, request_director_json
 from app.providers.relay import Relay
-from app.providers.wan3 import VideoRejected, Wan3Client, Wan3SubmissionUnknown
+from app.providers.wan3 import VideoRejected, Wan3Client, Wan3Error, Wan3SubmissionUnknown
 
 
 class Wan3ProtocolTest(unittest.TestCase):
+    def test_payment_required_rejects_submission_but_not_status_query(self):
+        with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(402))) as client:
+            wan = Wan3Client(client, "video-key")
+            with self.assertRaisesRegex(VideoRejected, "^提交失败，请重试$"):
+                wan.submit(prompt="替换商品", seconds=6, resolution="720p", ratio="9:16",
+                           images=["https://media.example/p.jpg"], silent_video_url="https://media.example/ref.mp4")
+            with self.assertRaisesRegex(Wan3Error, "HTTP 402"):
+                wan.get_status("existing_task")
+
     def test_happywan_single_reference_and_integer_duration(self):
         calls = []
 
@@ -352,6 +361,46 @@ class RelayProtocolTest(unittest.TestCase):
         return Relay(self.client, "test-key", {
             "provider": provider, "endpoint": "https://relay.example/v1", "model": "video",
         })
+
+    def test_insufficient_balance_rejects_video_without_disclosing_channel_details(self):
+        relay = self.relay("savorheart")
+        for response in (
+            httpx.Response(402),
+            httpx.Response(403, json={"error": {"code": "insufficient_user_quota", "message": "test-key"}}),
+            httpx.Response(500, json={"error": {"message": "账户余额不足，请充值"}}),
+            httpx.Response(200, json={"code": "insufficient_balance"}),
+        ):
+            with self.subTest(status=response.status_code):
+                self.responses.append(response)
+                with self.assertRaisesRegex(VideoRejected, "^提交失败，请重试$"):
+                    relay.video("order_1", "测试", [], self.options)
+        self.assertEqual(len(self.requests), 4)
+
+    def test_submission_without_definite_rejection_still_needs_review(self):
+        relay = self.relay("savorheart")
+        for response in (
+            httpx.Response(502, text="Bad Gateway"),
+            httpx.Response(402, json={"id": "existing_task"}),
+            httpx.Response(200, json={"status": "queued"}),
+        ):
+            self.responses.append(response)
+            with self.assertRaises(Wan3SubmissionUnknown):
+                relay.video("order_1", "测试", [], self.options)
+        self.assertEqual(len(self.requests), 3)
+
+    def test_query_balance_error_needs_explicit_task_failure(self):
+        relay = self.relay("savorheart")
+        self.responses.extend([
+            httpx.Response(402),
+            httpx.Response(200, json={"error": {"message": "余额不足"}}),
+            httpx.Response(200, json={"status": "failed", "error": {"type": "insufficient_quota"}}),
+        ])
+        with self.assertRaises(httpx.HTTPStatusError):
+            relay.get_status("existing_task")
+        with self.assertRaises(Wan3SubmissionUnknown):
+            relay.get_status("existing_task")
+        result = relay.get_status("existing_task")
+        self.assertEqual((result.status, result.error), ("failed", "提交失败，请重试"))
 
     def test_beef_preserves_task_ref_and_waits_for_delivery(self):
         relay = self.relay("beeftv")

@@ -21,7 +21,7 @@ from app.media.delivery import GeneratedClip, assemble_delivery, review_generate
 from app.media.intake import MAX_VIDEO_BYTES, MIB, MediaValidationError
 from app.providers.director_channel import DirectorChannel
 from app.providers.relay import Relay
-from app.providers.wan3 import VideoRejected, Wan3Client, Wan3SubmissionUnknown, product_jpegs
+from app.providers.wan3 import BALANCE_REJECTED, VideoRejected, Wan3Client, Wan3SubmissionUnknown, product_jpegs
 from app.storage.oss import OssStorage
 
 
@@ -197,7 +197,7 @@ def _poll_segment(
         return
     if status != "completed":
         reason = result.error or f"视频任务状态：{status}"
-        if quote.video_mode == "happywan":
+        if quote.video_mode == "happywan" or reason == BALANCE_REJECTED:
             reject_attempt(database, lease, attempt.id, reason)
             return
         record_result(database, lease, attempt.id, message=reason)

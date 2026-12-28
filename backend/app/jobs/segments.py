@@ -8,7 +8,11 @@ from app.database.models import Asset, DirectorPlan, Order, ProviderAttempt, Quo
 from app.director.workflow import PreparedVideoPlan
 from app.jobs.policy import channel_token, lock_catalog
 from app.jobs.queue import JobLease, allow_submission, clear_lease, lock_leased_job, mark_review, release_order
-from app.providers.wan3 import MODEL
+from app.providers.wan3 import BALANCE_REJECTED, MODEL
+
+
+def _failure_message(reason: str) -> str:
+    return reason if reason == BALANCE_REJECTED else f"{reason} 已全额解冻。"
 
 
 def load_generation(
@@ -98,7 +102,7 @@ def reserve_attempt(
             clear_lease(job)
             return None
         if prepare_error is not None:
-            release_order(database, job, now, status="failed", message=f"{prepare_error} 已全额解冻。")
+            release_order(database, job, now, status="failed", message=_failure_message(prepare_error))
             return None
         previous = _latest(database, segment_id)
         if segment.result_key is not None or (
@@ -159,8 +163,8 @@ def reject_attempt(database: Session, lease: JobLease, attempt_id: UUID, reason:
         if attempt.status not in ("submitting", "submitted"):
             raise RuntimeError("模型调用记录已更新。")
         attempt.status = "failed"
-        attempt.message = reason
-        release_order(database, job, database.scalar(func.clock_timestamp()), status="failed", message=f"{reason} 已全额解冻。")
+        attempt.message = "渠道余额不足。" if reason == BALANCE_REJECTED else reason
+        release_order(database, job, database.scalar(func.clock_timestamp()), status="failed", message=_failure_message(reason))
 
 
 def record_result(

@@ -19,6 +19,11 @@ RESOLUTIONS = ("480p", "720p", "1080p")
 RATIOS = ("9:16", "16:9", "1:1", "4:3", "3:4", "21:9")
 BASE_URL = "https://api.savorheart.com/v1"
 TASK_ID = re.compile(r"[A-Za-z0-9_-]+")
+BALANCE_REJECTED = "提交失败，请重试"
+_LOW_BALANCE = re.compile(
+    r"余额不足|额度不足|账户欠费|insufficient[ _-](?:user[ _-])?(?:balance|quota|funds|credits?)\b|"
+    r"not enough (?:balance|credits?)\b", re.I,
+)
 
 
 class Wan3Error(RuntimeError):
@@ -31,6 +36,14 @@ class Wan3SubmissionUnknown(Wan3Error):
 
 class VideoRejected(Wan3Error):
     """渠道明确拒绝本次请求，无需重复提交。"""
+
+
+def balance_error(body: dict) -> bool:
+    error = body.get("error")
+    fields = [body.get("code"), body.get("type"), body.get("message"), body.get("error_message"), error]
+    if isinstance(error, dict):
+        fields.extend(error.get(key) for key in ("code", "type", "message", "user_message"))
+    return any(isinstance(value, str) and _LOW_BALANCE.search(value) for value in fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +138,8 @@ class Wan3Client:
             percent = None
         if percent is not None and not 0 <= percent <= 100:
             percent = None
-        return Wan3Status(status, percent, self._reason(body))
+        reason = BALANCE_REJECTED if status == "failed" and balance_error(body) else self._reason(body)
+        return Wan3Status(status, percent, reason)
 
     def _reason(self, body: dict) -> str | None:
         error = body.get("error") or body.get("message")
@@ -154,17 +168,28 @@ class Wan3Client:
         return self.client.stream(method, url, json=payload, follow_redirects=False,
                                   headers={"Authorization": f"Bearer {self.api_key}"})
 
+    def _check_post_error(self, response: httpx.Response, channel: str) -> None:
+        try:
+            detail = response.json()
+        except ValueError:
+            detail = {"message": response.text} if response.headers.get("content-type", "").startswith("text/plain") else {}
+        body = detail if isinstance(detail, dict) else {}
+        # 有受理凭据时不能仅凭提交响应的错误码解冻并引导重试。
+        if body.get("id") or body.get("task_id") or body.get("status") in (
+            "queued", "processing", "in_progress", "pending", "running", "completed",
+        ):
+            return
+        if response.status_code == 402 or balance_error(body):
+            raise VideoRejected(BALANCE_REJECTED)
+        if response.status_code in (400, 401, 403, 404, 413, 415, 422, 429):
+            raise VideoRejected(self._reason(body) or f"{channel}拒绝请求，HTTP {response.status_code}。")
+
     def _request_json(self, method: str, url: str, payload: dict | None = None) -> dict:
         try:
             with self._stream(method, url, payload) as response:
                 response.read()
-                if method == "POST" and response.status_code in (400, 401, 403, 404, 413, 415, 422, 429):
-                    try:
-                        detail = response.json()
-                    except ValueError:
-                        detail = {"message": response.text} if response.headers.get("content-type", "").startswith("text/plain") else {}
-                    reason = self._reason(detail) if isinstance(detail, dict) else None
-                    raise VideoRejected(reason or f"SavorHeart 拒绝请求，HTTP {response.status_code}。")
+                if method == "POST" and response.is_error:
+                    self._check_post_error(response, "SavorHeart ")
                 response.raise_for_status()
                 body = response.json()
         except httpx.HTTPStatusError as error:
@@ -173,6 +198,9 @@ class Wan3Client:
             raise Wan3Error("SavorHeart 暂未返回可读取的响应。") from error
         if not isinstance(body, dict):
             raise Wan3Error("SavorHeart 返回了错误响应。")
-        if method == "POST" and not body.get("id") and (body.get("error") or body.get("status") == "failed"):
-            raise VideoRejected(self._reason(body) or "SavorHeart 拒绝本次生成请求。")
+        if method == "POST" and not body.get("id") and not body.get("task_id"):
+            if body.get("status") in (None, "error", "failed") and balance_error(body):
+                raise VideoRejected(BALANCE_REJECTED)
+            if body.get("error") or body.get("status") == "failed":
+                raise VideoRejected(self._reason(body) or "SavorHeart 拒绝本次生成请求。")
         return body

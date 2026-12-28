@@ -10,7 +10,7 @@ import httpx
 from app.api.errors import ApiError
 from app.providers.endpoint import public_stream
 from app.providers.savor_video import VIDEOS
-from app.providers.wan3 import TASK_ID, VideoRejected, Wan3Client, Wan3Status, Wan3SubmissionUnknown
+from app.providers.wan3 import BALANCE_REJECTED, TASK_ID, VideoRejected, Wan3Client, Wan3Status, Wan3SubmissionUnknown, balance_error
 
 SAVOR_IMAGE = "gpt-image-2.6-flare"
 
@@ -44,13 +44,8 @@ class Relay(Wan3Client):
         with public_stream(method, self.endpoint + path, self.api_key, self.client.timeout,
                            payload, **kwargs) as r:
             r.read()
-            if method == "POST" and r.status_code in (400, 401, 403, 404, 413, 415, 422, 429):
-                try:
-                    body = r.json()
-                except ValueError:
-                    body = {"message": r.text} if r.headers.get("content-type", "").startswith("text/plain") else {}
-                reason = self._reason(body) if isinstance(body, dict) else None
-                raise VideoRejected(reason or f"渠道拒绝请求，HTTP {r.status_code}。")
+            if method == "POST" and r.is_error:
+                self._check_post_error(r, "渠道")
             r.raise_for_status()
             return r
 
@@ -163,8 +158,12 @@ class Relay(Wan3Client):
         response = self.request("/audio/speech", {"model": self.model, "input": prompt, **params})
         return [{"bytes": response.content, "mime": response.headers["content-type"]}]
 
-    def check_failure(self, body):
+    def check_failure(self, body, *, polling=False):
         status = body.get("status")
+        if status in (None, "error", "failed") and balance_error(body):
+            if status != "failed" and (polling or body.get("id") or body.get("task_id")):
+                raise Wan3SubmissionUnknown("渠道未确认任务失败。")
+            raise VideoRejected(BALANCE_REJECTED)
         if status in ("failed", "cancelled", "canceled", "expired") or not status and body.get("error"):
             detail = body.get("error")
             reason = detail.get("user_message") if isinstance(detail, dict) else None
@@ -176,7 +175,7 @@ class Relay(Wan3Client):
             raise ValueError("无效任务编号。")
         prefix = "/media/tasks/" if self.provider == "beeftv" else "/videos/"
         body = self.request(prefix + task_id).json()
-        self.check_failure(body)
+        self.check_failure(body, polling=True)
         if body["status"] in ("queued", "processing", "in_progress", "pending", "running"):
             return None
         if body["status"] != "completed":
