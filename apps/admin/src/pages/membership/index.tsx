@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, formatFen, type MemberPlan, type MemberRule, type MemberTerms } from "@infinite-canvas/yumu-client";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { confirmAction, promptInput } from "@workbench/services/confirmation";
 import { AdminPage, ListState, useAdminAction, useAdminList } from "../../components/admin-ui";
 
 const url = "/admin/membership/plans";
@@ -23,37 +24,50 @@ export default function MembershipPage() {
         setTier(row?.tier);
         set(row?.terms ?? blank);
     }
-    function save(publish: boolean) {
+    async function save(publish: boolean) {
         const rules = (t: MemberTerms) => t.rules.map(r =>
             [r.model, r.spec, r.discount / 1000 + " 折", r.price == null ? "" : formatFen(r.price), r.exclusive ? "专属" : ""].filter(Boolean).join(" ")
         ).join("、") || "无模型优惠";
-        if (publish && !window.confirm([source && "原套餐 " + describe(source.terms) + " · " + rules(source.terms), "发布 " + describe(terms) + " · " + rules(terms),
-            "同等级在售套餐将同步名称、标识和模型权益。已购期次和已发会员码保持原版本。"].filter(Boolean).join("\n"))) return;
+        if (publish && !await confirmAction({
+            title: "发布会员套餐", confirmText: "确认发布",
+            description: [source && "原套餐 " + describe(source.terms) + " · " + rules(source.terms),
+                "发布 " + describe(terms) + " · " + rules(terms),
+                "同等级在售套餐将同步名称、标识和模型权益。已购期次和已发会员码保持原版本。"].filter(Boolean).join("\n"),
+        })) return;
         void run(() => api.service(url, { tier, previous: source?.id, terms, publish }),
             publish ? "已发布新版本" : "草稿已保存", () => { edit(); reload(); });
     }
-    function stop(item: MemberPlan, whole: boolean) {
-        if (window.confirm("确认停售" + (whole ? "该等级的全部套餐" : describe(item.terms)) + "？"))
-            void run(() => api.service(url + "/" + item.id + "/stop?whole=" + whole, {}), "已停售", reload);
+    async function stop(item: MemberPlan, whole: boolean) {
+        if (!await confirmAction({
+            title: "停售会员套餐", description: whole ? "将停售「" + item.terms.name + "」等级的全部套餐。" : describe(item.terms),
+            confirmText: "确认停售", destructive: true,
+        })) return;
+        void run(() => api.service(url + "/" + item.id + "/stop?whole=" + whole, {}), "已停售", reload);
     }
     function simulate() {
         void run(async () => {
             const value = await api.service<{ start:string; end:string; accounts:number; total:number; covered:number }>(
                 "/admin/membership/simulation", terms);
             const date = (s:string) => new Date(s).toLocaleString("zh-CN",{ timeZone:"Asia/Shanghai" });
-            window.alert([`现在开通（北京时间） ${date(value.start)} 至 ${date(value.end)}`,
-                `本月已结算且未退款的适用账号 ${value.accounts} 个，按历史原价合计可省 ${formatFen(value.total)}。`,
-                `其中 ${value.covered} 个账号的节省金额达到该套餐售价。未按期限外推。`].join("\n"));
+            await confirmAction({
+                title: "期限与本月试算", notice: true, confirmText: "知道了",
+                description: [`现在开通（北京时间） ${date(value.start)} 至 ${date(value.end)}`,
+                    `本月已结算且未退款的适用账号 ${value.accounts} 个，按历史原价合计可省 ${formatFen(value.total)}。`,
+                    `其中 ${value.covered} 个账号的节省金额达到该套餐售价。未按期限外推。`].join("\n"),
+            });
         }, "已完成试算");
     }
-    function issue(plan: MemberPlan) {
-        const count = Number(window.prompt("发码数量", "1"));
+    async function issue(plan: MemberPlan) {
+        const count = Number(await promptInput({ title: "发码数量", description: describe(plan.terms), confirmText: "下一步" }, "1"));
         if (!Number.isSafeInteger(count) || count < 1) return;
-        const input = window.prompt("每张折算价值（分），留空按原价，填 0 为赠送");
+        const input = await promptInput({ title: "每张折算价值（分）", description: "留空按原价，填 0 为赠送。", confirmText: "下一步" });
         if (input == null) return;
         const value = input.trim() ? Number(input) : null;
         if (value != null && (!Number.isSafeInteger(value) || value < 0)) return;
-        if (!window.confirm(describe(plan.terms) + "，共 " + count + " 张，每张折算 " + formatFen(value ?? plan.terms.price) + "，确认发放？")) return;
+        if (!await confirmAction({
+            title: "发放会员码", confirmText: "确认发放",
+            description: describe(plan.terms) + "，共 " + count + " 张，每张折算 " + formatFen(value ?? plan.terms.price) + "。",
+        })) return;
         void run(async () => {
             const result = await api.service<{codes:string[];inventory:string[]}>(url.replace("/plans","/codes"), {plan:plan.id, count, value});
             setCodes(result.codes.map((code,i) => result.inventory[i] + "," + code));

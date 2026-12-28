@@ -4,6 +4,7 @@ import { Crown, Gem, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
+import { confirmAction } from "@workbench/services/confirmation";
 import { api, ApiError, formatFen, getToken, useAuthStore, useWalletStore, useSiteStore, type MemberOrder, type MemberPart,
     type MemberEntry, type MemberPlan, type MemberTerms, type MemberReceipt } from "@infinite-canvas/yumu-client";
 
@@ -119,10 +120,14 @@ export default function MembershipPage() {
             {account.current ? <Benefits terms={account.current} /> : <h2>普通用户</h2>}
             {account.ends && account.last_order && <div className="space-y-2">
                 <p>{account.unsubscribed ? "已退订，续费提醒已关闭。权益保留至 " : "有效期至 "}{date(account.ends)}（北京时间）</p>
-                <Button variant="outline" size="sm" disabled={busy} onClick={() => {
+                <Button variant="outline" size="sm" disabled={busy} onClick={async () => {
                     const subscribed = account.unsubscribed;
-                    if (!window.confirm(subscribed ? "重新订阅将恢复续费提醒，不扣款，不延长有效期。确认重新订阅？"
-                        : "退订后不退款，已购权益保留至 " + date(account.ends!) + "（北京时间），不再发送续费提醒。确认退订？")) return;
+                    if (!await confirmAction({
+                        title: subscribed ? "重新订阅" : "退订会员",
+                        description: subscribed ? "重新订阅将恢复续费提醒，不扣款，不延长有效期。"
+                            : "退订后不退款，已购权益保留至 " + date(account.ends!) + "（北京时间），不再发送续费提醒。",
+                        confirmText: subscribed ? "确认订阅" : "确认退订",
+                    })) return;
                     void run(async () => {
                         try {
                             await api.service("/membership/subscription", { last_order: account.last_order, subscribed });

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { confirmAction, promptInput } from "@workbench/services/confirmation";
 import { formatFen, relayRequest } from "@infinite-canvas/yumu-client";
 
 const labels = { queued: "排队", submitting: "提交中", waiting: "查询中", completed: "已交付", review: "待核查", failed: "失败", cancelled: "已取消" };
@@ -27,10 +28,17 @@ export function CanvasRuns() {
     async function refresh(task?: Run, action?: "release" | "resume") {
         let upstream = task?.upstream;
         if (task && action === "resume") {
-            upstream ||= task.provider === "beeftv" ? task.id : window.prompt("请核对用户、模型和渠道记录，填写该次生成的原任务号");
-            if (!upstream || !window.confirm("仅继续查询渠道任务 " + upstream + "，交付成功后按原报价结算。确认恢复？")) return;
+            upstream ||= task.provider === "beeftv" ? task.id : await promptInput({
+                title: "填写原任务号", description: "请核对用户、模型和渠道记录，填写该次生成的原任务号。", confirmText: "下一步",
+            });
+            if (!upstream || !await confirmAction({
+                title: "恢复原任务查询", description: "仅继续查询渠道任务 " + upstream + "，交付成功后按原报价结算。", confirmText: "确认恢复",
+            })) return;
         }
-        if (task && action === "release" && !window.confirm("请确认已核查渠道结果。终止后将解冻余额，无法继续交付。")) return;
+        if (task && action === "release" && !await confirmAction({
+            title: "终止任务并解冻", description: "请确认已核查渠道结果。终止后将解冻余额，无法继续交付。",
+            confirmText: "终止并解冻", destructive: true,
+        })) return;
         setBusy(true);
         setError("");
         try {

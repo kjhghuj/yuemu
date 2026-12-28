@@ -123,7 +123,7 @@ export default function ProductImages() {
         setBusy("");
     }
 
-    async function run(action: "text" | "image") {
+    async function run(action: "text" | "image", trigger: HTMLButtonElement) {
         if (running.current || unresolved || !photos.length || photos.length + Number(!!logo) > imageLimit) return;
         const controller = new AbortController();
         const { signal } = controller;
@@ -184,7 +184,10 @@ export default function ProductImages() {
                 if (!signal.aborted) results.current?.scrollIntoView({ block: "start" });
             }
         } catch (cause) {
-            if (!signal.aborted && !(cause instanceof ModelExecutionError && cause.code === "MODEL_TASK_CANCELLED")) {
+            if (cause instanceof ModelExecutionError && cause.code === "MODEL_TASK_CANCELLED") {
+                // 报价时整个表单被禁用，等按钮恢复后再还原键盘焦点。
+                requestAnimationFrame(() => { if (!signal.aborted) trigger.focus({ preventScroll: true }); });
+            } else if (!signal.aborted) {
                 setError(cause instanceof Error ? cause.message : "请求失败，请先刷新作图记录核对状态。");
             }
         } finally {
@@ -267,8 +270,8 @@ export default function ProductImages() {
                 <div className="space-y-3">
                     <p className="text-xs text-muted-foreground">{mockMode ? "演示模式不调用真实模型。" : !imageReady ? "画图模型暂未开放或尚未定价。" : textReady ? "可以直接作图，也可以先分析商品。两项服务分别报价，确认后提交。" : "暂未开放商品分析，可直接使用实拍图作图。"}</p>
                     <div className="flex gap-2">
-                        <Button variant="outline" className="h-11" disabled={unresolved || !photos.length || !textReady} onClick={() => void run("text")}><ScanEye />{plan !== undefined ? "重新分析" : "分析商品"}</Button>
-                        <Button className="h-11 flex-1 bg-brand text-on-brand hover:bg-brand/90" disabled={unresolved || !photos.length || !imageReady} onClick={() => void run("image")}>
+                        <Button variant="outline" className="h-11" disabled={unresolved || !photos.length || !textReady} onClick={e => void run("text", e.currentTarget)}><ScanEye />{plan !== undefined ? "重新分析" : "分析商品"}</Button>
+                        <Button className="h-11 flex-1 bg-brand text-on-brand hover:bg-brand/90" disabled={unresolved || !photos.length || !imageReady} onClick={e => void run("image", e.currentTarget)}>
                             {busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}生成{scene}
                         </Button>
                     </div>

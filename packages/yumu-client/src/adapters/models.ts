@@ -2,8 +2,10 @@ import { assertModelTaskTarget, ModelExecutionError, type ModelTask, modelAssetU
 import type { ModelCall } from "@infinite-canvas/shared/model-execution";
 import type { ChannelAdapter } from "@infinite-canvas/workbench/services/channels/runtime";
 import type { ModelAdapter, ModelRequestOptions } from "@infinite-canvas/workbench/services/api/models/types";
+import { confirmAction } from "@infinite-canvas/workbench/services/confirmation";
 import { development, mockMode, ApiError } from "../api";
 import { relayRequest, type RelayModel } from "../api/relays";
+import { formatFen } from "../constants";
 import { useAuthStore } from "../stores/auth";
 import { useWalletStore } from "../stores/wallet";
 
@@ -65,13 +67,19 @@ async function submit(action: ModelTask["action"], call: ModelCall, input: Recor
         taskId: options.taskId, target: options.target,
     };
     const { total: confirmed, pricing } = await relayRequest<{ total: number; pricing: {base:number; saving:number} }>("/canvas-runs/quote", request, "POST", options.signal);
-    const amount = "¥" + (confirmed / 100).toFixed(2);
-    const price = development ? "平台报价 " + amount + "，开发余额不扣款，中转站可能收费" : "本次费用 " + amount;
-    const detail = pricing.saving ? `原价 ¥${(pricing.base/100).toFixed(2)}，会员优惠 ¥${(pricing.saving/100).toFixed(2)}，` : "";
-    const operation = options.target.page === "image" ? (action === "text" ? "分析商品" : "生成商品图") : "生成";
-    if (!window.confirm("使用 " + offer.model + " " + operation + "，" + detail + price + "，确认提交？")) {
-        throw new ModelExecutionError("MODEL_TASK_CANCELLED");
-    }
+    const studio = options.target.page === "image";
+    const accepted = await confirmAction({
+        title: studio ? (action === "text" ? "分析商品" : "生成商品图")
+            : { text: "生成文本", image: "生成图片", audio: "生成音频", video: "生成视频" }[action],
+        description: development ? "开发环境不扣平台余额，中转站可能收费。" : "确认后将按本次报价提交任务。",
+        confirmText: studio && action === "text" ? "确认分析" : "确认生成",
+        quote: {
+            model: offer.model, label: development ? "平台报价" : "本次费用", amount: formatFen(confirmed),
+            original: formatFen(pricing.base), saving: pricing.saving ? formatFen(pricing.saving) : undefined,
+        },
+    }, options.signal);
+    if (!accepted) throw new ModelExecutionError("MODEL_TASK_CANCELLED");
+    options.signal?.throwIfAborted();
     await options.beforeSubmit?.();
     options.signal?.throwIfAborted();
     const receipt = relayRequest<Snapshot>("/canvas-runs", { ...request, confirmed, pricing });

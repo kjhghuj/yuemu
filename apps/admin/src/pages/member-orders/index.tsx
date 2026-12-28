@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
+import { confirmAction } from "@workbench/services/confirmation";
 import { api, formatFen, type MemberOrder, type MemberEntry } from "@infinite-canvas/yumu-client";
 import { AdminPage, ListState, useAdminAction, useAdminList } from "../../components/admin-ui";
 
@@ -35,8 +36,13 @@ export default function MemberOrdersPage() {
             {data?.batches.map(b => <details className="wrap-anywhere border-b py-3 text-sm" key={b.batch}><summary className="cursor-pointer">批次 {b.batch} · 套餐版本 {b.plan} · 发放人 {b.issuer} · 每张折算 {formatFen(b.value)} · 已核销 {b.used} / {b.issued}</summary>
                 {data.stock.filter(code => code.batch === b.batch).map(code => <p key={code.inventory} className="my-2">
                     库存 {code.inventory} · {code.used_by ? "核销账号 " + code.used_by : code.disabled ? "已停用" :
-                        <Button variant="outline" disabled={busy} onClick={() => window.confirm("确认停用该未核销的会员码？") &&
-                            void run(() => api.service("/admin/membership/codes/" + code.inventory + "/disable", {}), "已停用", reload)}>停用</Button>}
+                        <Button variant="outline" disabled={busy} onClick={async () => {
+                            if (!await confirmAction({
+                                title: "停用会员码", description: "将停用库存编号为 " + code.inventory + " 的未核销会员码。",
+                                confirmText: "确认停用", destructive: true,
+                            })) return;
+                            void run(() => api.service("/admin/membership/codes/" + code.inventory + "/disable", {}), "已停用", reload);
+                        }}>停用</Button>}
                 </p>)}
             </details>)}
         </ListState>

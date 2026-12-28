@@ -7,6 +7,7 @@ import { Check, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
+import { confirmAction } from "@workbench/services/confirmation";
 import { loadRouting, saveRouting, type RelayRouting, relayRequest, type Relay, type RelayModel } from "@infinite-canvas/yumu-client";
 
 const types = { text: "文本模型（分析）", video: "视频模型", image: "画图模型" };
@@ -172,7 +173,10 @@ export default function RelaysPage() {
                         <RefreshCw />拉取模型
                     </Button>
                     <Button onClick={() => void run(async () => {
-                        if (!row.enabled && active.includes(row.id) && !window.confirm("停用并保存后，未提交的排队订单将终止并全额解冻，已提交的任务继续核查。确认保存？")) return;
+                        if (!row.enabled && active.includes(row.id) && !await confirmAction({
+                            title: "停用渠道", description: "保存后，未提交的排队订单将终止并全额解冻，已提交的任务继续核查。",
+                            confirmText: "停用并保存", destructive: true,
+                        })) return;
                         const saved = await relayRequest<Relay[]>("/admin/relays/" + row.id, row, "PUT");
                         setSavedRows(all => all.map(item => item.id === row.id ? saved.find(v => v.id === row.id)! : item));
                         setActive(saved.filter(r => r.enabled).map(r => r.id));

@@ -3,6 +3,7 @@ import { api } from "@infinite-canvas/yumu-client";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
+import { confirmAction } from "@workbench/services/confirmation";
 import { AdminPage, ListState, useAdminAction, useAdminList } from "../../components/admin-ui";
 
 const blank = { title: "", body: "", audience: "全站", accounts: [] as string[], tier: null as string | null,
@@ -26,10 +27,12 @@ export default function NoticesPage() {
         set(item);
         setAccounts(item.accounts.join(", "));
     };
-    function save(publish: boolean) {
-        if (publish && !window.confirm(["确认发布并替换原版本？", form.title, form.audience,
-            form.audience === "指定用户" ? accounts : data?.tiers[form.tier ?? ""],
-            local(form.start) || "立即", local(form.end) || "长期", form.target].filter(Boolean).join("\n"))) return;
+    async function save(publish: boolean) {
+        if (publish && !await confirmAction({
+            title: form.id ? "发布并替换原公告" : "发布公告", confirmText: "确认发布",
+            description: [form.title, form.audience, form.audience === "指定用户" ? accounts : data?.tiers[form.tier ?? ""],
+                local(form.start) || "立即", local(form.end) || "长期", form.target].filter(Boolean).join("\n"),
+        })) return;
         void run(() => api.service(path, { ...form, publish, replaces: form.id,
             accounts: form.audience === "指定用户" ? accounts.split(/[,，\s]+/).filter(Boolean) : [],
             tier: form.audience === "指定等级" ? form.tier : null }),
@@ -64,7 +67,10 @@ export default function NoticesPage() {
         <ListState data={data} failed={failed} onRetry={reload}>{data?.items.map(row => <div key={row.id} className="flex flex-wrap items-center gap-3 border-b py-3 text-sm">
             <strong className="mr-auto">{row.title}</strong>{row.audience} · {row.status} · {row.reads} 人已读
             {row.status !== "已撤回" && <><Button variant="outline" onClick={() => edit(row)}>编辑</Button>
-                <Button disabled={busy} variant="ghost" onClick={() => window.confirm("确认撤回这条公告？") && void run(() => api.service(path + "/" + row.id + "/withdraw", {}), "已撤回", reload)}>撤回</Button></>}
+                <Button disabled={busy} variant="ghost" onClick={async () => {
+                    if (!await confirmAction({ title: "撤回公告", description: row.title, confirmText: "确认撤回", destructive: true })) return;
+                    void run(() => api.service(path + "/" + row.id + "/withdraw", {}), "已撤回", reload);
+                }}>撤回</Button></>}
         </div>)}</ListState>
         <details className="my-5 space-y-3 text-sm">
             <summary className="cursor-pointer font-semibold">查询个人消息记录</summary>

@@ -8,6 +8,7 @@ import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { mockMode, useAuthStore } from "@infinite-canvas/yumu-client";
 import { MobileNavDrawer } from "@workbench/components/layout/mobile-nav-drawer";
+import { ConfirmationDialog } from "@workbench/components/ui/confirmation-dialog";
 import { AdminLogoutButton, frontUrl } from "../components/admin-ui";
 
 const nav = [
@@ -94,6 +95,7 @@ export default function AdminLayout() {
                     </div>
                 </div>
             </aside>
+            <ConfirmationDialog key={user?.id} />
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {mockMode ? <p className="border-b border-border bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">演示模式：后端尚未接入，当前使用模拟接口，数据只保存在本浏览器。</p> : null}
                 <main key={pathname} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-7">

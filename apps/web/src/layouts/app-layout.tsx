@@ -3,9 +3,10 @@ import { useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import { Link, Outlet, useLocation, useMatch, useNavigationType } from "react-router-dom";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
+import { ConfirmationDialog } from "@workbench/components/ui/confirmation-dialog";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
-import { mockMode, useSiteStore } from "@infinite-canvas/yumu-client";
+import { mockMode, useAuthStore, useSiteStore } from "@infinite-canvas/yumu-client";
 import { AccountMenu } from "../components/account-menu";
 import { Brand } from "../components/brand";
 import { MainNav } from "../components/main-nav";
@@ -19,6 +20,7 @@ const scrollPositions = new Map<string, number>();
 /** 画布沿用站点导航，编辑器独立管理视口和滚动。 */
 export default function AppLayout({ hideHeader = false }: { hideHeader?: boolean }) {
     const { pathname, key } = useLocation();
+    const owner = useAuthStore(state => state.user?.id);
     const navigation = useNavigationType();
     const home = pathname === "/";
     const canvas = !!useMatch("/canvas/:id");
@@ -95,6 +97,7 @@ export default function AppLayout({ hideHeader = false }: { hideHeader?: boolean
                 </div>
             </header>}
             {!home && !canvas && notices}
+            <ConfirmationDialog key={owner} />
             {canvas ? <div className="min-h-0 flex-1 overflow-hidden [&>main]:p-0"><Outlet /></div>
                 : <main ref={main} className={home ? undefined : "min-h-0 flex-1 overflow-y-auto"}><Outlet /></main>}
         </div>
