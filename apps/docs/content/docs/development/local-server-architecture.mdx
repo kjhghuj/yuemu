@@ -5,7 +5,7 @@ description: Web 与 CLI 独立产品入口，复用 workbench 与业务 adapter
 
 # Web 与 CLI 产品架构
 
-Web 与 CLI 是两个独立产品。Web 是纯静态站点，数据保存在浏览器，适合部署和二次开发；CLI 是完整工作台和本地插件的主要产品，命令启动服务后在浏览器中使用自己的界面。Desktop 复用 CLI 界面与服务，只增加窗口与系统集成。
+悦目助手 Web 与 CLI 是两个独立产品。悦目助手通过后端保存项目、管理渠道密钥和调用模型，只加载随应用发布的官方插件。CLI 使用本地工作区，支持安装第三方插件。Desktop 复用 CLI 界面与服务。
 
 两端各自维护入口、路由、导航和构建产物，通过 `packages/workbench` 复用画布、业务页面、组件、状态和 adapter；不跨应用目录引用源码，不让 CLI 读取 Web 的 dist。`shared` 统一维护纯数据契约及 `canvas/` 中的画布文档与工具逻辑。
 
@@ -13,7 +13,7 @@ Web 与 CLI 是两个独立产品。Web 是纯静态站点，数据保存在浏�
 
 | 产品 | 入口与产物 | 业务数据位置 |
 | --- | --- | --- |
-| Web | `apps/web/src` → `apps/web/dist` | 当前浏览器的 localforage |
+| 悦目助手 Web | `apps/web/src` → `apps/web/dist` | 项目和素材由悦目助手后端管理，设备偏好和部分缓存保留在浏览器 |
 | CLI | `apps/cli/ui/src` → `apps/cli/ui/dist` → 发行包 `dist/ui` | 启动时指定的工作区 |
 | Desktop | Electron 窗口复用 CLI 界面与本地服务 | 与 CLI 相同的目录格式 |
 
@@ -25,9 +25,9 @@ apps/web                       apps/cli
           packages/workbench
       共用画布、页面、组件、业务 adapter
             |                 |
-       浏览器实现            HTTP 实现
+       yumu-client          HTTP 实现
             |                 |
-       localforage       packages/server
+       backend           packages/server
                               |
                           磁盘工作区
 ```
@@ -36,10 +36,11 @@ apps/web                       apps/cli
 
 ## 业务 adapter 与启动入口
 
-悦目助手 Web 通过 `apps/web/src/startup.ts` 初始化官方插件与云端接口，通用 `workbench/startup/browser` 保留为浏览器实现；`apps/cli/ui/src/main.tsx` 固定初始化 `workbench/startup/local`。初始化完成后分别加载自己的路由和界面，导航由产品根部的 Context 提供。CLI 与 Desktop 共享本地入口和服务。
+悦目助手 Web 使用 `apps/web/src/startup.ts` 的 `startYumuWeb`。CLI 和桌面版通过 `apps/cli/ui/src/main.tsx` 调用 `startLocal`。旧版通用纯 Web 入口 `startBrowser` 已标记为弃用，保留给独立集成。下文的「纯 Web」专指这一实现。当前产品均不会在断线时切换到它。
 
 | 入口 | 业务存储 | 模型调用 | 渠道配置 | 外部资源请求 |
 | --- | --- | --- | --- | --- |
+| 悦目助手 | YumuStorage，项目经 API 保存 | 悦目助手后端 | 后台管理，前台不取得渠道密钥 | 按业务使用 API 或签名地址 |
 | browser | BrowserStorage，浏览器 localforage | BrowserModels，浏览器执行脚本 | BrowserChannels，独立 localforage 存储 | BrowserNetwork，浏览器直连 |
 | local | HttpStorage，同源服务写工作区磁盘 | HttpModels，本地服务执行脚本 | HttpChannels，服务保存密钥，网页只读取已配置状态 | LocalNetwork，同源服务自动发送请求 |
 
@@ -90,7 +91,7 @@ npx -y @basketikun/infinite-canvas@latest serve --data-dir ~/Canvas --open
 
 ```text
 apps/
-  web/src/               纯 Web 入口、首页、路由与导航
+  web/src/               悦目助手入口、首页、路由与导航
   cli/
     src/                 命令解析、服务启动与 MCP 接入
     ui/src/              本地工作台入口、路由与导航
@@ -180,7 +181,7 @@ HttpAdapter 串行发送写入，服务按顺序提交，不校验读取版本�
 
 ### 初始化与存储选择
 
-Web 入口固定使用 browser 实现，CLI 界面入口固定使用 server 实现；各自独立构建，不再注入存储模式配置来切换同一份网页。
+悦目助手 Web 入口固定使用悦目助手适配器，CLI 界面入口固定使用本地服务适配器。各自独立构建，启动失败时保留原来的数据位置。
 
 必须在项目加载、Zustand hydration 和聊天历史读取之前完成模式选择。当前模块加载时立即执行的数据读取，应改为在存储就绪后启动，避免先读浏览器数据再切换到磁盘数据。
 
@@ -190,7 +191,7 @@ server 无法连接时保留 server 模式，提示重试，不自动切到 Brow
 
 ### 数据归属
 
-| 数据 | Web 模式 | CLI 与 Desktop 模式 |
+| 数据 | 通用纯 Web 模式 | CLI 与 Desktop 模式 |
 | --- | --- | --- |
 | 画布文档、我的素材、原始媒体、生成记录、聊天历史 | 浏览器 localforage | 工作区磁盘目录 |
 | 调用脚本、插件安装信息与可持久化业务数据 | 浏览器 localforage | 工作区磁盘目录 |
@@ -287,7 +288,7 @@ MCP 文档写操作需要区分已应用到页面与已保存；server 模式对
 
 ## 本地服务访问边界
 
-本地服务限定回环访问并校验 Host。存储、媒体、网页连接与工具请求只接受同源页面，不使用口令或会话 Cookie；纯 Web 页面不能连接本地服务。
+本地服务限定回环访问并校验 Host。浏览器访问工作区接口或写入画布时需提供同源的 `Origin` 或 `Sec-Fetch-Site`，任一来源信息不匹配都会拒绝。原生客户端可在没有这两项浏览器请求头时访问 `/mcp`、`/api/tools` 和 `/api/tools/list`。独立转发代理已下线，仍在运行旧代理的用户应关闭该进程。
 
 文件访问只通过受控项目和素材标识映射到工作区，HTTP 请求不能指定任意磁盘路径。工作区用于保存用户数据，不承担对外托管任意目录的职责。
 

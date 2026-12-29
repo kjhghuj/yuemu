@@ -83,8 +83,12 @@ curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/admin/
 curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/config.js
 ```
 
-`/api/v1/environment` 应为 `production`。真实域名入口还需验证 HTTPS、真实客户端来源/协议传递、
-`/canvas`、`/admin/jobs` 的深层路由刷新，以及导演长请求和大画布保存；这些不能用本地 curl 替代。
+`/api/v1/environment` 应为 `production`。在真实域名入口验证 HTTPS、`/canvas`、`/admin/jobs` 的深层路由刷新、导演长请求和大画布保存。
+
+上线前按[后端部署说明](../../backend/README.md)核对两项配置。
+
+- 宿主机 HTTPS 入口须用已核实的客户端地址覆盖 `X-Forwarded-For`，再转给 `127.0.0.1:3000`。Web 只信任宿主网关，API 只信任 Web 容器。用两个不同公网出口验证登录发码分别计数。
+- 确认 API 已完成 `0032_director_quotas` 迁移，Worker 使用同一数据库。在管理后台核对免费导演额度和单次采购价。缺价或当日预算不足时，服务会暂停新的导演调用。
 
 ## 只读基线采集
 

@@ -11,6 +11,7 @@ import { loadWorkspaceConfig } from "../stores/use-workspace-config-store";
 import { initializeStorageInspection } from "../services/storage-inspection/runtime";
 import { createBrowserStorageInspection } from "../services/storage-inspection/browser";
 
+/** @deprecated 旧版纯 Web 工作台入口。悦目助手使用 startYumuWeb，CLI 和桌面版使用 startLocal。 */
 export async function startBrowser() {
     await prepareBrowserStorage();
     const storage = createBrowserStorage();

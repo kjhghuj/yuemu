@@ -31,6 +31,27 @@ Please include:
 
 ## Scope
 
+### Yumu Web deployments
+
+The Yumu web app uses the backend for project storage and model calls. It
+loads bundled plugins only. Keep model credentials on the server. Follow the
+[deployment guide](backend/README.md) to configure the trusted ingress for
+login codes and apply the director quota migration to the API and worker's
+shared database. Verify source-based limits behind the actual TLS endpoint.
+
+### Local workbench and model scripts
+
+Keep the CLI and desktop service on loopback. Stop any older standalone
+proxy still running on the machine. The local workbench checks browser
+origins and restricts private network access through its resource proxy to
+configured sync and object storage targets. Native MCP clients can call the
+tool endpoints without browser headers.
+
+Model scripts run without a sandbox and have access to the selected key.
+Use trusted scripts only. The HTTP helper adds the channel credential only
+for same-origin requests. Review custom fields and free text before sharing
+model call records.
+
 ### Canvas node plugins
 
 Third-party plugins run in the page without a sandbox. They can read and
