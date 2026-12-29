@@ -1,0 +1,13 @@
+# 与生产 Compose 配套。沿用独立 HTTP 端口，不信任公网请求携带的代理头。
+name: yuemu
+services:
+  api:
+    ports: !reset []
+  web:
+    ports: !override
+      - "0.0.0.0:${YUMU_HTTP_PORT:?缺少站点端口}:3000"
+    environment:
+      YUMU_TRUSTED_INGRESS: 127.0.0.1
+      YUMU_PUBLIC_SCHEME: http
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/api/v1/health"]
