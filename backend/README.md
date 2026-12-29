@@ -178,7 +178,7 @@ API 与 Worker 的本地重处理共用同一个 PostgreSQL 会话级咨询锁�
 - `/users` 查询余额和账号状态，停用时注销该用户全部会话。`/recharges` 和 `/logs` 查询充值与操作记录。
 - `POST /codes` 提交面额 `price_fen` 和数量 `count`，每批 1 至 500 张。前端须直接使用本次响应导出明文，刷新后无法恢复。`GET /codes` 可按 `batch_id` 和 `status` 筛选，code 字段仅展示库存编号。`POST /codes/disable` 提交 `ids`，仅停用未使用的码。
 - `GET/PUT /prices` 按公共模型 ID 和计费规格管理售价。保存时提交当前计费单位 `unit` 和同一公共模型有变化的 `prices`。每行含 `model_id`、`resolution`、`mode`、`unit_price_fen`。按秒及分辨率按次使用清晰度，普通按次和按张分别用 `call`、`image`。手动价 `manual` 填正整数分，停用 `disabled` 和恢复自动 `auto` 填 `null`。保存渠道或恢复自动时，已分类模型按已启用渠道的采购价加价 20%，四舍五入到分。仅正采购价可自动定价。同一规格采购价冲突时，保存渠道不覆盖原售价。
-- `GET/PUT /site` 管理站点和购买链接，公开接口 `GET /api/v1/site` 仅显示 Logo、公告和客服。
+- `GET/PUT /site` 管理站点和购买链接。公开接口 `GET /api/v1/site` 返回 Logo、客服联系方式和首页背景 `home_background`。默认值 `video` 播放静音循环视频，`animation` 使用交互星空动画。
 
 ### 价格同步与版本切换
 
