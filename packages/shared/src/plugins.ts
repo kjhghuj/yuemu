@@ -72,16 +72,21 @@ const clientPath = z.string().min(1).refine(path => !/[\\%:?#\p{Cc}]/u.test(path
 const clientIndex = z.object({ files: z.array(clientPath), styles: z.array(clientPath) }).strict();
 export type PluginClientFiles = z.infer<typeof clientIndex> & { generation: string };
 
-export function readPluginClientFiles(pkg: PluginPackage, generation: string, index?: unknown): PluginClientFiles {
+export function readPluginClientIndex(pkg: PluginPackage, index?: unknown) {
     const entry = pkg.infiniteCanvas.client;
     const parsed = clientIndex.safeParse(index === undefined ? { files: [entry], styles: [] } : index);
-    if (!generation || !parsed.success) throw new PluginError("PLUGIN_INVALID");
+    if (!parsed.success) throw new PluginError("PLUGIN_INVALID");
     const { files, styles } = parsed.data;
     const folder = entry.slice(0, entry.lastIndexOf("/") + 1);
     if (!files.includes(entry) || new Set(files).size !== files.length || new Set(styles).size !== styles.length ||
         files.some(file => !file.startsWith(folder) || file.endsWith(".map") || file.endsWith(".files.json") || file.split("/").includes("node_modules") || file.split("/").pop() === "package.json") ||
         styles.some(file => !file.endsWith(".css") || !files.includes(file))) throw new PluginError("PLUGIN_INVALID");
-    return { generation, files, styles };
+    return parsed.data;
+}
+
+export function readPluginClientFiles(pkg: PluginPackage, generation: string, index?: unknown): PluginClientFiles {
+    if (!generation) throw new PluginError("PLUGIN_INVALID");
+    return { generation, ...readPluginClientIndex(pkg, index) };
 }
 
 /**
@@ -111,7 +116,7 @@ export type PluginStorage = {
 export const pluginErrorMessages = {
     PLUGIN_INVALID: "这个软件包不是可用的画布插件，请检查包名和版本。",
     PLUGIN_INCOMPATIBLE: "这个插件暂时没有适配当前软件版本的版本，请更新软件后再安装。",
-    PLUGIN_DOWNLOAD_FAILED: "无法获取插件，请检查下载源地址和网络后重试。",
+    PLUGIN_DOWNLOAD_FAILED: "无法获取插件，请检查网络，并使用不跳转的软件源和插件包直链。",
     PLUGIN_INSTALL_FAILED: "插件安装未完成，请检查插件名称、版本和下载源后重试。",
     PLUGIN_PACKAGE_TOO_LARGE: "插件包超限。压缩包和单个文件各限 30 MiB，解压总量限 100 MiB，最多 2000 个条目。",
     PLUGIN_PACKAGE_CHANGED: "插件来源、版本或内容已变化，请重新确认。",

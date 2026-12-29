@@ -6,7 +6,7 @@ import {
     pluginRegistrySchema, type InstalledPlugin, type PluginAdapter, type PluginInstall, type PluginPackageInfo, type PluginRegistryConfig,
 } from "@infinite-canvas/shared/plugins";
 import { storage } from "@workbench/services/storage/runtime";
-import { network } from "@workbench/services/network/runtime";
+import { fetchPluginResource } from "./runtime";
 
 type BrowserPlugin = InstalledPlugin & { sourceId?: string };
 
@@ -40,11 +40,6 @@ export function createBrowserPlugins(): PluginAdapter {
     const config = async () => (await collection.getItem<PluginRegistryConfig>("config")) ?? { registry: DEFAULT_PLUGIN_REGISTRY };
     const registryFor = async (name?: string) =>
         (name && (await records()).find((item) => item.package.name === name)?.registry) || (await config()).registry;
-    const fetchResource = async (url: string, signal?: AbortSignal) => {
-        const response = await fetch(network.url(url), { signal });
-        if (!response.ok) throw new PluginError("PLUGIN_DOWNLOAD_FAILED");
-        return response;
-    };
     const readArchive = async (bytes: Uint8Array, signal?: AbortSignal) => {
         signal?.throwIfAborted();
         if (bytes.byteLength > PLUGIN_PACKAGE_MAX_BYTES) throw new PluginError("PLUGIN_PACKAGE_TOO_LARGE");
@@ -105,12 +100,12 @@ export function createBrowserPlugins(): PluginAdapter {
     return {
         list: records,
         config,
-        index: async (name) => fetchPluginIndex(fetchResource, await registryFor(name)),
+        index: async (name) => fetchPluginIndex(fetchPluginResource, await registryFor(name)),
         configure: (value) => write(async () => { await collection.setItem("config", pluginRegistrySchema.parse(value)); }),
         install: async (request: PluginInstall, signal) => {
             try {
                 const registry = await registryFor(request.name);
-                const bytes = await fetchPluginTarball(fetchResource, registry, request, signal);
+                const bytes = await fetchPluginTarball(fetchPluginResource, registry, request, signal);
                 const { record, files, source } = await archiveRecord(bytes, registry, signal, request);
                 return await commit(record, files, source, signal);
             } catch (error) {

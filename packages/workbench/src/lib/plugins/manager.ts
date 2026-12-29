@@ -1,4 +1,4 @@
-import { pluginInstallWarning, resolvePluginInstall, readPluginClientFiles, readPluginPackage, PluginError, type InstalledPlugin, type PluginInstall, type PluginPackage, type PluginPackageInfo } from "@infinite-canvas/shared/plugins";
+import { PLUGIN_PACKAGE_MAX_BYTES, pluginInstallWarning, resolvePluginInstall, readPluginClientFiles, readPluginPackage, PluginError, type InstalledPlugin, type PluginInstall, type PluginPackage, type PluginPackageInfo } from "@infinite-canvas/shared/plugins";
 import { confirmAction } from "@workbench/services/confirmation";
 import { plugins } from "@workbench/services/plugins/runtime";
 import { storage } from "@workbench/services/storage/runtime";
@@ -188,10 +188,13 @@ export function installPlugin(request: Pick<PluginInstall, "name" | "version">, 
 
 export async function installPluginPackage(bytes: Uint8Array, source: string, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    const pkg = await plugins.inspectPackage(bytes);
+    if (bytes.byteLength > PLUGIN_PACKAGE_MAX_BYTES) throw new PluginError("PLUGIN_PACKAGE_TOO_LARGE");
+    // 确认期间调用方仍可修改原数组，检查与安装只使用同一份私有副本。
+    const archive = new Uint8Array(bytes);
+    const pkg = await plugins.inspectPackage(archive);
     return installFrom(pkg.name, signal, async (active) => {
         await confirmInstallation(pkg, source, active);
-        return plugins.installPackage(bytes, active);
+        return plugins.installPackage(archive, active);
     });
 }
 

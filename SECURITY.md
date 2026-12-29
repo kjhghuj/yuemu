@@ -37,6 +37,8 @@ Third-party plugins run in the page without a sandbox. They can read and
 modify workspace data, use credentials available to the page and send data
 over the network. The workbench and CLI ask for confirmation before installing
 or updating a package. Check the package name, version and source each time.
+Use direct links for both the registry index and package files. The installers
+reject redirects and install uploaded packages from the same bytes they inspected.
 Files placed directly in the local plugin directory are discovered separately
 and start disabled by default.
 

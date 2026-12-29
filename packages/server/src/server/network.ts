@@ -66,7 +66,7 @@ export function mountNetwork(app: Express, storage: FsStorage) {
                     if (!addresses.length || addresses.some(({ address }) => !allowedAddress(address, configured))) throw new Error("NETWORK_TARGET_DENIED");
                     return [addresses.map(({ address, family }) => ({ address, family: family === 4 ? 4 : 6 }))];
                 },
-                ...(configured ? { maxRedirects: 0 } : {
+                ...(configured || req.query.redirect === "manual" ? { maxRedirects: 0 } : {
                     beforeRedirect(options: Record<string, string>) {
                         if (!allowedTarget(new URL(options.href), false)) throw new Error("NETWORK_TARGET_DENIED");
                     },

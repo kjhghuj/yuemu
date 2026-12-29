@@ -10,8 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugi
 import { ArrowLeft, ChevronRight, Copy, Download, Puzzle, RefreshCw, Settings2, Trash2, Upload } from "lucide-react";
 import { DEFAULT_PLUGIN_REGISTRY, PLUGIN_PACKAGE_MAX_BYTES, pluginDisplayVersion, getPluginErrorMessage, PluginError, pluginErrorMessages, readPluginBytes, type InstalledPlugin } from "@infinite-canvas/shared/plugins";
 import { installPlugin, installPluginPackage, refreshPlugins, reloadDevelopmentPlugin, setPluginEnabled, uninstallPlugin } from "@workbench/lib/plugins/manager";
-import { plugins as adapter } from "@workbench/services/plugins/runtime";
-import { network } from "@workbench/services/network/runtime";
+import { fetchPluginResource, plugins as adapter } from "@workbench/services/plugins/runtime";
 import { useCopyText } from "@workbench/hooks/use-copy-text";
 import { pluginAiPrompt } from "@workbench/lib/plugins/ai-prompt";
 import { usePluginStore } from "@workbench/stores/use-plugin-store";
@@ -61,7 +60,7 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
     const install = () => run("install", async () => {
         const url = new URL(spec.trim());
         if (!["http:", "https:"].includes(url.protocol)) throw new PluginError("PLUGIN_DOWNLOAD_FAILED");
-        const response = await fetch(network.url(url.href), { signal });
+        const response = await fetchPluginResource(url.href, signal);
         await installPluginPackage(await readPluginBytes(response), url.href, signal);
         if (!signal.aborted) setSpec("");
     }, "插件已安装");

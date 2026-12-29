@@ -20,8 +20,9 @@ import { createMemoryCollection, createMemoryStorage, createMemoryWorkspaceConfi
 import { initializeWorkspaceConfig } from "../src/services/workspace-config/runtime";
 import { initializeStorage } from "../src/services/storage/runtime";
 import { initializeNetwork } from "../src/services/network/runtime";
+import { createLocalNetwork } from "../src/services/network/local";
 import { createBrowserPlugins } from "../src/services/plugins/browser";
-import { initializePlugins } from "../src/services/plugins/runtime";
+import { fetchPluginResource, initializePlugins } from "../src/services/plugins/runtime";
 import { usePluginStore } from "../src/stores/use-plugin-store";
 import { pluginRegistry, workspaceBinding } from "../src/lib/plugins/registry";
 import React from "react";
@@ -548,6 +549,22 @@ test("插件下载按响应流累计大小，归档在分配内容前检查单�
     assert.throws(() => pluginTarOptions().filter({ size: 30 * 1024 * 1024 + 1 }), tooLarge);
 });
 
+test("插件直链与软件源不跟随跳转，本地转发只对插件下载标记停止跳转", async (t) => {
+    const url = "https://registry.example/plugin.tgz?signature=test";
+    const network = createLocalNetwork("http://localhost");
+    const mapped = new URL(network.url(url, "plugin"), "http://localhost");
+    assert.equal(mapped.searchParams.get("url"), url);
+    assert.equal(mapped.searchParams.get("redirect"), "manual");
+    assert.equal(network.url(url), "/api/network?url=" + encodeURIComponent(url));
+    t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+        assert.equal(init.redirect, "manual");
+        assert.equal(init.credentials, "omit");
+        return Response.redirect("https://cdn.example/plugin.tgz");
+    });
+    await assert.rejects(fetchPluginResource(url), { code: "PLUGIN_DOWNLOAD_FAILED" });
+    await assert.rejects(adapter.index(), { code: "PLUGIN_DOWNLOAD_FAILED" });
+});
+
 test("浏览器从 npm 解析版本、验证包与完整性；失败保留原安装", async (t) => {
     assert.equal(pluginPackageSchema.safeParse({ ...pkg, infiniteCanvas: { ...pkg.infiniteCanvas, id: "plugin-manager" } }).success, false);
     const metadata = { ...pkg, infiniteCanvas: { ...pkg.infiniteCanvas, icon: "icon.svg", readme: "GUIDE.md" } };
@@ -634,7 +651,9 @@ test("上传插件包按清单识别同 ID 替换，保留启停选择且不写�
     assert.equal((await adapter.list()).find(item => item.package.name === manifest.name)?.package.version, "1.0.0");
     const retry = nextPluginPrompt();
     const updating = installPluginPackage(update, url);
-    (await retry).finish("");
+    const approved = await retry;
+    update.fill(0);
+    approved.finish("");
     const next = await updating;
     assert.equal(next.package.version, "1.1.0");
     assert.equal(next.enabled, false);

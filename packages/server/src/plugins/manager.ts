@@ -7,7 +7,7 @@ import { unpackTar } from "modern-tar";
 import npa from "npm-package-arg";
 import {
     createPluginPackage, fetchPluginIndex, fetchPluginTarball, pluginArchiveFiles, pluginIdFromName,
-    pluginMetaSchema, pluginTarOptions, readPluginArchive, readPluginClientFiles, DEFAULT_PLUGIN_REGISTRY,
+    pluginMetaSchema, pluginTarOptions, readPluginArchive, readPluginClientIndex, DEFAULT_PLUGIN_REGISTRY,
     PLUGIN_PACKAGE_MAX_BYTES, PLUGIN_TAR_MAX_BYTES, PluginError, pluginRegistrySchema,
     type InstalledPlugin, type PluginAdapter, type PluginInstall, type PluginPackageInfo, type PluginRegistryConfig,
 } from "@infinite-canvas/shared/plugins";
@@ -24,7 +24,7 @@ function isPluginFolder(name: string) {
 }
 
 async function fetchResource(url: string, signal?: AbortSignal) {
-    const response = await fetch(url, { signal });
+    const response = await fetch(url, { signal, redirect: "manual" });
     if (!response.ok) throw new PluginError("PLUGIN_DOWNLOAD_FAILED");
     return response;
 }
@@ -86,18 +86,18 @@ export class PluginManager implements PluginAdapter {
         if (!present.has("dist/client.js") && !present.has("client.js")) return null;
         const pkg = createPluginPackage({ name: manifest.name ?? id, version: manifest.version, description: manifest.description, author: manifest.author }, (file) => present.has(file), id, meta === null ? undefined : pluginMetaSchema.parse(meta));
         const entry = pkg.infiniteCanvas.client;
-        const index = await readDiskJson<unknown>(path.join(directory, `${entry}.files.json`)) ?? undefined;
-        const files = (index as { files?: string[] } | undefined)?.files ?? [entry];
+        const index = readPluginClientIndex(pkg, await readDiskJson(path.join(directory, `${entry}.files.json`)) ?? undefined);
         const digest = createHash("sha256");
-        for (const file of files) {
+        for (const file of index.files) {
             const info = await stat(path.join(directory, file));
+            if (!info.isFile()) throw new PluginError("PLUGIN_INVALID");
             digest.update(`${file}:${info.size}:${info.mtimeMs};`);
         }
         const install = state.installs[id];
         return {
             package: pkg, registry: install?.registry ?? "", enabled: state.enabled[id] === true,
             installedAt: install?.installedAt ?? (await stat(path.join(directory, entry))).mtime.toISOString(), ...(install?.uploaded && { uploaded: true }),
-            clientFiles: readPluginClientFiles(pkg, digest.digest("hex").slice(0, 32), index),
+            clientFiles: { ...index, generation: digest.digest("hex").slice(0, 32) },
         };
     }
 
@@ -147,12 +147,16 @@ export class PluginManager implements PluginAdapter {
         try {
             for (const [file, bytes] of files) {
                 await mkdir(path.dirname(path.join(staging, file)), { recursive: true, mode: 0o700 });
-                await writeFile(path.join(staging, file), bytes, { mode: 0o600 });
+                await writeFile(path.join(staging, file), bytes, { mode: 0o600, flag: "wx" });
             }
             const state = await this.state();
             const current = await this.describe(state, id);
             if (current && current.package.name !== pkg.name) throw new PluginError("PLUGIN_CONFLICT");
-            if (!await this.describe(state, id, staging)) throw new PluginError("PLUGIN_INVALID");
+            // 不区分大小写的文件系统可能选中归档检查时未识别的元信息或入口。
+            const staged = await this.describe(state, id, staging);
+            if (!staged || staged.package.name !== pkg.name || staged.package.version !== pkg.version ||
+                staged.package.infiniteCanvas.client !== pkg.infiniteCanvas.client ||
+                staged.clientFiles?.files.some(file => !files.has(file))) throw new PluginError("PLUGIN_PACKAGE_CHANGED");
             signal.throwIfAborted();
             const target = path.join(this.root, id), backup = path.join(this.root, `.backup-${id}`);
             await rm(backup, { recursive: true, force: true });

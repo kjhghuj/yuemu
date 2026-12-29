@@ -55,11 +55,15 @@ test("上传与软件源安装解压到插件目录，同名替换保留启用�
         "dist/client.js": "export default {};", "dist/client.js.files.json": JSON.stringify({ files: ["dist/client.js", "dist/plugin.css"], styles: ["dist/plugin.css"] }),
         "dist/plugin.css": css, "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>', "GUIDE.md": "# 插件教程", "secret.txt": "private",
     });
-    let origin = "";
+    let origin = "", redirect = "";
     const registry = createServer(async (req, res) => {
+        if (req.url === redirect) {
+            res.writeHead(302, { location: "/moved" + redirect }).end();
+            return;
+        }
         const bytes = await bundle();
-        if (req.url === "/fixture.tgz") { res.end(bytes); return; }
-        if (req.url === "/index.json") {
+        if (req.url === "/fixture.tgz" || req.url === "/moved/fixture.tgz") { res.end(bytes); return; }
+        if (req.url === "/index.json" || req.url === "/moved/index.json") {
             res.setHeader("content-type", "application/json");
             res.end(JSON.stringify({ version: 1, plugins: [{ name: "canvas-plugin-fixture", title: "夹具", versions: { [version]: { tarball: "fixture.tgz", integrity: `sha512-${createHash("sha512").update(bytes).digest("base64")}`, host: ">=1.0.0", pluginApi: 3 } } }] }));
             return;
@@ -92,6 +96,17 @@ test("上传与软件源安装解压到插件目录，同名替换保留启用�
     assert.equal(await stylesheet.text(), css);
     for (const privateFile of ["package.json", "secret.txt", "dist/client.js.files.json"]) assert.equal((await fetch(`${original}/${privateFile}`, { headers })).status, 404);
     await manager.enable("fixture", false);
+    for (redirect of ["/index.json", "/fixture.tgz"]) {
+        await assert.rejects(manager.install(selected), { code: "PLUGIN_DOWNLOAD_FAILED" });
+    }
+    redirect = "";
+    const invalidIndex = await archiveOf({
+        "package.json": JSON.stringify({ name: selected.name, version: "2.0.0" }),
+        "dist/client.js": "export default {};",
+        "dist/client.js.files.json": JSON.stringify({ files: ["dist/client.js", "dist/../other.js"], styles: [] }),
+    });
+    await assert.rejects(manager.installPackage(invalidIndex), { code: "PLUGIN_INVALID" });
+    assert.equal(await manager.source("fixture", "1.0.0", first.clientFiles!.generation), "export default {};");
     css = ".fixture { color: blue }";
     await assert.rejects(manager.install(selected), { code: "PLUGIN_PACKAGE_CHANGED" });
     version = "2.0.0";
