@@ -57,12 +57,34 @@ function localPluginsManifest(): Plugin {
     };
 }
 
+// 悦目助手只发布界面使用的图标，避免把本机插件、赞助渠道和其他公共目录内容带到站点。
+function yumuIcons(): Plugin {
+    const files = ["logo.svg", "icons/LICENSE-lobe-icons.txt",
+        ...["claude", "gemini", "openai", "grok", "suno", "deepseek", "glm"].map(name => `icons/${name}.svg`)];
+    const assets = new Map(files.map(file => [file, readFileSync(resolve(workbenchDir, "public", file))]));
+    return {
+        name: "yumu-icons",
+        configureServer(server) {
+            server.middlewares.use((req, res, next) => {
+                const file = req.url?.split("?")[0].slice(1) ?? "";
+                const source = assets.get(file);
+                if (!source) return next();
+                res.setHeader("Content-Type", mime.getType(file)!);
+                res.end(source);
+            });
+        },
+        generateBundle() {
+            for (const [fileName, source] of assets) this.emitFile({ type: "asset", fileName, source });
+        },
+    };
+}
+
 export function workbenchViteConfig(rootUrl: URL, product: "cli" | "yumu" = "cli") {
     const root = fileURLToPath(rootUrl);
     const hosted = product === "yumu";
     return defineConfig({
         root,
-        publicDir: resolve(workbenchDir, "public"),
+        publicDir: hosted ? false : resolve(workbenchDir, "public"),
         css: { postcss: { plugins: [tailwindcss()] } },
         base: hosted ? "/" : process.env.VITE_BASE || "/",
         envPrefix: hosted ? [] : "VITE_",
@@ -71,7 +93,7 @@ export function workbenchViteConfig(rootUrl: URL, product: "cli" | "yumu" = "cli
             preTransformRequests: false,
             fs: { deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", "**/backend/**", "**/CHANGELOG.md", "**/apps/docs/**"] },
         },
-        plugins: [react(), localPluginsManifest()],
+        plugins: [react(), hosted ? yumuIcons() : localPluginsManifest()],
         resolve: {
             dedupe: ["react", "react-dom"],
             alias: {

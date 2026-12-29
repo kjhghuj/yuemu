@@ -78,7 +78,7 @@ if DEVELOPMENT:
 
 @app.get(f"{API_PREFIX}/environment")
 def environment():
-    return {"environment": ENVIRONMENT}
+    return {"environment": ENVIRONMENT, "managed_models": True}
 
 
 register_error_handlers(app)

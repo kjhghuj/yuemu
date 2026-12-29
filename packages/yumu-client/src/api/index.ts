@@ -16,7 +16,9 @@ export async function loadEnvironment(base: string) {
     apiBase = base.replace(/\/+$/, "");
     const response = await fetch(`${base}/environment`, { cache: "no-store" });
     if (!response.ok) throw new Error("无法读取运行环境");
-    environment = (await response.json()).environment;
+    const data = await response.json();
+    if (data.managed_models !== true) throw new Error("请更新悦目助手服务端");
+    environment = data.environment;
     if (!environments.includes(environment)) throw new Error("未知运行环境");
     development = environment === "development";
 }
