@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import type { CanvasDocumentOp, CanvasNodeContext, CanvasNodeData } from "@infinite-canvas/plugin-sdk";
-import { initializeYumu, type DirectorTask, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
+import { ApiError, initializeYumu, type DirectorTask, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
 import { matches, startAnalysis } from "../src/lib/analysis";
 import { directorContext, generationInput, requestedLanguage } from "../src/lib/generation";
 import { read, type GeneratorData, type ProductImagesData } from "../src/lib/node-data";
@@ -100,6 +100,24 @@ test("校验失败的分镜只恢复为新组创作要求，不携带定稿或�
     assert.doesNotMatch(input.brief, /不生成口播/);
     assert.equal(read<GeneratorData>(nodes[7]).director, undefined);
     assert.equal(read<GeneratorData>(nodes[2]).brief, "慢推");
+});
+
+test("导演分析因配额、请求大小或采购价被拒绝时保留上次分析和手改稿", async () => {
+    const { ctx, nodes } = canvas();
+    const data = read<GeneratorData>(nodes[3]);
+    data.analysisId = "previous";
+    data.director = { context: "original", brief: "慢推", messages: [], edits: ["原稿"] };
+    for (const error of [
+        new ApiError(429, "今日分析次数已用完", "DIRECTOR_ANALYSIS_LIMIT"),
+        new ApiError(413, "输入过长", "DIRECTOR_BODY_LIMIT"),
+        new ApiError(503, "缺少采购价", "DIRECTOR_COST_MISSING"),
+    ]) {
+        start.mock.mockImplementationOnce(async () => { throw error; });
+        await assert.rejects(startAnalysis(ctx, "r", "重做", false), error);
+        const latest = read<GeneratorData>(nodes[3]);
+        assert.equal(latest.analysisId, "previous");
+        assert.deepEqual(latest.director, data.director);
+    }
 });
 
 test("恢复新组保留顺序、用途和原稿，缺失主图时不提交辅图", async t => {
