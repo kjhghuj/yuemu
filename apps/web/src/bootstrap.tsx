@@ -24,7 +24,10 @@ function syncProjects(owner: string | undefined) {
 }
 syncProjects(useAuthStore.getState().user?.id);
 useAuthStore.subscribe((state) => syncProjects(state.user?.id));
-window.addEventListener("focus", () => void useSiteStore.getState().refresh());
+window.addEventListener("focus", () => {
+    const site = useSiteStore.getState();
+    void (window.location.pathname === "/" ? site.load() : site.refresh());
+});
 window.addEventListener("yumu:video-ready", () => {
     toast.success("视频已生成，可在结果节点或历史作品中查看。", workbenchMessageOptions.success);
 });

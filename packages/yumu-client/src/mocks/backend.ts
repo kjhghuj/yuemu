@@ -452,7 +452,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         },
         async getSiteSettings() {
             await ready;
-            return state.site;
+            return (await db.getItem<MockState>("state"))?.site ?? state.site;
         },
     };
     const publicUser = ({ disabled: _disabled, created_at: _created, ...user }: MockUser): User => user;
