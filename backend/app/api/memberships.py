@@ -18,6 +18,7 @@ from sqlalchemy import select, update
 from app.admin.access import Admin, audit
 from app.api.errors import ApiError
 from app.api.relays import catalog
+from app.providers.privacy import exposes_channel
 from app.auth.session import CurrentUser
 from app.billing.prices import specs, purchase_cost, unit_price
 from app.database.models import MembershipPlan as Plan, SystemSetting
@@ -60,7 +61,7 @@ def options(db):
     for channel in catalog(db).values():
         for item in channel["models"]:
             model, unit = item.get("public_id"), item["unit"]
-            if not model:
+            if not model or exposes_channel(model):
                 continue
             for spec in specs(unit):
                 price = unit_price(db, model, unit, spec)

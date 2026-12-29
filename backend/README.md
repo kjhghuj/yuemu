@@ -139,9 +139,9 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 填写数据库、OSS、模型加密密钥和下列 Worker 运行参数，在 `backend/` 下运行 `docker compose --profile worker up --build`。仅启动 API 时，已提交的任务会留在队列中。独立运行时先执行 `alembic upgrade head`，将配置导入进程环境，再运行 `python -m app.jobs.worker`。收到 SIGINT 或 SIGTERM 后，Worker 在当前步骤结束后退出。
 
-在「渠道管理」配置智谱直连及各中转站，按上游 ID 添加模型并填写公共 ID。视频模型选择整片或分段后可作为电商模型，留空只用于普通画布。发布同一公共模型前，先取消原渠道发布，核对排队任务。
+在服务器配置连接后，按管理后台展示的匿名编号更新模型并填写公共 ID。视频模型选择整片或分段后可作为电商模型，留空只用于普通画布。发布同一公共模型前，先取消原渠道发布，核对排队任务。
 
-渠道管理统一保存加密的模型密钥。导演、视频与画布按渠道 ID 使用相同配置，任务只保留渠道引用。先配置渠道模型和默认选择，再接单。保存配置不验证供应商额度。
+渠道密钥由服务器加密保存，导演、视频与画布使用同一渠道配置。先配置渠道模型和默认选择，再接单。保存配置不验证供应商额度。
 
 - `LEASE_SECONDS` 是租约时长，`HEARTBEAT_SECONDS` 是续租间隔且须小于租约时长。`POLL_SECONDS` 控制空闲轮询、模型续查和故障重试间隔。`REQUEST_TIMEOUT_SECONDS` 用于模型 HTTP 请求。以上均以秒计，使用完整的 `YUMU_WORKER_` 前缀。
 - `STEP_ATTEMPTS` 限定每段导演草案的尝试次数和处理步骤连续失败次数。`WAN_ATTEMPTS` 限定每段视频的生成次数。两者均包含首次执行。草案不可用时不下单。未交付且无待核查提交的失败订单全额解冻，渠道回执未知或部分交付时保留冻结并转人工核账。
@@ -172,9 +172,9 @@ API 与 Worker 的本地重处理共用同一个 PostgreSQL 会话级咨询锁�
 - `GET/PUT /prices` 按公共模型 ID 和计费规格管理售价。保存时提交当前计费单位 `unit` 和同一公共模型有变化的 `prices`。每行含 `model_id`、`resolution`、`mode`、`unit_price_fen`。按秒及分辨率按次使用清晰度，普通按次和按张分别用 `call`、`image`。手动价 `manual` 填正整数分，停用 `disabled` 和恢复自动 `auto` 填 `null`。保存渠道或恢复自动时，已分类模型按已启用渠道的采购价加价 20%，四舍五入到分。仅正采购价可自动定价。同一规格采购价冲突时，保存渠道不覆盖原售价。
 - `GET/PUT /site` 管理站点和购买链接，公开接口 `GET /api/v1/site` 仅显示 Logo、公告和客服。
 
-### 赏心价格同步与版本切换
+### 价格同步与版本切换
 
-每日任务与 `POST /api/v1/admin/relays/savorheart/sync` 都只同步已启用且使用赏心官方服务和官方价格 API 的分组，按分组倍率折算采购价，加价 20% 后舍入到分。仅更新来源明确的自动售价档，保留手动售价和停用档。同路径 GET 查看同步报告。查看建议价、填入草稿不写库。
+每日任务与 `POST /api/v1/admin/relays/prices/sync` 都只同步已启用且支持自动同步的分组，按分组倍率折算采购价，加价 20% 后舍入到分。仅更新来源明确的自动售价档，保留手动售价和停用档。同路径 GET 查看同步报告。查看建议价、填入草稿不写库。
 
 升级前停止旧 Worker 并核对冻结订单、提交记录与渠道任务号。旧版待裁尾订单要逐笔核账，禁止重发。备份定价和订单记录，执行 `alembic upgrade head` 后一起启用新版 API、后台、前台和 Worker。`0023_price_modes` 将没有来源的已有售价视作手动价。切勿让旧同步进程写入新表。
 
@@ -192,9 +192,14 @@ API 与 Worker 的本地重处理共用同一个 PostgreSQL 会话级咨询锁�
 
 ## 模型与接单设置
 
-- POST /api/v1/admin/relays/{code}/discover 在对应分组拉取候选模型，不保存密钥或自动发布。
-- POST /api/v1/admin/relays/{code}/update-models 预览当前分组的模型更新。`pricing_url` 留空跳过计价，填写后匿名 GET 赏心格式的公开 HTTPS 价目表，按 `data[].model_name` 和分组倍率匹配。采购价按人民币元计算、四舍五入到分，接口的 `cost` 和 `costs` 仍为整数分。`auto_costs` 记录可随更新刷新的计费档位，手填时移除对应档位。价格请求失败仍返回模型和 `price_error`，不自动保存或发布。
-- GET /api/v1/admin/relays 查询渠道，PUT /api/v1/admin/relays/{code} 保存当前分组。切换地址须重填密钥，原地址留空沿用。API 和 Worker 使用相同的 YUMU_MODEL_ENCRYPTION_KEY 加解密。GET/PUT /api/v1/admin/relay-routing 管理默认导演与视频模型。
+在服务器加载目标环境并完成数据库初始化后，从 `backend/` 运行 `python -m app.manage_relays`。Compose 可在运行中的 API 容器执行 `docker compose exec api python -m app.manage_relays`，生产使用对应的 Compose 文件和环境。选择分组或回车新增，按提示配置 HTTPS 服务地址、价格 API 与不回显的密钥。价格 API 输入 `-` 关闭。更换地址需要新密钥，先核清在途任务。确认后记录终端展示的匿名编号，刷新管理后台。
+
+API、配置命令和 Worker 使用同一环境的 `YUMU_MODEL_ENCRYPTION_KEY`。匿名编号依赖 `YUMU_AUTH_SECRET`，更换后需要刷新页面重新选择。已配渠道直接沿用。更新服务时同时替换前后台静态资源和 API，清除旧缓存，并让管理员关闭旧版配置页。
+
+- `GET /api/v1/admin/relays` 返回匿名分组和模型。保存与更新模型只提交 `enabled`、`models` 和 `cost_version`。公共 ID 和发布名不可含渠道标识、链接或密钥。
+- `POST /api/v1/admin/relays/{identifier}/update-models` 从服务端配置读取价目表，按模型和倍率匹配，金额按分返回。不自动保存或发布。
+- `PUT /api/v1/admin/relays/{identifier}` 保存分组模型，`GET/PUT /api/v1/admin/relay-routing` 用匿名选项管理默认模型。
+- 用 `python -m app.manage_relays --receipts` 在服务器核对画布或视频任务的原始回执。确认缺失且可恢复时，按提示补录任务号，再回后台确认续查。此命令不发起生成或扣款。
 - `GET/PUT /api/v1/admin/directors` 管理 SV3.0 导演、提示词、编辑规则、市场和语言。市场和语言列表为空时使用全部选项。停用导演或任一必需的模型将暂停接单。新任务保存导演要求和渠道标识，执行时读取同一渠道当前密钥。
 - `GET/PUT /api/v1/admin/limits` 读取或整体保存接单规则。site_concurrency 默认 3，user_concurrency 默认 1，超出配额排队，调低配额不会中断已在运行的任务。paused_resolutions 指定暂停接单的清晰度。
 - daily_budget_fen 默认空，不设金额。达到预算后禁止新报价和新接单，已提交的任务继续处理，幂等重放仍可取回原任务。预算依据北京时间当日结束订单的已核对模型费用，未对账费用和在途任务可能导致实际采购金额超过预算。

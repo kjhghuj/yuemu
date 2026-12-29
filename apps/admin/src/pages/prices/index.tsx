@@ -1,4 +1,4 @@
-import { SavorSync } from "../../components/savor-sync";
+import { PriceSync } from "../../components/price-sync";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { VIDEO_RESOLUTIONS, admin, formatFen, relayRequest, type Price, type Relay } from "@infinite-canvas/yumu-client";
 import { AdminPage, Field, ListState, Panel, useAdminAction, useAdminList } from "../../components/admin-ui";
 
-type Suggestion = { model: string; variant: string; group: string; ratio: number; rates: Record<string, number>; prices: Record<string, number> };
+type Suggestion = { ratio: number; rates: Record<string, string>; prices: Record<string, number> };
 
 async function loadPrices() {
     const prices = await admin.listPrices();
@@ -73,21 +73,21 @@ export default function PricesPage() {
                             </div>
                         </Field>
                     </div>
-                    {admin.generation && <SavorSync onBusy={setSyncing} disabled={busy || changed} onSync={() => {
+                    {admin.generation && <PriceSync onBusy={setSyncing} disabled={busy || changed} onSync={() => {
                         setDraft({});
                         setSuggestions(undefined);
                         reload();
                     }} />}
-                    {admin.generation && changed && <p className="text-sm">请先保存或撤销售价修改，再同步赏心价格。</p>}
+                    {admin.generation && changed && <p className="text-sm">请先保存或撤销售价修改，再同步价格。</p>}
                     {admin.generation && unit && <div className="grid justify-items-start gap-2 text-sm">
                         <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
-                            const items = await relayRequest<Suggestion[]>("/admin/relays/savorheart/suggestions?public_id=" + encodeURIComponent(model));
+                            const items = await relayRequest<Suggestion[]>("/admin/relays/prices/suggestions?public_id=" + encodeURIComponent(model));
                             setSuggestions({ id: model, items });
-                        }, "已核对赏心价目表")}>查看赏心建议价</Button>
-                        {suggestions?.id === model && !suggestions.items.length && <p>无匹配的赏心模型或计费规则，请手动定价。</p>}
+                        }, "已核对渠道价目表")}>查看建议价</Button>
+                        {suggestions?.id === model && !suggestions.items.length && <p>无匹配的模型或计费规则，请手动定价。</p>}
                         {suggestions?.id === model && suggestions.items.map((s, i) => (
                             <div key={i} className="flex flex-wrap items-center gap-2">
-                                <span>{s.model} · {s.variant} · {s.group} × {s.ratio} · 加价 20%</span>
+                                <span>方案 {i + 1} · 倍率 {s.ratio} · 加价 20%</span>
                                 {rows.filter(r => s.prices[r.resolution] != null).map(r => <span key={r.resolution}>{bySize ? r.resolution : label} 基价 {s.rates[r.resolution]}，建议 {formatFen(s.prices[r.resolution])}</span>)}
                                 <Button size="sm" disabled={busy} variant="outline" onClick={() => setDraft({ ...draft, ...Object.fromEntries(
                                     rows.filter(r => r.mode !== "disabled" && s.prices[r.resolution] != null).map(r =>

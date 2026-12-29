@@ -8,6 +8,7 @@ from sqlalchemy import case, delete, select, func
 from app.database.models import MembershipOrder, MembershipPlan
 
 from app.admin.access import Admin, audit
+from app.providers.privacy import exposes_channel
 from app.api.auth import AccountResponse
 from app.api.errors import ApiError
 from app.api.wallet import TransactionResponse, WalletResponse
@@ -149,5 +150,8 @@ def disable_inventory(body: CodeSelection, database: DatabaseSession, admin: Adm
 def list_logs(database: DatabaseSession) -> list[LogEntry]:
     rows = database.execute(select(AuditLog, User.email).join(User).order_by(AuditLog.id.desc()))
     return [LogEntry(
-        id=row.id, admin_email=email, action=row.action, target=row.target, created_at=row.created_at,
+        id=row.id, admin_email=email, action="更新渠道设置" if exposes_channel(row.action) else row.action,
+        target=None if row.action == "恢复画布任务查询" and row.target and " / " in row.target
+        or row.target and (exposes_channel(row.target) or "::" in row.target) else row.target,
+        created_at=row.created_at,
     ) for row, email in rows]

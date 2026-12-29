@@ -16,6 +16,7 @@ from app.database.models import (
 )
 from app.database.session import DatabaseSession
 from app.jobs.policy import ChannelSettings, GenerationLimits, read_setting, today_model_cost
+from app.providers.privacy import channel_label
 
 router = APIRouter()
 Fen = Annotated[int, Field(strict=True, ge=0)]
@@ -166,7 +167,7 @@ def overview(database: DatabaseSession) -> Overview:
     model_cost = today_model_cost(database)
     budget = GenerationLimits(**read_setting(database, "limits")).daily_budget_fen
     channels = ChannelSettings(**read_setting(database, "channels"))
-    names = {code: channel["name"] for code, channel in catalog(database).items()}
+    names = {code: channel_label(code) for code in catalog(database)}
     # 视频订单的已核对成本只与视频收入配对。画布单独按任务展示采购估算。
     net = database.scalar(select(func.sum(WalletTransaction.amount_fen)).where(
         WalletTransaction.created_at >= start, WalletTransaction.order_id.is_not(None),

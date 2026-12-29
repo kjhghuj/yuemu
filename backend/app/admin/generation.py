@@ -4,9 +4,11 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.admin.access import Admin, audit
 from app.api.errors import ApiError
+from app.api.relays import catalog
 from app.database.models import SystemSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import LANGUAGES, MARKETS, ChannelSettings, Director, GenerationLimits, read_setting
+from app.providers.privacy import opaque_id
 
 router = APIRouter()
 
@@ -44,13 +46,20 @@ def get_limits(database: DatabaseSession) -> GenerationLimits:
 
 @router.get("/channels")
 def get_channels(database: DatabaseSession) -> ChannelSettings:
-    return ChannelSettings(**read_setting(database, "channels"))
+    settings = ChannelSettings(**read_setting(database, "channels"))
+    settings.balances = {opaque_id(k): v for k, v in settings.balances.items()}
+    return settings
 
 
 @router.put("/channels")
 def set_channels(body: ChannelSettings, database: DatabaseSession, admin: Admin) -> ChannelSettings:
-    _save(database, "channels", body.model_dump())
-    audit(database, admin, "更新渠道余额及重做费用控制", body.model_dump_json())
+    codes = {opaque_id(code): code for code in catalog(database)}
+    if body.balances.keys() - codes.keys():
+        raise ApiError(422, "CHANNEL_MISSING", "渠道已变更，请刷新。")
+    data = body.model_dump()
+    data["balances"] = {codes[k]: v for k, v in data["balances"].items()}
+    _save(database, "channels", data)
+    audit(database, admin, "更新渠道余额及重做费用控制")
     database.commit()
     return body
 

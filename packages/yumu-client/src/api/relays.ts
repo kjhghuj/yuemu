@@ -22,12 +22,12 @@ export type RelayModel = {
 export type Relay = {
     id: string;
     name: string;
-    provider: string;
-    endpoint: string;
-    pricing_url: string;
+    has_pricing: boolean;
+    can_upload: boolean;
+    audio_options: boolean;
+    cost_version: string | null;
     enabled: boolean;
     configured: boolean;
-    key?: string;
     models: RelayModel[];
 };
 

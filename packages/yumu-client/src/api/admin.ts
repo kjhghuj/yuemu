@@ -25,7 +25,6 @@ export type AdminTransaction = Transaction & { user_email: string };
 export type AdminVideoJob = Omit<VideoJob, "status"> & {
     expired?: boolean;
     channel?: string;
-    upstream_model?: string;
     model_id?: string;
     quote_fen?: number;
     status: VideoJob["status"] | "review";

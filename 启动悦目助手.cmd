@@ -231,6 +231,9 @@ mode = {"": "development", "1": "development", "2": "test", "3": "production"}.g
 if mode not in PROFILES:
     sys.exit("未知环境")
 label, _, port, api_port = PROFILES[mode]
+if sys.argv[2:] in (["--channels"], ["--receipts"]):
+    flags = ["--receipts"] if sys.argv[2] == "--receipts" else []
+    sys.exit(subprocess.call([sys.executable, "-m", "app.manage_relays", *flags], cwd=BACKEND, env=prepare_profile(mode)))
 if sys.argv[2:3] == ["--first-admin"]:
     if mode == "development":
         sys.exit("开发环境已提供管理员。")

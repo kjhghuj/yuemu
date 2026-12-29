@@ -3,26 +3,19 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 
 export type Price = {
     model: string;
-    groups: Record<string, number | null>;
+    groups: (number | null)[];
     price: number | null;
     ratio: number | null;
     completion: number | null;
-    expression: string | null;
-    variants: { name: string; expression: string | null }[];
+    tiers: { rates: Record<string, string>; unit: "second" | "video_call" }[];
 };
 
-function rule(p: Price, expression: string | null) {
-    if (expression) {
-        const tiers = [...expression.matchAll(/tier\("(\d+p)", (u\("seconds"\) \* )?([\d.]+)\)/g)];
-        const simple = tiers.map(([term, size], i) => i === tiers.length - 1 ? term : `u("resolution") == "${size}" ? ${term} : `).join("");
-        if (simple === expression) {
-            return tiers.map(([, size, seconds, rate]) => `${size} ¥${rate}/${seconds ? "秒" : "次"}`).join(" · ");
-        }
-        return expression;
-    }
+function rule(p: Price) {
+    if (p.tiers.length) return p.tiers.map(({ rates, unit }, i) => (
+        <p key={i}>{Object.entries(rates).map(([size, rate]) => `${size} ¥${rate}/${unit === "second" ? "秒" : "次"}`).join(" · ")}</p>
+    ));
     if (p.price !== null) return `¥${p.price}/次`;
     if (p.ratio == null || p.completion == null) return "请核对计费规则";
-    if (p.variants.length) return `模型倍率 ${p.ratio}，输出倍率 ${p.completion}`;
     return `每百万 Token 输入 ¥${p.ratio * 2}，输出 ¥${Number((p.ratio * 2 * p.completion).toPrecision(12))}`;
 }
 
@@ -36,10 +29,10 @@ export function ChannelPrices({ prices }: { prices: Price[] }) {
             {!matches.length && <p className="py-2">未找到对应的公开价格。</p>}
             {matches.map(p => <div key={p.model} className="grid gap-2 border-b py-2 sm:grid-cols-[35%_1fr]">
                 <div className="break-all">{p.model}
-                    <p className="text-xs text-muted-foreground">{Object.entries(p.groups).map(([g, r]) => g + " × " + (r ?? "未知")).join(" · ")}</p>
+                    <p className="text-xs text-muted-foreground">{p.groups.map((r, i) => "分组 " + (i + 1) + " × " + (r ?? "未知")).join(" · ")}</p>
                 </div>
                 <div className="break-words">
-                    {p.variants.length ? p.variants.map(v => <p key={v.name}>{v.name} · {rule(p, v.expression)}</p>) : rule(p, p.expression)}
+                    {rule(p)}
                 </div>
             </div>)}
         </div>

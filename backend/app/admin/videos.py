@@ -10,6 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from app.config import DEVELOPMENT
 from app.admin.access import Admin, audit
 from app.api.errors import ApiError
+from app.api.relays import model_label
+from app.providers.privacy import channel_label, opaque_id, public_message
 from app.api.videos import DownloadResponse, VideoJobResponse, VideoOutputResponse
 from app.billing.generation import job_details
 from app.database.models import (
@@ -36,7 +38,6 @@ class AdminJob(VideoJobResponse):
     expired: bool
     channel: str
     model_id: str
-    upstream_model: str
     quote_fen: int
 
 
@@ -97,11 +98,11 @@ def list_jobs(database: DatabaseSession) -> list[AdminJob]:
         .order_by(VideoJob.created_at.desc(), VideoJob.id)
     )
     return [AdminJob(
-        channel=job.generation_config["routes"]["wan"][0], model_id=quote.model_id,
-        upstream_model=job.generation_config["wan_channel"]["model"], quote_fen=quote.total_fen,
+        channel=channel_label(job.generation_config["routes"]["wan"][0]), model_id=model_label(quote.model_id),
+        quote_fen=quote.total_fen,
         order_id=order.id, job_id=job.id, user_id=order.owner_id, user_email=email, status=job.status,
         progress=job.progress, stage=job.stage, current_segment=job.current_segment, total_segments=job.total_segments,
-        message=job.message, frozen_fen=quote.total_fen if not DEVELOPMENT and order.status == "frozen" else 0, quote_id=quote.id,
+        message=public_message(job.message), frozen_fen=quote.total_fen if not DEVELOPMENT and order.status == "frozen" else 0, quote_id=quote.id,
         project_id=quote.project_id, created_at=job.created_at, output_id=output_id, duration_ms=quote.duration_ms,
         resolution=quote.resolution, charged_fen=(0 if DEVELOPMENT else quote.total_fen) if output_id else None,
         available_balance_fen=balance, retention_days=OUTPUT_RETENTION.days if output_id else None,
@@ -128,10 +129,12 @@ def get_job(job_id: UUID, database: DatabaseSession) -> JobInfo:
             )
         if attempt:
             info = Attempt.model_validate(attempt, from_attributes=True)
+            info.task_id = opaque_id(attempt.task_id) if attempt.task_id else None
+            info.message = public_message(attempt.message)
             info.estimated_fen = attempt.request.get("estimated_fen")
             info.estimated_retry_fen = attempt.request.get("estimated_retry_fen")
             segments[segment.id].attempts.append(info)
-    return JobInfo(review_messages=plan.outline.get("review_messages", []) if plan else [],
+    return JobInfo(review_messages=[public_message(m) for m in plan.outline.get("review_messages", [])] if plan else [],
                    segments=list(segments.values()))
 
 
@@ -151,10 +154,10 @@ def resolve_review(job_id: UUID, body: ReviewDecision, database: DatabaseSession
         )
         if attempt is None or attempt.id != body.attempt_id:
             raise ApiError(409, "ATTEMPT_CHANGED", "请核对本次分段调用记录。")
-        if (attempt.status not in ("unknown", "submitted") or not TASK_ID.fullmatch(body.task_id or "")
-                or attempt.task_id and attempt.task_id != body.task_id):
+        if (attempt.status not in ("unknown", "submitted") or not TASK_ID.fullmatch(attempt.task_id or "")
+                or opaque_id(attempt.task_id) != body.task_id):
             raise ApiError(422, "INVALID_TASK", "请核对提交状态和供应商任务号。")
-        attempt.task_id, attempt.status, attempt.message = body.task_id, "submitted", None
+        attempt.status, attempt.message = "submitted", None
         job.status, job.available_at, job.step_failures = "queued", now, 0
         job.message = "人工核查通过，等待继续。"
     audit(database, admin, f"处理异常任务 {body.action}", str(job_id))

@@ -7,7 +7,8 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import and_, func, select
 
 from app.config import DEVELOPMENT
-from app.api.relays import offerings
+from app.api.relays import model_label, offerings
+from app.providers.privacy import channel_label, opaque_id, public_message
 from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
 from app.billing.generation import QUOTE_LIFETIME, create_quote, job_details, queue_generation
@@ -64,10 +65,10 @@ def available_models(database):
             series=preset.series if preset else "", variant=preset.variant if preset else "",
             seconds_by_resolution=limits,
             model_id=item["public_id"],
-            value=route if DEVELOPMENT else item["public_id"],
+            value=opaque_id(route) if DEVELOPMENT else item["public_id"],
             video_mode=item.get("video_mode"),
             seconds=duration_range({"provider": channel["provider"], "model": item["model"]}) if item.get("video_mode") == "happywan" else None,
-            label=channel["name"] + " · " + item["name"] if DEVELOPMENT else item["name"],
+            label=(channel_label(group) + " · " if DEVELOPMENT else "") + model_label(item["name"]),
             prices=item["prices"], unit=item["unit"],
             resolutions=item.get("resolutions", []), ratios=item.get("ratios", []),
         )
@@ -202,7 +203,7 @@ class VideoExportResponse(BaseModel):
 def get_video_options(database: DatabaseSession) -> VideoOptions:
     director, resolutions, models = generation_options(database)
     mode = models["wan"].get("video_mode") or "happywan"
-    model = models["wan"].get("public_id", "")
+    model = model_label(models["wan"].get("public_id", ""))
     span = duration_range(models["wan"]) if mode == "happywan" else None
     choices = list(available_models(database))
     defaults = read_setting(database, "relay-routing")
@@ -429,7 +430,7 @@ def _export_response(database, export: VideoExport, storage) -> VideoExportRespo
 
 def _job_response(database: DatabaseSession, job: VideoJob, order: Order, quote: Quote, *, timing=True) -> VideoJobResponse:
     status = job.status
-    message = job.message
+    message = public_message(job.message)
     if status in ("queued", "generating") and datetime.now(UTC) - job.created_at > JOB_DELAY:
         message = f"生成延迟。{message}" if message else "生成延迟，请稍候。"
     result = VideoJobResponse(

@@ -125,14 +125,15 @@ def sync_prices(database, *, daily=False):
     if daily and last.get("at", "")[:10] == started[:10]:
         return last
     if not database.scalar(select(SystemSetting.key).where(
-        SystemSetting.key.startswith("relay:savorheart"),
+        SystemSetting.key.startswith("relay:"),
+        SystemSetting.value["provider"].as_string() == "savorheart",
         SystemSetting.value["enabled"].as_boolean(),
         SystemSetting.value["endpoint"].as_string() == BASE_URL,
         func.coalesce(SystemSetting.value["pricing_url"].as_string(), PRICING_URL) == PRICING_URL,
     ).limit(1)):
         if daily:
             return last
-        raise ApiError(422, "RELAY_PRICING", "没有已启用且使用赏心官方价格 API 的渠道。")
+        raise ApiError(422, "RELAY_PRICING", "没有启用支持自动同步价格的渠道。")
     # 拉取期间不占用目录锁。并发拉取完成后只接受更新的快照。
     database.rollback()
     prices = {row["model"]: row for row in fetch_prices()}

@@ -13,6 +13,7 @@ from app.billing.prices import purchase_cost
 from app.editing.timeline import VideoMode
 from app.database.models import CostRecord, Order, ProviderAttempt, SystemSetting, VideoJob, VideoSegment
 from app.providers.glm import MODEL as GLM_MODEL
+from app.providers.privacy import exposes_channel
 from app.providers.wan3 import RESOLUTIONS
 
 MARKETS = {"PH": "菲律宾", "MY": "马来西亚", "TH": "泰国", "VN": "越南", "SG": "新加坡", "": "未指定"}
@@ -139,7 +140,7 @@ def generation_options(database: Session, selection=None) -> tuple[Director, lis
         group, _, model = route[role].partition("::")
         channel = read_setting(database, "relay:" + group)
         item = next((m for m in channel.get("models", []) if m["model"] == model and m["capability"] == capability
-                     and m.get("public_id") and (role != "wan" or m.get("video_mode"))
+                     and m.get("public_id") and not exposes_channel(m["public_id"]) and (role != "wan" or m.get("video_mode"))
                      and (DEVELOPMENT or m["published"]
                           and (role != "glm" or m["director_verified"]))), None)
         if not item or not channel.get("enabled") or not channel.get("encrypted_key"):

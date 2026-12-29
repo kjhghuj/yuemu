@@ -22,6 +22,7 @@ type ModelUpdate = {
 
 const types = { text: "文本模型（分析）", video: "视频模型", image: "画图模型" };
 const roles = { analysis: "文本模型 · 商品分析", glm: "文本模型 · 视频导演", wan: types.video, image: types.image };
+const channelInput = ({ cost_version, enabled, models }: Relay) => ({ cost_version, enabled, models });
 const newModel = (model: string): RelayModel => ({
     model, public_id: "", name: model, capability: "other", cost: null, unit: "call", published: false,
 });
@@ -72,11 +73,11 @@ export default function RelaysPage() {
         setModelId("");
     }
     async function updateModels() {
-        const withPrices = !!row.pricing_url.trim();
+        const withPrices = row.has_pricing;
         setNotice(<span className="flex items-center gap-2"><RefreshCw className="size-4 animate-spin" />
             {withPrices ? "正在更新模型和采购价…" : "正在更新模型…"}
         </span>);
-        const result = await relayRequest<ModelUpdate>("/admin/relays/" + row.id + "/update-models", row);
+        const result = await relayRequest<ModelUpdate>("/admin/relays/" + row.id + "/update-models", channelInput(row));
         const added = result.models.length - row.models.length;
         const changed = added || result.linked || result.classified || result.filled;
         if (changed) {
@@ -101,7 +102,7 @@ export default function RelaysPage() {
         <section className="mx-auto w-full max-w-6xl space-y-5 wrap-anywhere [&_select]:max-w-full">
             <div>
                 <h1 className="text-xl font-semibold">渠道管理</h1>
-                <p className="mt-1 text-sm text-muted-foreground">分别配置渠道密钥与模型。开发环境可以试用已分类的模型，测试和生产只提供已发布模型。</p>
+                <p className="mt-1 text-sm text-muted-foreground">渠道由服务器配置，按匿名编号管理模型和采购价。开发环境可以试用已分类的模型，测试和生产只提供已发布模型。</p>
             </div>
             <details className="text-sm" onToggle={e => {
                 if (e.currentTarget.open) void run(async () => setUsage(await relayRequest<typeof usage>("/admin/relays/director-usage")));
@@ -112,7 +113,7 @@ export default function RelaysPage() {
             </details>
             {routing && <fieldset disabled={busy} className="min-w-0 space-y-2">
                 <legend className="text-sm font-medium">电商创作默认模型</legend>
-                <p className="text-xs text-muted-foreground">先保存渠道，再选择模型。商品分析请选择支持读图的文本模型。视频导演单独设置，测试与生产须验证导演能力。画图使用赏心 gpt-image-2.6-flare，按次生成单图。</p>
+                <p className="text-xs text-muted-foreground">先保存渠道，再选择模型。商品分析请选择支持读图的文本模型。视频导演单独设置，测试与生产须验证导演能力。画图按次生成单图。</p>
                 <div className="flex flex-wrap items-end gap-4">
                     {(Object.keys(roles) as (keyof typeof roles)[]).map((role) => <label key={role} className="grid min-w-0 max-w-full grid-cols-1 gap-1 text-sm">
                         {roles[role]}
@@ -139,42 +140,19 @@ export default function RelaysPage() {
                     </button>
                 ))}
             </nav>
-            {!row && notice}
+            {!row && (notice || (!busy && <p className="text-sm text-muted-foreground">暂无渠道，请在服务器配置后刷新。</p>))}
             {row && <fieldset disabled={busy} className="min-w-0 space-y-5">
-                <div className="flex flex-wrap items-end gap-3">
-                    <label className="space-y-2 text-sm">分组名
-                        <Input value={row.name} onChange={(e) => patch({ name: e.target.value })} />
-                    </label>
-                    <Button variant="outline" onClick={() => void run(async () => {
-                        const created = await relayRequest<Relay>("/admin/relays?provider=" + row.provider, {});
-                        setRows([...rows, created]);
-                        setIndex(rows.length);
-                        setFilter("");
-                        setModelId("");
-                    })}><Plus />为本站新增密钥分组</Button>
-                </div>
-                <div className="grid gap-3 @min-[48rem]/admin:grid-cols-3">
-                    <label className="space-y-2 text-sm">服务地址
-                        <Input value={row.endpoint} onChange={(e) => patch({ endpoint: e.target.value })} />
-                    </label>
-                    <label className="space-y-2 text-sm">API Key
-                        <Input autoComplete="new-password" type="password" value={row.key || ""} placeholder={row.configured ? "已配置，留空沿用" : "填写渠道密钥"} onChange={(e) => patch({ key: e.target.value })} />
-                    </label>
-                    <label className="space-y-2 text-sm">价格 API（可选）
-                        <Input type="url" value={row.pricing_url} placeholder="留空只更新模型" onChange={e => patch({ pricing_url: e.target.value })} />
-                        <span className="block text-xs text-muted-foreground">支持赏心格式的公开 HTTPS 价目表，不发送渠道密钥。</span>
-                    </label>
-                </div>
+                <p className="text-sm text-muted-foreground">{row.configured ? "渠道已配置" : "请在服务器配置渠道"} · {row.has_pricing ? "已接入价目表" : "手动维护采购价"}</p>
                 <div className="flex flex-wrap items-center gap-3">
                     <label className="mr-auto flex items-center gap-2 text-sm"><Switch checked={row.enabled} onCheckedChange={(enabled) => patch({ enabled })} />启用渠道</label>
                     <span className="text-xs text-muted-foreground">保存后默认按采购价加价 20%，保留手动售价和停用设置。</span>
-                    <Button variant="outline" onClick={() => void run(updateModels)}><RefreshCw />更新模型</Button>
+                    <Button variant="outline" disabled={!row.configured} onClick={() => void run(updateModels)}><RefreshCw />更新模型</Button>
                     <Button onClick={() => void run(async () => {
                         if (!row.enabled && active.includes(row.id) && !await confirmAction({
                             title: "停用渠道", description: "保存后，未提交的排队订单将终止并全额解冻，已提交的任务继续核查。",
                             confirmText: "停用并保存", destructive: true,
                         })) return;
-                        const saved = await relayRequest<Relay[]>("/admin/relays/" + row.id, row, "PUT");
+                        const saved = await relayRequest<Relay[]>("/admin/relays/" + row.id, channelInput(row), "PUT");
                         setActive(saved.filter(r => r.enabled).map(r => r.id));
                         setRows((all) => all.map((item) => item.id === row.id ? saved.find((v) => v.id === row.id)! : item));
                         setRouting(await loadRouting());
@@ -222,11 +200,11 @@ export default function RelaysPage() {
                                         <Switch checked={!!m.director_verified} onCheckedChange={(director_verified) => change(m, { director_verified })} />
                                         已验证导演能力
                                     </label>}
-                                    {row.provider !== "zhipu" && m.capability === "text" && <label className="flex items-center gap-1 text-xs">
+                                    {row.can_upload && m.capability === "text" && <label className="flex items-center gap-1 text-xs">
                                         <Switch checked={!!m.director_upload} onCheckedChange={(director_upload) => change(m, { director_upload })} />
                                         导演令牌支持直传
                                     </label>}
-                                    {row.provider === "beeftv" && m.capability === "audio" &&
+                                    {row.audio_options && m.capability === "audio" &&
                                         <select className="bg-background" aria-label="音频操作" value={m.audio_mode || "synthesize"}
                                             onChange={(e) => change(m, { audio_mode: e.target.value as RelayModel["audio_mode"] })}>
                                             <option value="synthesize">语音合成</option><option value="generate">音乐生成</option>
@@ -255,7 +233,7 @@ export default function RelaysPage() {
                                 <td data-label="发布"><Switch aria-label={"发布 " + m.name} checked={m.published} disabled={!(["text", "image", "video", "audio"].includes(m.capability))} onCheckedChange={(published) => change(m, { published })} /></td>
                             </ExpandableRow>)}</tbody>
                     </table>
-                    {!row.models.length && <p className="py-8 text-center text-sm text-muted-foreground">填写密钥后点击「更新模型」，或手动添加模型。</p>}
+                    {!row.models.length && <p className="py-8 text-center text-sm text-muted-foreground">点击「更新模型」，或手动添加模型。</p>}
                 </div>
             </fieldset>}
         </section>

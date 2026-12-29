@@ -13,6 +13,7 @@ from app.database.session import DatabaseSession
 from app.billing.prices import automatic_prices, specs
 from app.jobs.policy import lock_catalog
 from app.api.relays import catalog
+from app.providers.privacy import exposes_channel
 
 router = APIRouter()
 public = APIRouter(tags=["站点"])
@@ -95,7 +96,7 @@ def save_site(body: AdminSite, database: DatabaseSession, admin: Admin) -> Admin
 @router.get("/prices")
 def list_prices(database: DatabaseSession) -> list[Price]:
     rows = database.scalars(select(PriceRule).order_by(PriceRule.model_id, PriceRule.resolution))
-    return [Price.model_validate(row, from_attributes=True) for row in rows]
+    return [Price.model_validate(row, from_attributes=True) for row in rows if not exposes_channel(row.model_id)]
 
 
 @router.put("/prices")

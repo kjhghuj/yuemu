@@ -72,7 +72,7 @@ async function submit(action: ModelTask["action"], call: ModelCall, input: Recor
     const accepted = await confirmAction({
         title: studio ? "生成商品图"
             : { text: "生成文本", image: "生成图片", audio: "生成音频", video: "生成视频" }[action],
-        description: development ? "开发环境不扣平台余额，中转站可能收费。" : "确认后将按本次报价提交任务。",
+        description: development ? "开发环境不扣平台余额，调用模型仍可能产生费用。" : "确认后将按本次报价提交任务。",
         confirmText: "确认生成",
         quote: studio ? { label: "生成 1 张图片", amount: formatFen(confirmed) } : {
             model: offer.model, label: development ? "平台报价" : "本次费用", amount: formatFen(confirmed),

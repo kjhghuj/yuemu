@@ -9,7 +9,8 @@ from sqlalchemy import select
 from app.admin.access import Admin, audit
 from app.api.canvas_media import object_key
 from app.api.errors import ApiError
-from app.api.relays import offerings, studio_role
+from app.api.relays import model_label, offerings, studio_role
+from app.providers.privacy import channel_label, opaque_id, public_message
 from app.auth.session import CurrentUser
 from app.billing.memberships import member_price
 from app.billing.prices import purchase_cost, unit_price
@@ -86,12 +87,12 @@ def task_status(status):
 def snapshot(run):
     state = task_status(run.status)
     product = run.target["page"] == "image"
-    return {"taskId": run.id, "action": run.config["capability"], "model": run.config["display"],
+    return {"taskId": run.id, "action": run.config["capability"], "model": model_label(run.config["public_id"]),
             "target": run.target, "revision": run.updated_at.isoformat(), "status": state,
             "createdAt": int(run.created_at.timestamp() * 1000), "updatedAt": int(run.updated_at.timestamp() * 1000),
             "stage": ("generation" if "design" in run.config else "analysis") if product and state == "running" else None,
             "result": None if product and isinstance(run.result, str) else run.result,
-            "message": run.message, "poll": WorkerSettings().poll_seconds,
+            "message": public_message(run.message), "poll": WorkerSettings().poll_seconds,
             "code": "MODEL_TASK_PAUSED" if state == "paused" else "MODEL_TASK_FAILED"}
 
 
@@ -118,7 +119,9 @@ def price_for(body, database, user):
             raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在。")
     catalog = list(offerings(database))
     for provider, channel, item in catalog:
-        match = (provider, item["model"]) if DEVELOPMENT else ("platform", item["public_id"])
+        match = (opaque_id(provider) if DEVELOPMENT else "platform", item["public_id"])
+        if match == (body.group, body.model) and DEVELOPMENT and item["revision"] != body.revision:
+            continue
         if match == (body.group, body.model) and item["capability"] == body.action:
             if product and studio_role(provider, channel, item, route) != "image":
                 continue
@@ -153,7 +156,7 @@ def price_for(body, database, user):
         get_oss_storage()
     if body.revision != item["revision"]:
         raise ApiError(409, "PRICE_CHANGED", "模型或价格发生变化，请刷新后重新确认。")
-    config = {**item, "provider": channel["provider"], "group": provider, "channel": channel["name"],
+    config = {**item, "provider": channel["provider"], "group": provider,
               "endpoint": channel["endpoint"], "display": body.model, "units": units}
     config["cost"] = purchase_cost(item, resolution)
     config["price"] = price
@@ -263,7 +266,7 @@ def product_summaries(database, owner, ids=None):
     query = select(
         CanvasRun.id, CanvasRun.status, CanvasRun.created_at, CanvasRun.updated_at, CanvasRun.amount, CanvasRun.message,
         CanvasRun.config["design"].is_not(None).label("designed"),
-        CanvasRun.config["capability"].astext.label("action"), CanvasRun.config["display"].astext.label("model"),
+        CanvasRun.config["capability"].astext.label("action"), CanvasRun.config["public_id"].astext.label("model"),
         CanvasRun.payload["options"]["ratio"].astext.label("ratio"),
     ).where(CanvasRun.owner_id == owner, CanvasRun.target["page"].astext == "image",
             CanvasRun.config["capability"].astext == "image")
@@ -274,7 +277,7 @@ def product_summaries(database, owner, ids=None):
     return [{"taskId": r.id, "status": task_status(r.status), "createdAt": int(r.created_at.timestamp() * 1000),
              "updatedAt": int(r.updated_at.timestamp() * 1000),
              "stage": ("generation" if r.designed else "analysis") if task_status(r.status) == "running" else None,
-             "action": r.action, "model": r.model, "amount": r.amount, "ratio": r.ratio, "message": r.message,
+             "action": r.action, "model": model_label(r.model), "amount": r.amount, "ratio": r.ratio, "message": public_message(r.message),
              "poll": poll} for r in database.execute(query)]
 
 
@@ -307,9 +310,10 @@ def cancel(task_id: UUID, database: DatabaseSession, user: CurrentUser):
 
 @router.get("/admin/canvas-runs")
 def list_runs(database: DatabaseSession, admin: Admin):
-    return [{"id": r.id, "model": r.config["model"], "provider": r.config["provider"], "status": r.status,
-             "channel": r.config["channel"], "kind": r.config["capability"], "owner": r.owner_id,
-             "upstream": r.upstream_id, "message": r.message, "created": r.created_at,
+    return [{"id": r.id, "model": model_label(r.config["public_id"]), "status": r.status,
+             "channel": channel_label(r.config["group"]), "owner": r.owner_id,
+             "resume": resume_mode(r), "upstream": opaque_id(r.upstream_id) if r.upstream_id else None,
+             "message": public_message(r.message), "created": r.created_at,
              "cost": run_cost(r.config), "amount": r.amount,
              "charged": r.amount if not DEVELOPMENT and r.status == "completed" else 0}
             for r in database.scalars(select(CanvasRun).order_by(CanvasRun.created_at.desc()))]
@@ -333,6 +337,13 @@ def release(task_id: UUID, database: DatabaseSession, admin: Admin):
     return snapshot(run)
 
 
+def resume_mode(run):
+    if run.config["provider"] == "beeftv" and run.config["capability"] != "text":
+        return "local"
+    if run.config["capability"] == "video" and run.upstream_id:
+        return "remote"
+
+
 class Resume(BaseModel):
     upstream: str
 
@@ -342,16 +353,17 @@ def resume(task_id: UUID, body: Resume, database: DatabaseSession, admin: Admin)
     run = database.get(CanvasRun, task_id, with_for_update=True)
     if not run or run.status != "review":
         raise ApiError(409, "REVIEW_REQUIRED", "只能恢复待核查任务。")
-    if run.config["provider"] == "beeftv" and run.config["capability"] != "text":
+    if resume_mode(run) == "local":
         expected_id = str(run.id)
-    elif run.config["capability"] == "video":
-        expected_id = run.upstream_id or body.upstream
+    elif resume_mode(run) == "remote":
+        expected_id = run.upstream_id
     else:
         raise ApiError(409, "REVIEW_REQUIRED", "同步任务没有渠道查询接口。")
-    if body.upstream != expected_id or not TASK_ID.fullmatch(expected_id):
+    reference = opaque_id(run.upstream_id) if run.upstream_id else expected_id
+    if body.upstream != reference or not TASK_ID.fullmatch(expected_id):
         raise ApiError(422, "REVIEW_REQUIRED", "请核对渠道任务号。")
     run.upstream_id = expected_id
     run.status, run.message, run.available_at = "waiting", None, datetime.now(UTC)
-    audit(database, admin, "恢复画布任务查询", f"{task_id} / {expected_id}")
+    audit(database, admin, "恢复画布任务查询", str(task_id))
     database.commit()
     return snapshot(run)

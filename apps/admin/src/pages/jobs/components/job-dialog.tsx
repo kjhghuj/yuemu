@@ -15,7 +15,6 @@ type Props = { job: AdminVideoJob; orderId: string; operations: JobOperations; o
 
 export function JobDialog({ job, orderId, operations, onClose }: Props) {
     const { busy, run } = useAdminAction();
-    const [task, setTask] = useState("");
     const [reason, setReason] = useState("");
     const [confirm, setConfirm] = useState<"release" | "refund" | "resume">();
     const load = useCallback(async () => {
@@ -30,8 +29,8 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
     const actions = {
         release: { label: "终止并全额解冻", execute: () => operations.review(job.job_id, { action: "release" }) },
         refund: { label: `退回余额 ${formatFen(order?.charged_fen ?? 0)}`, execute: () => operations.refund(orderId, reason.trim()) },
-        resume: { label: "绑定任务号并续查", execute: () => operations.review(job.job_id, {
-            action: "resume_task", attempt_id: last!.id, task_id: last?.task_id || task.trim(),
+        resume: { label: "继续查询原任务", execute: () => operations.review(job.job_id, {
+            action: "resume_task", attempt_id: last!.id, task_id: last!.task_id!,
         }) },
     };
     return (
@@ -45,7 +44,7 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
                     {data && order && <fieldset disabled={busy || !!confirm} className="grid min-w-0 grid-cols-1 gap-4 text-sm">
                         <div className="space-y-1">
                             <p>{jobMessage(job)}</p>
-                            <p className="break-all">渠道 {job.channel} · 上游模型 {job.upstream_model} · 公共模型 {job.model_id}</p>
+                            <p className="break-all">{job.channel} · 公共模型 {job.model_id}</p>
                             <p>报价 {money(job.quote_fen ?? null)} · 冻结 {money(job.frozen_fen)}</p>
                             {!attempts.length && <p>尚无视频渠道提交记录</p>}
                             {job.lease_expires_at && <p>租约到期 {formatTime(job.lease_expires_at)}</p>}
@@ -67,7 +66,7 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
                                     {item.attempts.map((attempt) => (
                                         <div key={attempt.id} className="flex flex-wrap items-center gap-3">
                                             <div className="min-w-0 flex-1 basis-48 break-all text-xs text-muted-foreground">
-                                                <p>第 {attempt.number} 次 · {statuses[attempt.status] ?? attempt.status} · {attempt.task_id ?? "无供应商任务号"}</p>
+                                                <p>第 {attempt.number} 次 · {statuses[attempt.status] ?? attempt.status} · {attempt.task_id ? "回执编号 " + attempt.task_id : "未收到回执"}</p>
                                                 {attempt.message && <p>{attempt.message}</p>}
                                                 {attempt.review?.technical?.map((text, i) => <p key={i}>{text}</p>)}
                                                 <p>渠道采购估算 {attempt.estimated_fen == null ? "待核对" : formatFen(attempt.estimated_fen)}</p>
@@ -100,14 +99,10 @@ export function JobDialog({ job, orderId, operations, onClose }: Props) {
                         </form>
                         {job.status === "review" && <>
                             {job.expired && <p role="alert">已超过任务处理期限，请核对供应商账单及交付记录后再解冻。</p>}
-                            {!job.expired && last?.status === "submitted" && last.task_id &&
+                            {!job.expired && last && ["submitted", "unknown"].includes(last.status) && last.task_id &&
                                 <Button onClick={() => setConfirm("resume")}>继续查询原任务</Button>}
-                            {!job.expired && last?.status === "unknown" && <>
-                                <Field label="供应商任务号" htmlFor="provider-task" hint="请先核对供应商记录，续查不会重新提交。">
-                                    <Input id="provider-task" value={task} onChange={(e) => setTask(e.target.value)} />
-                                </Field>
-                                <Button disabled={!task.trim()} onClick={() => setConfirm("resume")}>{actions.resume.label}</Button>
-                            </>}
+                            {!job.expired && last?.status === "unknown" && !last.task_id &&
+                                <p>请在服务器核对并补录回执，刷新后继续查询原任务。</p>}
                             <Button variant="destructive" onClick={() => setConfirm("release")}>{actions.release.label}</Button>
                         </>}
                         {order.status === "settled" && !order.refunded_fen && order.charged_fen > 0 && <>
