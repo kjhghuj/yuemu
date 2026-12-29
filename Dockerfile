@@ -24,7 +24,8 @@ EXPOSE 3000
 # 悦目助手与 API 在同一个 Compose 网络内运行。
 FROM static-web AS yumu
 COPY --from=admin-build /app/apps/admin/dist /usr/share/nginx/html/admin
-COPY backend/nginx.conf /etc/nginx/conf.d/default.conf
+ENV YUMU_TRUSTED_INGRESS=127.0.0.1 YUMU_PUBLIC_SCHEME=http
+COPY backend/nginx.conf /etc/nginx/templates/default.conf.template
 
 # 保持仓库原有的独立静态镜像作为默认目标。
 FROM static-web AS standalone

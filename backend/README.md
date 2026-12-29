@@ -97,7 +97,11 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 
 登录使用 `POST /api/v1/auth/send-code` 发送邮件，再用 `POST /api/v1/auth/login` 提交邮箱和六位验证码。首次验证成功后创建账号。邮箱验证码保留摘要，验证结果与创建会话在同一事务内提交。
 
-使用支持 STARTTLS 的 SMTP 服务，并按 `.env.example` 填写所有 `YUMU_AUTH_*` 配置。用随机生成的密钥填写 `YUMU_AUTH_SECRET`，验证码有效期、重发间隔、发码频率、错误次数和会话有效期须明确配置。按 TLS 反向代理实际配置可信转发，让应用读取真实客户端来源。
+使用支持 STARTTLS 的 SMTP 服务，并按 `.env.example` 填写所有 `YUMU_AUTH_*` 配置。用随机生成的密钥填写 `YUMU_AUTH_SECRET`，验证码有效期、重发间隔、发码频率、错误次数和会话有效期须明确配置。
+
+生产 Compose 启用 `web` 时，宿主机 HTTPS 入口应将所有路径转至 `127.0.0.1:3000`，并用已核实的客户端 IP 覆盖传入的 `X-Forwarded-For`。直接终止公网 TLS 的 Nginx 可使用 `proxy_set_header X-Forwarded-For $remote_addr;`。如前面还有 CDN，先仅对可信 CDN 还原来源。不要把公网流量直接转给 8000。
+
+专用网络默认使用 `172.30.254.0/29`，冲突时在 `.env.production` 修改 `YUMU_PROXY_NET` 的三段前缀。Web 只信任宿主网关（.1），API 只信任 Web（.2）。更新 Web 镜像并重建两个容器后，用不同公网来源核实发码来源分别计数。若入口或 Docker 网络模式不同，须按实际对端重新配置，不能放开到所有地址。
 
 服务端通过 Bearer 会话识别用户。`GET /api/v1/auth/me` 读取当前用户，`POST /api/v1/auth/logout` 注销当前会话。过期、已注销和被禁用的账号会话不再获得访问权限。
 

@@ -28,11 +28,17 @@ services:
     image: ${YUMU_API_IMAGE:?请在 .env.production 中设置 YUMU_API_IMAGE}
     restart: unless-stopped
     env_file: .env.production
-    environment: *backend-environment
+    environment:
+      <<: *backend-environment
+      FORWARDED_ALLOW_IPS: "${YUMU_PROXY_NET:-172.30.254}.2"
+    networks:
+      default: {}
+      proxy:
+        ipv4_address: "${YUMU_PROXY_NET:-172.30.254}.3"
     depends_on:
       db:
         condition: service_healthy
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0"]
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --proxy-headers"]
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -41,6 +47,12 @@ services:
   web:
     image: ${YUMU_WEB_IMAGE:?请在 .env.production 中设置 YUMU_WEB_IMAGE}
     profiles: ["web"]
+    environment:
+      YUMU_TRUSTED_INGRESS: "${YUMU_PROXY_NET:-172.30.254}.1"
+      YUMU_PUBLIC_SCHEME: https
+    networks:
+      proxy:
+        ipv4_address: "${YUMU_PROXY_NET:-172.30.254}.2"
     restart: unless-stopped
     depends_on:
       api:
@@ -58,6 +70,13 @@ services:
       api:
         condition: service_healthy
     command: ["python", "-m", "app.jobs.worker"]
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: "${YUMU_PROXY_NET:-172.30.254}.0/29"
+          gateway: "${YUMU_PROXY_NET:-172.30.254}.1"
 
 volumes:
   postgres-data:
