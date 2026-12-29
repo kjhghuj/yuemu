@@ -12,10 +12,11 @@ import { storage } from "@workbench/services/storage/runtime";
 import { loadChannelConfig, useConfigStore } from "@workbench/stores/use-config-store";
 import { Results, usePreview } from "./results";
 import skill from "./ecommerce-images/SKILL.md?raw";
+import shopeeCover from "./ecommerce-images/shopee-cover.md?raw";
 
 const rules = skill.slice(skill.indexOf("# 电商作图"));
 const scenes = {
-    封面图: "突出主商品和一个主卖点，让买家在缩略图里看清产品。",
+    封面图: "Shopee 封面优先展示商品、品名和核心卖点，左下角为活动标签留白。",
     副图: "讲清一个功能或使用场景，展示实物细节。",
     详情图: "从上到下展示卖点、细节和参数，适合手机阅读。",
 };
@@ -58,8 +59,11 @@ export default function ProductImages() {
     const uploaded = useRef(new Set<string>());
     const running = useRef<AbortController | null>(null);
     const results = useRef<HTMLDivElement>(null);
+    const editor = useRef<HTMLTextAreaElement>(null);
     const imageReady = useConfigStore(() => !!studioCall("image"));
-    const textReady = useConfigStore(() => !!studioCall("text"));
+    const textModel = useConfigStore(() => studioCall("text")?.model);
+    const cover = scene === "封面图";
+    const analyzeFirst = cover && !!textModel && plan === undefined;
 
     useEffect(() => {
         if (linkedTask !== null) results.current?.scrollIntoView({ block: "start" });
@@ -136,14 +140,20 @@ export default function ProductImages() {
         let accepted = false;
         const inputs = logo ? [...photos, logo] : photos;
         const images = inputs.map(({ storageKey }) => ({ storageKey }));
-        const prompt = [
-            rules, `本次制作${ratio}的${scene}，图中文字要求为${language}。商品名或型号为${product.trim() || "以实拍为准"}。`,
-            `前${photos.length}张是商品图。` + (logo ? "最后一张是单独的店铺 Logo。" : "不添加店铺 Logo。"),
+        const references = logo ? `前${photos.length}张为商品图，最后一张是店铺 Logo，原样放左上角。`
+            : cover && photos.length > 1 ? "首图是主商品。仅当末张明确为独立店铺标识时才用作左上角 Logo，其余图片用于核对商品。"
+            : "所有参考图都是商品图，不添加店铺 Logo。";
+        const format = `制作一张 ${ratio} ${scene}。` + (language === "无文案" ? "不添加任何营销文字或标题。" : `图中文字使用${language}。`);
+        const briefPrompt = [
+            format, references, product.trim() && "商品名称或型号为" + product.trim(),
             brief.trim() && "用户要求与已确认卖点\n" + brief.trim(),
         ].filter(Boolean).join("\n\n");
         try {
             await loadChannelConfig();
             signal.throwIfAborted();
+            if (action === "image" && cover && !plan?.trim() && studioCall("text")) {
+                throw new Error("请先分析商品并核对封面提示词。");
+            }
             const call = studioCall(action);
             if (!call) throw new Error("模型暂不可用，请联系管理员核对渠道、发布状态和售价。");
             const options = {
@@ -173,14 +183,23 @@ export default function ProductImages() {
                 },
             };
             if (action === "text") {
-                const text = await models.generateText({ call, messages: [{ role: "user", content: [
-                    { type: "text", text: prompt + "\n请分析参考图，只输出一份可编辑的中文作图方案，明确构图、卖点和可直接上图的目标语言短句。不要添加推测性参数。" },
-                    ...images.map(image_url => ({ type: "image_url" as const, image_url })),
-                ] }] }, { ...options, onEvent() {} });
-                if (!signal.aborted) setPlan(text);
+                const text = await models.generateText({ call, messages: [
+                    { role: "system", content: cover ? shopeeCover : rules + "\n只输出一份可编辑的中文作图方案，明确构图、卖点和可直接上图的目标语言短句。不要添加推测性参数。" },
+                    { role: "user", content: [
+                        { type: "text", text: briefPrompt },
+                        ...images.map(image_url => ({ type: "image_url" as const, image_url })),
+                    ] },
+                ] }, { ...options, onEvent() {} });
+                if (signal.aborted) return;
+                if (!text.trim()) throw new Error("没有生成可用方案，请重新分析商品。");
+                setPlan(text.trim());
+                requestAnimationFrame(() => { if (!signal.aborted) editor.current?.scrollIntoView({ block: "center" }); });
             } else {
-                await models.generateImages({ call, images, options: { count: 1, ratio },
-                    prompt: prompt + (plan?.trim() ? "\n采用以下已核对的方案\n" + plan.trim() : "") }, options);
+                const design = plan?.trim();
+                const prompt = cover && design
+                    ? [format, references, "按以下定稿编辑实拍商品。保留实物结构和颜色，仅排入定稿指定的上图文字。左下角宽 40%、高 10% 的区域只留背景，禁止 Mall 标志。", design]
+                    : [rules, briefPrompt, design && "采用以下已核对的方案\n" + design];
+                await models.generateImages({ call, images, options: { count: 1, ratio }, prompt: prompt.filter(Boolean).join("\n\n") }, options);
                 if (!signal.aborted) results.current?.scrollIntoView({ block: "start" });
             }
         } catch (cause) {
@@ -263,17 +282,33 @@ export default function ProductImages() {
                     <Textarea rows={3} value={brief} onChange={e => { setBrief(e.target.value); setPlan(undefined); }}
                         placeholder="选填，例如突出 PAW3311，保留鼠标颜色，使用白底，去掉旧边框" />
                 </label>
-                {plan !== undefined && <label className="grid gap-2 text-sm font-medium">作图方案 · 可修改
-                    <Textarea className="min-h-40" value={plan} onChange={e => setPlan(e.target.value)} />
-                    <span className="text-xs font-normal text-muted-foreground">请先核对卖点。更换素材或修改上方条件将清空当前方案。</span>
+                {plan !== undefined && <label className="grid gap-2 text-sm font-medium">
+                    {cover ? "Shopee 封面提示词 · 可修改" : "作图方案 · 可修改"}
+                    <Textarea ref={editor} className={cover ? "min-h-64 leading-relaxed" : "min-h-40"} value={plan} onChange={e => setPlan(e.target.value)} />
+                    <span className="text-xs font-normal leading-relaxed text-muted-foreground">
+                        {cover ? "请核对商品细节和上图文案。修改提示词后可直接出图，无需重复分析。" : "请先核对卖点。"}更换素材或修改上方条件将清空当前方案。
+                    </span>
                 </label>}
                 <div className="space-y-3">
-                    <p className="text-xs text-muted-foreground">{mockMode ? "演示模式不调用真实模型。" : !imageReady ? "画图模型暂未开放或尚未定价。" : textReady ? "可以直接作图，也可以先分析商品。两项服务分别报价，确认后提交。" : "暂未开放商品分析，可直接使用实拍图作图。"}</p>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                        {mockMode ? "演示模式不调用真实模型。" : !imageReady ? "画图模型暂未开放或尚未定价。"
+                            : !textModel ? "暂未开放商品分析，可直接使用实拍图作图。"
+                            : analyzeFirst ? `${textModel} 读图提炼卖点，生成可编辑的英文提示词。分析与画图分别报价。`
+                            : cover ? "按当前提示词生成封面，重新分析将单独报价。" : "可以直接作图，也可以先分析商品。两项服务分别报价，确认后提交。"}
+                    </p>
                     <div className="flex gap-2">
-                        <Button variant="outline" className="h-11" disabled={unresolved || !photos.length || !textReady} onClick={e => void run("text", e.currentTarget)}><ScanEye />{plan !== undefined ? "重新分析" : "分析商品"}</Button>
-                        <Button className="h-11 flex-1 bg-brand text-on-brand hover:bg-brand/90" disabled={unresolved || !photos.length || !imageReady} onClick={e => void run("image", e.currentTarget)}>
-                            {busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}生成{scene}
-                        </Button>
+                        {textModel && <Button variant={analyzeFirst ? "default" : "outline"}
+                            className={analyzeFirst ? "h-11 flex-1 bg-brand text-on-brand hover:bg-brand/90" : "h-11"}
+                            disabled={unresolved || !photos.length} onClick={e => void run("text", e.currentTarget)}>
+                            {busy && analyzeFirst ? <LoaderCircle className="animate-spin" /> : <ScanEye />}
+                            {analyzeFirst ? "分析商品，生成封面方案" : plan !== undefined ? "重新分析" : "分析商品"}
+                        </Button>}
+                        {!analyzeFirst && <Button className="h-11 flex-1 bg-brand text-on-brand hover:bg-brand/90"
+                            disabled={unresolved || !photos.length || !imageReady || (cover && plan !== undefined && !plan.trim())}
+                            onClick={e => void run("image", e.currentTarget)}>
+                            {busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
+                            {cover && plan !== undefined ? "按方案生成封面图" : "生成" + scene}
+                        </Button>}
                     </div>
                     {busy && <p role="status" className="text-sm">{busy}</p>}
                     {notice && <p role="status" className="text-sm">{notice}</p>}
