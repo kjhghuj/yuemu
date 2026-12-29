@@ -12,6 +12,7 @@ from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
 from app.database.models import Project, ProjectVersion
 from app.database.session import DatabaseSession
+from app.providers.privacy import public_routes
 
 router = APIRouter(prefix="/projects", tags=["云端画布"], responses={401: {"model": ErrorResponse}})
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\x00]+$")]
@@ -169,7 +170,7 @@ def _save_snapshot(database: DatabaseSession, project: Project, document: Docume
 
 def _response(project: Project, document: Document | None) -> ProjectResponse:
     return ProjectResponse(
-        id=project.id, title=project.title, document=document, version=project.version,
+        id=project.id, title=project.title, document=public_routes(document), version=project.version,
         created_at=project.created_at, updated_at=project.updated_at,
     )
 

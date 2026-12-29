@@ -151,7 +151,7 @@ def list_logs(database: DatabaseSession) -> list[LogEntry]:
     rows = database.execute(select(AuditLog, User.email).join(User).order_by(AuditLog.id.desc()))
     return [LogEntry(
         id=row.id, admin_email=email, action="更新渠道设置" if exposes_channel(row.action) else row.action,
-        target=None if row.action == "恢复画布任务查询" and row.target and " / " in row.target
-        or row.target and (exposes_channel(row.target) or "::" in row.target) else row.target,
+        target=None if row.target and (exposes_channel(row.target) or "::" in row.target
+            or (row.action == "恢复画布任务查询" and " / " in row.target)) else row.target,
         created_at=row.created_at,
     ) for row, email in rows]

@@ -16,6 +16,18 @@ def channel_label(code: str) -> str:
 
 PRIVATE_NAMES = ("savorheart", "赏心", "beeftv", "g7zy", "见微灵矩", "bigmodel.cn", "zhipu", "智谱")
 PRIVATE_PATTERN = re.compile(r"https?://|\bbearer\s|\bsk-[\w-]+|\.[a-z]{2,}\b", re.I)
+ROUTE_PATTERN = re.compile(r'(?:savorheart|beeftv|g7zy|zhipu)(?:-[\w-]+)?::[^\s"\\]+', re.I)
+
+
+def public_routes(value):
+    """画布与导演快照可以嵌套 JSON 字符串，选择值和上下文须使用同一个匿名编号。"""
+    if isinstance(value, str) and "::" in value:
+        return ROUTE_PATTERN.sub(lambda match: opaque_id(match[0]), value)
+    if isinstance(value, dict):
+        return {k: public_routes(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [public_routes(v) for v in value]
+    return value
 
 
 def private_markers(key: str, endpoint: str) -> tuple[str, ...]:

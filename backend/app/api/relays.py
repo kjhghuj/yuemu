@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -55,6 +55,14 @@ class ChannelInput(BaseModel):
     cost_version: str | None = None
     enabled: bool
     models: list[Listing]
+
+    @field_validator("models")
+    @classmethod
+    def check_labels(cls, models):
+        for item in models:
+            if any(exposes_channel(value) for value in (item.model, item.name, item.public_id)):
+                raise ApiError(422, "RELAY_MODEL", "模型 ID 和名称不能包含渠道、链接或凭据信息。")
+        return models
 
 
 def catalog(database):
@@ -261,8 +269,6 @@ def save(identifier: str, body: ChannelInput, database: DatabaseSession, admin: 
     seen = set()
     for item in body.models:
         item.name = item.name.strip()
-        if any(exposes_channel(value) for value in (item.model, item.name, item.public_id)):
-            raise ApiError(422, "RELAY_MODEL", "模型 ID 和名称不能包含渠道、链接或凭据信息。")
         item.model = originals.get(item.model, item.model)
         if any(cost < 0 for cost in item.costs.values()):
             raise ApiError(422, "MODEL_COST", "采购成本不能为负数。")
@@ -295,7 +301,8 @@ def save(identifier: str, body: ChannelInput, database: DatabaseSession, admin: 
     prices = price_book(database)
     for model in saved["models"]:
         public_id = model.get("public_id")
-        if public_id in prices and (public_id not in definitions or definitions[public_id][2] != model["unit"]):
+        if public_id and not exposes_channel(public_id) and public_id in prices and (
+                public_id not in definitions or definitions[public_id][2] != model["unit"]):
             raise ApiError(409, "MODEL_PRICED", f"请先在价格管理清空 {model_label(public_id)} 的全部售价并保存，再更改计费单位或移除最后一个关联。")
     for item in body.models:
         if item.public_id in prices and not set(prices[item.public_id]).issubset(specs(item.unit)):
