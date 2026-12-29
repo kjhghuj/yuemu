@@ -192,8 +192,7 @@ async function runAgentMessage(projectId: string, threadId: string, options: Age
         signal.throwIfAborted();
         if (!result.text) throw new Error("TEXT_EMPTY");
     } catch (error) {
-        if (error instanceof Error && error.message === "TEXT_PROXY_FAILED") failureMessage = "使用本地代理的请求未能完成，请确认代理已启动，并在设置的「本地代理」中测试连接。";
-        if (error instanceof Error && error.message === "TEXT_NETWORK_FAILED") failureMessage = "无法连接所选渠道，请检查网络与渠道地址；如果服务不允许网页直接访问，可在设置中配置本地代理后重试。";
+        if (error instanceof Error && error.message === "TEXT_NETWORK_FAILED") failureMessage = "无法连接所选渠道，请检查网络、渠道地址和跨域设置。";
         if (error instanceof Error && error.message === "CHAT_COMPACTION_FAILED") failureMessage = "上下文压缩未完成，本次发送已停止。原有内容仍保留，请重试压缩后继续。";
         if (error instanceof Error && error.message === "CHAT_CONTEXT_TOO_RECENT") failureMessage = "最近两轮内容需要保留，目前没有更早的内容可以压缩。请新建对话，或选择上下文容量更大的模型。";
         if (error instanceof Error && error.message === "CHAT_REFERENCE_MISSING") failureMessage = "参考图暂时无法读取，请重新添加图片后发送。";

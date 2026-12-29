@@ -1,6 +1,6 @@
 export type NetworkAdapter = {
     /**
-     * 决定当前入口是否展示浏览器专用代理设置。
+     * 区分浏览器直连与本地工作台服务。
      */
     kind: "browser" | "server";
     /**

@@ -44,9 +44,9 @@ Chat Completions 与 Messages 两个文本脚本都支持流式正文、多轮�
 
 Chat Completions 音频需使用支持音频输出的模型。脚本请求 `modalities: ["text", "audio"]`，传递音色和格式，读取 `message.audio.data` 保存音频；PCM 对应 `pcm16`。音频内容通过朗读指令生成，风格指令及语速写入系统消息，语速精度由模型决定；需要精确的 `speed` 参数时使用 Speech 脚本。可用音色及格式取决于所选模型和渠道，依据 [OpenAI 音频对话文档](https://developers.openai.com/api/docs/guides/audio-chat-completions)。
 
-兼容服务也可在 `message.content` 中返回 Markdown 音频链接，例如 `[生成音频](<https://example.com/result.mp3>)`。脚本优先读取音频数据，再通过 `utils.markdownLinks` 提取正文中的 HTTP(S) 音频地址，按路径中的 MP3、WAV、Opus、Ogg、AAC、FLAC、PCM、M4A 或 WebM 后缀识别，不受查询参数影响。下载使用当前代理配置与取消信号，不携带渠道密钥；没有音频时明确提示，下载失败、空内容及 HTML / JSON 内容不会保存为音频。此返回形式按兼容服务样例处理，不属于所有音频模型的统一格式。
+兼容服务也可在 `message.content` 中返回 Markdown 音频链接，例如 `[生成音频](<https://example.com/result.mp3>)`。脚本优先读取音频数据，再通过 `utils.markdownLinks` 提取正文中的 HTTP(S) 音频地址，按路径中的 MP3、WAV、Opus、Ogg、AAC、FLAC、PCM、M4A 或 WebM 后缀识别，不受查询参数影响。下载使用当前环境的网络路径和取消信号，不携带渠道密钥；没有音频时明确提示，下载失败、空内容及 HTML / JSON 内容不会保存为音频。此返回形式按兼容服务样例处理，不属于所有音频模型的统一格式。
 
-脚本继续使用所选渠道的地址与分组的密钥，支持本地代理及取消操作。Anthropic 渠道可填写 `https://api.anthropic.com` 或其兼容服务地址；模型列表拉取只有 OpenAI / Gemini 两种格式，Anthropic 模型可手动添加。
+脚本继续使用所选渠道的地址与分组的密钥，支持取消操作。Anthropic 渠道可填写 `https://api.anthropic.com` 或其兼容服务地址；模型列表拉取只有 OpenAI / Gemini 两种格式，Anthropic 模型可手动添加。
 
 ## 使用 Grok
 
@@ -139,7 +139,7 @@ Seedance 参数参考[火山方舟视频生成文档](https://console.volcengine
 3. 使用 `aws4fetch` 签名 PUT，不自动设置 ACL、不创建桶、不更改公开读取权限，也不生成带固定有效期的临时链接。需由用户配置桶或 CDN 的读取策略；公共访问地址必须允许模型服务访问。
 4. 未配置时提示填写对象存储；上传失败使用固定提示，取消生成会中止读取或上传，不自动重试。服务支持 data URL 的素材仍可直接用 `utils.toDataUrl()`，无需上传。
 
-纯 Web 的签名及素材上传在浏览器进行，使用全局代理与取消信号；直连时存储服务需允许当前站点的跨域 PUT，以及 `Authorization`、`Content-Type`、`X-Amz-Date`、`X-Amz-Content-Sha256` 请求头。开启本地代理时请求通过代理转发。本地模式由服务读取工作区配置并签名上传，模型请求和视频任务快照不携带对象存储凭据。纯 Web 的配置保存在浏览器 localforage，本地模式保存在工作区 `private/config/`；完整配置备份包含这些密钥，脚本 ZIP 不包含密钥。
+纯 Web 的签名及素材上传在浏览器进行，支持取消操作。存储服务需允许当前站点的跨域 PUT，以及 `Authorization`、`Content-Type`、`X-Amz-Date`、`X-Amz-Content-Sha256` 请求头。本地模式由服务读取工作区配置并签名上传，模型请求和视频任务快照不携带对象存储凭据。纯 Web 的配置保存在浏览器 localforage，本地模式保存在工作区 `private/config/`；完整配置备份包含这些密钥，脚本 ZIP 不包含密钥。
 
 公开访问地址需指向对象所在目录，例如上传桶为 `media`，公开地址填写 `https://cdn.example.com`，上传后的地址为 `https://cdn.example.com/references/文件名`。上传成功只保证写入成功，公开可读权限与模型能否读取仍需实际验证。取消或生成结束不会删除已经上传的文件；素材清理由用户在存储服务管理。
 

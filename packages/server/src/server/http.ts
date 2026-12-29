@@ -26,22 +26,22 @@ export function createCanvasHttpApp(config: ServerConfig, session: CanvasSession
         if (!["127.0.0.1", "localhost", "[::1]"].includes(req.hostname)) return void res.sendStatus(403);
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");
-        const origin = req.headers.origin;
-        const sameOrigin = !origin || origin === `http://${req.headers.host}`;
-        const storageRequest = /^\/api\/(?:archive|storage|storage-inspection|assets|models|channels|network|workspace-config|plugins)(?:\/|$)/i.test(req.path);
-        if (storageRequest && !sameOrigin) return void res.sendStatus(403);
-        res.setHeader("Vary", "Origin");
-        res.setHeader("Access-Control-Allow-Headers", "content-type,x-canvas-client-id,x-canvas-project-id,mcp-protocol-version,mcp-session-id");
-        res.setHeader("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
-        res.setHeader("Access-Control-Allow-Private-Network", "true");
-        if (origin && !storageRequest) res.setHeader("Access-Control-Allow-Origin", origin);
-        if (req.method === "OPTIONS" && (req.headers["access-control-request-method"] || !/^\/api\/network\/sync\/?$/i.test(req.path))) return void res.sendStatus(204);
-        const protectedRoute = storageRequest || /^\/(?:mcp|api\/tools(?:\/list)?)\/?$/i.test(req.path) || ["/canvas/state", "/canvas/activate", "/canvas/result"].includes(req.path) && req.method === "POST";
-        if (protectedRoute && !sameOrigin) return void res.sendStatus(403);
         next();
     });
+    const requireLocal: RequestHandler = (req, res, next) => {
+        const origin = req.headers.origin;
+        const site = req.headers["sec-fetch-site"];
+        // 同源媒体和 GET 可能只有 Fetch Metadata。只有原生 MCP 客户端可省略两者。
+        if (origin !== undefined && origin !== `http://${req.headers.host}`) return void res.sendStatus(403);
+        if (site !== undefined && site !== "same-origin") return void res.sendStatus(403);
+        if (!origin && !site && !/^\/(?:mcp|api\/tools(?:\/list)?)\/?(?:\?|$)/i.test(req.originalUrl)) return void res.sendStatus(403);
+        if (req.method === "OPTIONS" && req.headers["access-control-request-method"]) return void res.sendStatus(403);
+        next();
+    };
+    app.use(["/api", "/mcp", "/config"], requireLocal);
+    app.post(["/canvas/state", "/canvas/activate", "/canvas/result"], requireLocal);
     if (options) mountStorage(app, options.storage);
-    if (options) mountNetwork(app);
+    if (options) mountNetwork(app, options.storage);
     app.use(["/api/models", "/api/channels", "/api/workspace-config"], express.json({ limit: Infinity }));
     app.use(express.json({ limit: "30mb" }));
     if (options?.plugins) mountPlugins(app, options.plugins);

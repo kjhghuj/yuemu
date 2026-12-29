@@ -375,8 +375,6 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
 
-  apps/proxy: {}
-
   apps/web:
     dependencies:
       '@infinite-canvas/plugin-sdk':
@@ -537,6 +535,9 @@ importers:
       fs-native-extensions:
         specifier: ^1.5.3
         version: 1.5.3
+      ipaddr.js:
+        specifier: ^2.5.0
+        version: 2.5.0
       modern-tar:
         specifier: ^0.8.0
         version: 0.8.6

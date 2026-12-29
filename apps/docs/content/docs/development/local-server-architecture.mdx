@@ -36,11 +36,11 @@ apps/web                       apps/cli
 
 ## 业务 adapter 与启动入口
 
-`apps/web/src/main.tsx` 固定初始化 `workbench/startup/browser`；`apps/cli/ui/src/main.tsx` 固定初始化 `workbench/startup/local`。初始化完成后分别加载自己的路由和界面，导航由产品根部的 Context 提供。CLI 与 Desktop 共享本地入口和服务。
+悦目助手 Web 通过 `apps/web/src/startup.ts` 初始化官方插件与云端接口，通用 `workbench/startup/browser` 保留为浏览器实现；`apps/cli/ui/src/main.tsx` 固定初始化 `workbench/startup/local`。初始化完成后分别加载自己的路由和界面，导航由产品根部的 Context 提供。CLI 与 Desktop 共享本地入口和服务。
 
 | 入口 | 业务存储 | 模型调用 | 渠道配置 | 外部资源请求 |
 | --- | --- | --- | --- | --- |
-| browser | BrowserStorage，浏览器 localforage | BrowserModels，浏览器执行脚本 | BrowserChannels，独立 localforage 存储 | BrowserNetwork，直连或用户开启的独立代理 |
+| browser | BrowserStorage，浏览器 localforage | BrowserModels，浏览器执行脚本 | BrowserChannels，独立 localforage 存储 | BrowserNetwork，浏览器直连 |
 | local | HttpStorage，同源服务写工作区磁盘 | HttpModels，本地服务执行脚本 | HttpChannels，服务保存密钥，网页只读取已配置状态 | LocalNetwork，同源服务自动发送请求 |
 
 模型接口位于 `packages/workbench/src/services/api/models/types.ts`，覆盖图片、音频、普通文本、视频提交、视频查询和 Agent 模型请求；`runtime.ts` 保存入口注入的实现。`packages/model-runtime` 共用脚本运行器、内置脚本与媒体转换，宿主提供素材读取等能力。生成服务准备请求参数并保存结果，页面不自行选择执行环境。原视频轮询规则保留，查询使用提交时保存的模型标识和脚本源码。
@@ -53,7 +53,7 @@ apps/web                       apps/cli
 
 `services/storage-inspection/` 的 StorageInspectionAdapter 提供用量、分类列表、内容读取及已有预览。共享契约位于 `shared/storage-inspection`；浏览器实现只读 IndexedDB，本地实现通过 `/api/storage-inspection` 读取 FsStorage 的分类元数据，并复用存储与素材路径按需打开内容。页面不使用物理表名或文件路径。工作区文件大小与所在磁盘空间分别展示；私有配置、插件数据及剩余文件只计入分类用量。图片继续使用当前浏览器已有预览，统计和列举不下载原图，也不产生或清理业务数据。
 
-`services/network/` 的 NetworkAdapter 负责 WebDAV、远程素材、提示词来源、插件下载与版本查询的请求地址。纯 Web 可配置独立代理；本地模式使用经过同源认证的 `/api/network`，忽略浏览器代理设置并隐藏对应设置页，不另开代理进程。同源资产、blob 和 data URL 保持原样。服务按需传递业务请求头，保留二进制传输和取消，不把外部 Cookie 写入本地会话。模型和渠道仍使用各自的专用接口。
+`services/network/` 的 NetworkAdapter 负责 WebDAV、远程素材、提示词来源、插件下载与版本查询的请求地址。纯 Web 直连。本地模式通过同源 `/api/network` 读取公网素材，WebDAV 和对象存储上传仅允许已保存的目标，禁止跳转和回环地址。同源资产、blob 和 data URL 保持原样。服务按需传递业务请求头，保留二进制传输和取消，不把外部 Cookie 写入本地会话。模型和渠道仍使用各自的专用接口。
 
 `shared/model-execution` 保存单次调用配置和请求数据；`shared/model-http` 定义本地执行请求、素材引用、流式事件和固定错误码。两者不引用 AiConfig、DOM 或 AI SDK 工具函数。网页的 ModelAdapter 接口保留 AbortSignal、回调和 Blob，由具体实现转换。HTTP 请求只携带分组、模型、脚本快照及输入，不传渠道密钥或地址；服务核对已保存脚本，再读取渠道凭据。临时素材先保存，服务生成的素材先落盘再返回稳定引用。
 
@@ -94,7 +94,6 @@ apps/
   cli/
     src/                 命令解析、服务启动与 MCP 接入
     ui/src/              本地工作台入口、路由与导航
-  proxy/                 纯 Web 可选的独立请求转发程序
 packages/
   workbench/src/         共用画布、业务页面、组件、store、客户端 adapter
   shared/src/            存储、模型、渠道、插件等公共数据契约

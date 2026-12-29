@@ -81,7 +81,7 @@ test("上传与软件源安装解压到插件目录，同名替换保留启用�
     assert.match(await manager.asset("fixture", "1.0.0", "icon"), /^data:image\/svg\+xml;base64,/);
     await assert.rejects(manager.asset("fixture", "2.0.0", "readme"));
     const api = `http://127.0.0.1:${(http.address() as { port: number }).port}`;
-    const headers = {};
+    const headers = { origin: api };
     const resource = (generation: string) => `${api}/api/plugins/fixture/files/1.0.0/${generation}/${randomUUID()}`;
     const original = resource(first.clientFiles!.generation);
     assert.equal((await fetch(`${original}/dist/plugin.css`, { headers: { origin: "http://evil.example" } })).status, 403);
@@ -97,9 +97,10 @@ test("上传与软件源安装解压到插件目录，同名替换保留启用�
     assert.equal((await manager.list()).length, 1);
     assert.equal(await (await fetch(`${api}/api/plugins/fixture/files/2.0.0/${updated.clientFiles!.generation}/${randomUUID()}/dist/plugin.css`, { headers })).text(), css);
     await assert.rejects(manager.source("fixture", "2.0.0", first.clientFiles!.generation), { code: "PLUGIN_NOT_FOUND" });
-    assert.equal((await fetch(`${api}/api/plugins`)).status, 200);
+    assert.equal((await fetch(`${api}/api/plugins`)).status, 403);
+    assert.equal((await fetch(`${api}/api/plugins`, { headers })).status, 200);
     assert.equal((await fetch(`${api}/api/plugins`, { headers: { ...headers, origin: "https://outside.example" } })).status, 403);
-    const upload = { "content-type": "application/octet-stream" };
+    const upload = { ...headers, "content-type": "application/octet-stream" };
     const archive = await archiveOf({ "package.json": JSON.stringify({ name: "canvas-plugin-upload-fixture", version: "1.0.0" }), "client.js": "export default {};" });
     assert.deepEqual(await (await fetch(`${api}/api/plugins/package/inspect`, { method: "POST", headers: upload, body: archive })).json(), { id: "upload-fixture", name: "canvas-plugin-upload-fixture", version: "1.0.0" });
     const installed = await (await fetch(`${api}/api/plugins/package`, { method: "POST", headers: upload, body: archive })).json();

@@ -27,7 +27,13 @@ export function ConfigChannels({ signal }: { signal: AbortSignal }) {
         });
     };
     const updateChannel = (channel: ModelChannel) => {
-        const next = { ...channel, groups: channel.groups.map((group) => ({ ...group, models: normalizeChannelModels(group.models) })) };
+        const changed = channels.find((item) => item.id === channel.id)?.baseUrl !== channel.baseUrl;
+        if (changed && channel.groups.some((group) => group.apiKey || group.hasApiKey)) {
+            toast.warning("服务地址已更改，请为各分组重新填写密钥。", workbenchMessageOptions.warning);
+        }
+        const next = { ...channel, groups: channel.groups.map((group) => ({
+            ...group, ...(changed && { apiKey: "", hasApiKey: false }), models: normalizeChannelModels(group.models),
+        })) };
         saveChannels(useConfigStore.getState().config.channels.map((item) => item.id === channel.id ? next : item));
     };
     const addChannel = () => {

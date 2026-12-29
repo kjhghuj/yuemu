@@ -50,7 +50,7 @@ export function createBrowserModels(): ModelAdapter {
             try { return await fetch(target, init); }
             catch (error) {
                 if (init?.signal?.aborted) throw error;
-                throw new Error(target === url ? "TEXT_NETWORK_FAILED" : "TEXT_PROXY_FAILED", { cause: error });
+                throw new Error("TEXT_NETWORK_FAILED", { cause: error });
             }
         },
         async generateImages({ call, images, ...request }, options) {

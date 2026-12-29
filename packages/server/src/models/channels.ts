@@ -9,7 +9,7 @@ export function publicChannels(channels: ModelChannel[]): ModelChannel[] {
 export async function saveChannels(storage: FsStorage, channels: ModelChannel[], clientId: string) {
     const previous = await storage.read<ModelChannel[]>("privateChannels", "channels");
     const value = channels.map((channel) => ({ ...channel, groups: channel.groups.map((group) => {
-        const saved = previous?.value?.find((item) => item.id === channel.id)?.groups.find((item) => item.id === group.id);
+        const saved = previous?.value?.find((item) => item.id === channel.id && item.baseUrl === channel.baseUrl)?.groups.find((item) => item.id === group.id);
         if (!group.apiKey && group.hasApiKey && !saved?.apiKey) throw new StorageError("STORAGE_INVALID");
         return { ...group, apiKey: group.apiKey || (group.hasApiKey ? saved!.apiKey : ""), hasApiKey: undefined };
     }) }));

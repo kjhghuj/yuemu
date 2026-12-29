@@ -191,7 +191,7 @@ export default {
 - capability 取 image、video、text、audio 之一，一个脚本只对应一种用途；用户在「设置 → 渠道」里把该脚本绑定到同用途的模型后才会被调用。
 - source 是脚本源码字符串，必须定义 async function main(params)；脚本在浏览器或本地服务中通过 new Function 执行，不能使用 import、require 和 Node 专有接口，只能用标准 JavaScript 和 params 提供的能力。
 - source 写在模板字符串里时，源码内不要出现反引号和 \${}；需要换行用 \\n 并注意转义，或改用普通字符串拼接。
-- 不要把密钥写进源码，密钥只从 params.apiKey 读取；请求用 utils 方法发送，会自动使用渠道代理和取消信号。
+- 不要把密钥写进源码，密钥只从 params.apiKey 读取；请求用 utils 方法发送，会自动使用当前环境的网络路径和取消信号。
 - 直接信任输入，不要为了容错堆叠大量分支；请求配置、请求体等多字段对象逐字段换行，嵌套内容分层缩进。
 - 失败时直接 throw new Error(...)，错误会由应用统一转成用户提示。
 

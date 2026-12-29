@@ -16,9 +16,18 @@ export function isPublicMediaUrl(source: string) {
     return host.includes(".") && !/(^|\.)(localhost|local|localdomain|internal|lan|test|invalid)\.?$/.test(host);
 }
 
-/**
- * 已有公开链接原样返回；仅上传不能被模型服务直接读取的本地素材。
- */
+export function objectStorageTarget(storage: ObjectStorageConfig, key: string) {
+    const target = new URL(storage.endpoint);
+    if (storage.forcePathStyle) {
+        target.pathname = target.pathname.replace(/\/$/, "") + "/" + encodeURIComponent(storage.bucket) + "/" + key;
+    } else {
+        target.hostname = storage.bucket + "." + target.hostname;
+        target.pathname = target.pathname.replace(/\/$/, "") + "/" + key;
+    }
+    return target;
+}
+
+/** 已有公开链接原样返回；仅上传不能被模型服务直接读取的本地素材。 */
 export async function uploadPublicMedia(source: string | Blob, storage: ObjectStorageConfig, toBlob: (source: string | Blob) => Promise<Blob>, mapUrl: (url: string) => string, signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (typeof source === "string" && isPublicMediaUrl(source)) return source;
@@ -33,13 +42,7 @@ export async function uploadPublicMedia(source: string | Blob, storage: ObjectSt
         const blob = await toBlob(source);
         const extension = blob.type === "audio/mpeg" ? "mp3" : mime.getExtension(blob.type);
         const key = "references/" + nanoid() + (extension ? "." + extension : "");
-        const target = new URL(storage.endpoint);
-        if (storage.forcePathStyle) {
-            target.pathname = target.pathname.replace(/\/$/, "") + "/" + encodeURIComponent(storage.bucket) + "/" + key;
-        } else {
-            target.hostname = storage.bucket + "." + target.hostname;
-            target.pathname = target.pathname.replace(/\/$/, "") + "/" + key;
-        }
+        const target = objectStorageTarget(storage, key);
         const client = new AwsClient({
             accessKeyId: storage.accessKeyId,
             secretAccessKey: storage.secretAccessKey,
