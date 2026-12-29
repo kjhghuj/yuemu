@@ -57,13 +57,20 @@ function localPluginsManifest(): Plugin {
     };
 }
 
-// 悦目助手只发布界面使用的图标，避免把本机插件、赞助渠道和其他公共目录内容带到站点。
-function yumuIcons(): Plugin {
+// 托管模型不执行浏览器调用脚本。公共目录也只发布界面实际使用的图标。
+function yumuAssets(): Plugin {
     const files = ["logo.svg", "icons/LICENSE-lobe-icons.txt",
         ...["claude", "gemini", "openai", "grok", "suno", "deepseek", "glm"].map(name => `icons/${name}.svg`)];
     const assets = new Map(files.map(file => [file, readFileSync(resolve(workbenchDir, "public", file))]));
     return {
-        name: "yumu-icons",
+        name: "yumu-assets",
+        enforce: "pre",
+        resolveId(id) {
+            if (id === "@infinite-canvas/model-runtime/call-scripts/builtin") return "\0managed-scripts";
+        },
+        load(id) {
+            if (id === "\0managed-scripts") return "export const builtinCallScripts = []";
+        },
         configureServer(server) {
             server.middlewares.use((req, res, next) => {
                 const file = req.url?.split("?")[0].slice(1) ?? "";
@@ -93,7 +100,7 @@ export function workbenchViteConfig(rootUrl: URL, product: "cli" | "yumu" = "cli
             preTransformRequests: false,
             fs: { deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", "**/backend/**", "**/CHANGELOG.md", "**/apps/docs/**"] },
         },
-        plugins: [react(), hosted ? yumuIcons() : localPluginsManifest()],
+        plugins: [react(), hosted ? yumuAssets() : localPluginsManifest()],
         resolve: {
             dedupe: ["react", "react-dom"],
             alias: {
@@ -104,6 +111,7 @@ export function workbenchViteConfig(rootUrl: URL, product: "cli" | "yumu" = "cli
         },
         define: {
             __APP_VERSION__: JSON.stringify(localVersion),
+            __YUMU_HOSTED__: JSON.stringify(hosted),
             // 工作区日志含服务端运维信息，悦目助手两个入口都不打包。
             __APP_RELEASES__: JSON.stringify(hosted ? [] : parseChangelog(readFileSync(resolve(workbenchDir, "../../CHANGELOG.md"), "utf8"))),
             __YUMU_MOCK__: JSON.stringify(hosted && process.env.VITE_YUMU_API_BASE === "mock"),

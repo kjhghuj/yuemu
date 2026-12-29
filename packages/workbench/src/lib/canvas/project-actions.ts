@@ -11,11 +11,13 @@ function deleteProject(projectId: string) {
     store.beginProjectDeletion([projectId]);
     const deletion = (async () => {
         try {
-            const [{ stopAgentMessage }, { useAgentChatStore }] = await Promise.all([
-                import("@workbench/services/api/agent-chat"),
-                import("@workbench/stores/use-agent-chat-store"),
-            ]);
-            await stopAgentMessage([projectId]);
+            // 删除项目只需停止现有会话，不加载浏览器模型客户端。
+            const { useAgentChatStore } = await import("@workbench/stores/use-agent-chat-store");
+            const run = useAgentChatStore.getState().run;
+            if (run?.projectId === projectId) {
+                run.controller.abort();
+                await run.done;
+            }
             await useAgentChatStore.getState().flush(projectId);
             await useAgentChatStore.getState().deleteProjectThreads([projectId]);
             await store.deleteProjects([projectId]);

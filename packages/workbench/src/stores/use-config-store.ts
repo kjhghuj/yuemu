@@ -52,13 +52,13 @@ export type AiConfig = {
 
 export const CONFIG_STORE_KEY = "infinite-canvas-v1:ai_config_store";
 const GROUP_MODEL_SEPARATOR = "::";
-const OPENAI_BASE_URL = "https://api.openai.com";
+const hosted = typeof __YUMU_HOSTED__ !== "undefined" && __YUMU_HOSTED__;
 export const LOCAL_PROXY_PACKAGE = "@basketikun/canvas-proxy";
 export const DEFAULT_LOCAL_PROXY_URL = "http://127.0.0.1:23210";
 
 export const defaultConfig: AiConfig = {
     channelMode: "local",
-    baseUrl: OPENAI_BASE_URL,
+    baseUrl: hosted ? "" : "https://api.openai.com",
     apiKey: "",
     channels: [{ id: "default", name: "默认渠道", baseUrl: "", groups: [] }],
     model: "",
@@ -287,7 +287,7 @@ export async function loadChannelConfig() {
     const saved = await channels.load();
     const initial = saved === null ? await channels.save(defaultConfig.channels) : saved;
     useConfigStore.setState((state) => ({ config: withChannels(state.config, initial.map(createModelChannel)) }));
-    if (!channels.managed) void importChannelFromUrl();
+    if (!hosted && !channels.managed) void importChannelFromUrl();
 }
 
 /** 地址栏带 baseUrl 与 apiKey 时补齐渠道与分组，读取后立即从地址栏移除；模型由渠道设置面板自动拉取。 */

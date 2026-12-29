@@ -28,13 +28,6 @@ export function createChatSubmission(projectId: string, prompt: string, images?:
     };
 }
 
-export async function stopAgentMessage(projectIds: readonly string[]) {
-    const run = useAgentChatStore.getState().run;
-    if (!run || !projectIds.includes(run.projectId)) return;
-    run.controller.abort();
-    await run.done;
-}
-
 export async function sendAgentMessage(projectId: string, prompt: string, options: AgentMessageOptions = {}) {
     const agent = useAgentStore.getState();
     const context = agent.canvasContext;
