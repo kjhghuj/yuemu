@@ -47,7 +47,7 @@ export function createBrowserModels(): ModelAdapter {
     return observeModels({
         async fetchText(config, protocol, url, init) {
             const target = network.url(url);
-            try { return await fetch(target, init); }
+            try { return await fetch(target, { ...init, redirect: "error" }); }
             catch (error) {
                 if (init?.signal?.aborted) throw error;
                 throw new Error("TEXT_NETWORK_FAILED", { cause: error });

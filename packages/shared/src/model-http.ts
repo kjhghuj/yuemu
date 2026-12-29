@@ -6,7 +6,6 @@ export const modelErrorMessages = {
     MODEL_LIST_AUTH: "无法获取模型列表，请检查分组密钥和访问权限。",
     MODEL_LIST_LIMITED: "获取模型列表的请求过于频繁或额度不足，请稍后重试。",
     MODEL_LIST_CONNECTION: "无法连接模型服务，请检查渠道地址和网络后重试。",
-    MODEL_PROXY: "无法连接转发服务，请检查网络连接。",
     MODEL_LIST_FAILED: "暂时无法获取模型列表，请检查渠道地址和列表格式后重试。",
     MODEL_CONFIG_MISSING: "所选模型的配置已不可用，请检查渠道、密钥和调用方式后重试。",
     MODEL_REFERENCE_MISSING: "无法读取参考素材，请重新选择素材后重试。",

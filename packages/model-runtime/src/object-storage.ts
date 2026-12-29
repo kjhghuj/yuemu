@@ -58,6 +58,7 @@ export async function uploadPublicMedia(source: string | Blob, storage: ObjectSt
         });
         const response = await fetch(mapUrl(signed.url), {
             method: "PUT",
+            redirect: "error",
             headers: signed.headers,
             body,
             signal,

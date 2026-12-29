@@ -123,7 +123,7 @@ async function main(params) {
 
 | 方法 | 用法 |
 | --- | --- |
-| `utils.http.post(path, body, options)` | 自动加 `Authorization: Bearer <apiKey>`，相对路径拼接到 `baseUrl` 并补 `/v1`，返回响应内容；`options` 支持 `headers`、`params`、`responseType` |
+| `utils.http.post(path, body, options)` | 仅向与 `baseUrl` 同源的地址自动加 `Authorization: Bearer <apiKey>`。相对路径补 `/v1`。支持 `headers`、`params`、`responseType` |
 | `utils.http.get(path, options)` | 同上，GET 请求 |
 | `utils.http.url(path)` | 生成带 `/v1` 的完整地址；`baseUrl` 已以 `/v1` 结尾时不重复追加 |
 | `utils.request(options)` | 自行设置鉴权：`{ method, url, headers, data, params, responseType, timeout }`；相对地址不加 `/v1` |
@@ -137,6 +137,8 @@ async function main(params) {
 | `utils.markdownImages(text)` | 提取 Markdown 中的图片链接 |
 | `utils.markdownLinks(text)` | 提取 Markdown 中的普通链接 |
 | `utils.runTextAgent(protocol, settings)` | 仅文本用途，画布聊天时使用，见下文 |
+
+自动鉴权要求协议、主机和端口一致。下载其他站点的素材时不要手动附加渠道密钥。模型列表、流式调用、带 `x-api-key` 或 `x-goog-api-key` 的请求以及对象存储上传均需使用直链。
 
 ## 返回值
 
@@ -314,7 +316,7 @@ async function main(params) {
 
 ## 调试
 
-- 安装「调用统计」插件并开启「记录请求与返回内容」，在调用详情的「实际请求」中查看脚本发给服务的地址、请求头、请求体和返回内容，密钥已打码。
+- 安装「调用统计」插件并开启「记录请求与返回内容」，可在「实际请求」里查看地址、请求头、请求体和返回内容。记录会遮盖常见的密钥字段和链接签名。分享前请检查自由文本及自定义字段中是否含有私密信息。
 - 纯 Web 模式的 `console.log` 输出在浏览器开发者工具中，本地模式输出在启动服务的终端中。
 - 纯 Web 直连报 `Network Error` 多半是服务不允许跨域，可改用 CLI 本地版。
 

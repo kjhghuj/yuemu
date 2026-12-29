@@ -45,8 +45,6 @@ export type ScriptHost = {
     toDataUrl: (source: string | Blob) => Promise<string>;
     toPublicUrl: (source: string | Blob) => Promise<string>;
     runTextAgent?: (protocol: string, settings?: Record<string, unknown>) => Promise<unknown>;
-    /** 请求地址是否经过本地代理，用于提示代理无法连接。 */
-    proxied?: (url: string) => boolean;
 };
 
 export function buildModelApiUrl(baseUrl: string, path: string) {
@@ -60,7 +58,7 @@ function pluginHeaders(extra?: Record<string, string>, hasJsonBody = false): Rec
     return { ...headers, ...extra };
 }
 
-const secretName = /authorization|api-key|apikey|token|secret|^key$/i;
+const secretName = /authorization|api[-_]?key|token|secret|password|cookie|signature|credential|accesskeyid|^key$|^sig$/i;
 
 function kilobytes(bytes: number) {
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -71,26 +69,31 @@ function traceValue(value: unknown): unknown {
     if (typeof value === "string") {
         const dataUrl = value.match(/^data:([^;,]*)[;,]/);
         if (dataUrl) return `[${dataUrl[1] || "数据"}，${kilobytes(value.length * 0.75)}]`;
+        if (/^https?:\/\//i.test(value) && URL.canParse(value)) return traceUrl(value);
         return value.length > 1000 && /^[A-Za-z0-9+/=_-]+$/.test(value) ? `[base64 数据，${kilobytes(value.length * 0.75)}]` : value;
     }
     if (typeof Blob !== "undefined" && value instanceof Blob) return `[文件 ${value.type || "未知类型"}，${kilobytes(value.size)}]`;
     if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return `[二进制数据，${kilobytes(value.byteLength)}]`;
     if (typeof FormData !== "undefined" && value instanceof FormData) {
         // 表单按字段名展开成普通对象，同名字段（如多张参考图）合并为数组。
-        const fields: Record<string, unknown> = {};
+        const fields: Record<string, unknown> = Object.create(null);
         for (const [name, item] of value.entries()) {
-            const traced = traceValue(item);
+            const traced = secretName.test(name) ? "***" : traceValue(item);
             fields[name] = name in fields ? [fields[name], traced].flat() : traced;
         }
         return fields;
     }
     if (Array.isArray(value)) return value.map(traceValue);
-    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, traceValue(item)]));
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => {
+        const tokenCount = typeof item === "number" && /tokens$/i.test(name);
+        return [name, !tokenCount && secretName.test(name) ? "***" : traceValue(item)];
+    }));
     return value;
 }
 
 function traceUrl(url: string) {
     const parsed = new URL(url);
+    parsed.username = parsed.password = parsed.hash = "";
     for (const name of [...parsed.searchParams.keys()]) if (secretName.test(name)) parsed.searchParams.set(name, "***");
     return parsed.toString();
 }
@@ -100,6 +103,13 @@ function traceHeaders(headers: unknown) {
 }
 
 async function traceRequest(request: AxiosRequestConfig, onUpstream: RequestOptions["onUpstream"]) {
+    const sensitive = Object.keys(request.headers ?? {}).filter(name => secretName.test(name));
+    // 普通 Bearer 下载可跳转到 CDN，跨源时移除鉴权。自定义密钥头不交给浏览器自动转发。
+    if (sensitive.length) request.sensitiveHeaders = [...(request.sensitiveHeaders ?? []), ...sensitive];
+    if (sensitive.some(name => name.toLowerCase() !== "authorization")) {
+        request.adapter = "fetch";
+        request.fetchOptions = { ...request.fetchOptions, redirect: "error" };
+    }
     if (!onUpstream) return axios.request(request);
     const entry: ModelCallUpstream = { method: (request.method || "get").toUpperCase(), url: traceUrl(axios.getUri(request)), headers: traceHeaders(request.headers), body: traceValue(request.data) };
     let response: AxiosResponse;
@@ -114,20 +124,18 @@ async function traceRequest(request: AxiosRequestConfig, onUpstream: RequestOpti
     return response;
 }
 
-function pluginUrl(config: ModelExecutionConfig, path: string, host: ScriptHost) {
-    if (/^https?:/i.test(path)) return host.mapUrl(path);
-    return host.mapUrl(buildModelApiUrl(config.baseUrl, path.startsWith("/") ? path : `/${path}`));
-}
-
 function createPluginHttp(config: ModelExecutionConfig, host: ScriptHost, options?: RequestOptions): PluginHttp {
+    const endpoint = (path: string) => /^https?:/i.test(path) ? path : buildModelApiUrl(config.baseUrl, path.startsWith("/") ? path : `/${path}`);
     const run = async (method: "get" | "post", path: string, body: unknown, opts?: PluginHttpOptions) => {
+        const url = endpoint(path);
+        const sameOrigin = new URL(url).origin === new URL(config.baseUrl).origin;
         const isForm = typeof FormData !== "undefined" && body instanceof FormData;
         const response = await traceRequest({
             method,
-            url: pluginUrl(config, path, host),
+            url: host.mapUrl(url),
             data: method === "post" ? body : undefined,
             params: opts?.params,
-            headers: pluginHeaders({ Authorization: `Bearer ${config.apiKey}`, ...opts?.headers }, method === "post" && !isForm && body !== undefined),
+            headers: pluginHeaders({ ...(sameOrigin && { Authorization: `Bearer ${config.apiKey}` }), ...opts?.headers }, method === "post" && !isForm && body !== undefined),
             responseType: opts?.responseType === "blob" ? "arraybuffer" : opts?.responseType || "json",
             signal: options?.signal,
         }, options?.onUpstream);
@@ -135,7 +143,7 @@ function createPluginHttp(config: ModelExecutionConfig, host: ScriptHost, option
         return opts?.responseType === "blob" && !(response.data instanceof Blob) ? new Blob([response.data], { type: response.headers["content-type"] as string }) : response.data;
     };
     return {
-        url: (path) => pluginUrl(config, path, host),
+        url: (path) => host.mapUrl(endpoint(path)),
         post: (path, body, opts) => run("post", path, body, opts),
         get: (path, opts) => run("get", path, undefined, opts),
     };
@@ -159,7 +167,7 @@ async function streamModelEvents(config: ModelExecutionConfig, host: ScriptHost,
     const entry: ModelCallUpstream = { method: "POST", url: traceUrl(host.mapUrl(url)), headers: traceHeaders(headers), body: traceValue(options.data) };
     let response: Response;
     try {
-        response = await fetch(host.mapUrl(url), { method: "POST", headers, body: JSON.stringify(options.data), signal });
+        response = await fetch(host.mapUrl(url), { method: "POST", headers, body: JSON.stringify(options.data), redirect: "error", signal });
     } catch (error) {
         onUpstream?.({ ...entry, error: error instanceof Error ? error.message : String(error) });
         throw error;

@@ -3,13 +3,14 @@ import type { ModelListFormat } from "@infinite-canvas/shared/channels";
 import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
 import { buildModelApiUrl } from "./script.js";
 
-export async function fetchChannelModels(baseUrl: string, apiKey: string, format: ModelListFormat, mapUrl: (url: string) => string, signal?: AbortSignal): Promise<string[]> {
+export async function fetchChannelModels(baseUrl: string, apiKey: string, format: ModelListFormat, signal?: AbortSignal): Promise<string[]> {
     const base = baseUrl.replace(/\/+$/, "");
     const root = /\/v1(?:beta)?$/i.test(base) ? base : `${base}/v1beta`;
     const endpoint = format === "gemini" ? `${root}/models` : buildModelApiUrl(baseUrl, "/models");
-    const url = mapUrl(endpoint);
     try {
-        const response = await axios.get(url, {
+        const response = await axios.get(endpoint, {
+            adapter: "fetch",
+            fetchOptions: { redirect: "error" },
             headers: format === "gemini" ? { "x-goog-api-key": apiKey, "Content-Type": "application/json" } : { Authorization: `Bearer ${apiKey}` },
             signal,
         });
@@ -24,7 +25,7 @@ export async function fetchChannelModels(baseUrl: string, apiKey: string, format
             console.warn("[channels] model list request failed", { status, code: error.code });
             if (status === 401 || status === 403 || error.response?.data?.error?.code === "invalid_api_key") throw new ModelExecutionError("MODEL_LIST_AUTH");
             if (status === 429) throw new ModelExecutionError("MODEL_LIST_LIMITED");
-            if (!error.response) throw new ModelExecutionError(url !== endpoint ? "MODEL_PROXY" : "MODEL_LIST_CONNECTION");
+            if (!error.response) throw new ModelExecutionError("MODEL_LIST_CONNECTION");
         }
         throw new ModelExecutionError("MODEL_LIST_FAILED");
     }

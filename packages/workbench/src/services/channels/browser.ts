@@ -1,5 +1,4 @@
 import { appDatabase } from "@workbench/utils/indexed-db";
-import { network } from "@workbench/services/network/runtime";
 import localforage from "localforage";
 import { fetchChannelModels } from "@infinite-canvas/model-runtime/channels";
 
@@ -14,6 +13,6 @@ export function createBrowserChannels(): ChannelAdapter {
             await store.setItem("channels", channels);
             return channels;
         },
-        listModels: (channel, group, format, signal) => fetchChannelModels(channel.baseUrl, group.apiKey, format, network.url, signal),
+        listModels: (channel, group, format, signal) => fetchChannelModels(channel.baseUrl, group.apiKey, format, signal),
     };
 }

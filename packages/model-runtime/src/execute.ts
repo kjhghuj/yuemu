@@ -42,9 +42,8 @@ function isAbort(error: unknown) {
 }
 
 /** 尽量展示上游原始报错：服务错误说明 > 纯文本响应 > 请求失败原因；都拿不到时才用错误码的固定文案。 */
-export function toModelError(error: unknown, proxied?: ScriptHost["proxied"]) {
+export function toModelError(error: unknown) {
     if (error instanceof ModelExecutionError || isAbort(error)) return error;
-    if (axios.isAxiosError(error) && !error.response && error.code === "ERR_NETWORK" && error.config?.url && proxied?.(error.config.url)) return new ModelExecutionError("MODEL_PROXY");
     const response = axios.isAxiosError(error) ? error.response : error instanceof Error ? error.cause as { status?: number; data?: unknown } | undefined : undefined;
     const status = response?.status;
     const networkCode = axios.isAxiosError(error) ? error.code : undefined;
@@ -96,7 +95,7 @@ export async function executeModel<A extends ModelAction>(run: ModelRun & { acti
         if (action === "video-query" && axios.isAxiosError(error) && error.response?.status === 200 && error.response.data?.error) {
             return { status: "failed", message: getModelErrorMessage(error.response.data) } as ModelResults[A];
         }
-        throw toModelError(error, host.proxied);
+        throw toModelError(error);
     }
     signal?.throwIfAborted();
     return await normalizeResult(action, result, run, host) as ModelResults[A];
