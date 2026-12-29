@@ -6,12 +6,21 @@ import { ApiError, api, getToken, useAuthStore, type VideoExport, type VideoOutp
 import { downloadOutput, saveBlob } from "../lib/outputs";
 
 type Phase =
+    | { kind: "select" }
     | { kind: "checking" }
     | { kind: "browser"; stage: string; fraction: number }
     | { kind: "server"; taskId: string; status: "queued" | "running" }
     | { kind: "choice"; reason: string }
     | { kind: "failed"; message: string }
     | { kind: "done"; mode: "browser" | "server" };
+
+// 与成片服务的 _output_canvas 一致，按短边缩放并取最近的偶数像素。
+function exportSize(ratio: string, resolution: string) {
+    const [x, y] = ratio.split(":").map(Number);
+    const edge = parseInt(resolution, 10);
+    const pixels = (side: number) => 2 * Math.round(edge * side / (2 * Math.min(x, y)));
+    return { width: pixels(x), height: pixels(y) };
+}
 
 const savedKey = (owner: string, outputId: string) => `yumu-export:${owner}:${outputId}`;
 
@@ -67,19 +76,23 @@ export function DedupDialog({ output, onClose }: { output: VideoOutput; onClose:
     const owner = useAuthStore((state) => state.user?.id) ?? "";
     const session = useRef({ token, owner });
     const abortRef = useRef<AbortController | null>(null);
-    const [phase, setPhase] = useState<Phase>({ kind: "checking" });
+    const [phase, setPhase] = useState<Phase>({ kind: "select" });
+    const [resolution, setResolution] = useState(output.resolution);
     const [mode, setMode] = useState<"auto" | "server">("auto");
     const [attempt, setAttempt] = useState(0);
     const [busy, setBusy] = useState(false);
-    const filename = `悦目电商视频-${output.output_id}-去重.mp4`;
+    const variantId = `${output.output_id}:${resolution}`;
+    const targetResolution = resolution === output.resolution ? undefined : resolution;
+    const filename = `悦目电商视频-${output.output_id}-去重-${resolution}.mp4`;
 
     useEffect(() => useAuthStore.subscribe((state, previous) => {
         if (state.user?.id === previous.user?.id) return;
         abortRef.current?.abort();
-        setPhase({ kind: "choice", reason: "登录状态已变化，本次本地去重已取消。" });
-    }), []);
+        onClose();
+    }), [onClose]);
 
     useEffect(() => {
+        if (!attempt) return;
         const controller = new AbortController();
         abortRef.current = controller;
         let active = true;
@@ -88,6 +101,11 @@ export function DedupDialog({ output, onClose }: { output: VideoOutput; onClose:
         const stillValid = () => active && !controller.signal.aborted && getToken() === expectedToken
             && (useAuthStore.getState().user?.id ?? "") === expectedOwner;
         const runServer = async (initial: VideoExport) => {
+            if ((initial.resolution ?? output.resolution) !== resolution) {
+                setSavedTask(expectedOwner, variantId, null);
+                setPhase({ kind: "failed", message: "服务器返回的分辨率与所选规格不符，请更新服务后重试。" });
+                return;
+            }
             let current = initial;
             setPhase(current.status === "ready" ? { kind: "checking" } : { kind: "server", taskId: current.task_id, status: current.status === "queued" ? "queued" : "running" });
             while (current.status === "queued" || current.status === "running") {
@@ -100,7 +118,7 @@ export function DedupDialog({ output, onClose }: { output: VideoOutput; onClose:
                 }
             }
             if (current.status === "failed") {
-                setSavedTask(expectedOwner, output.output_id, null);
+                setSavedTask(expectedOwner, variantId, null);
                 if (stillValid()) setPhase({ kind: "failed", message: current.error || "服务器处理失败，请重试或下载原视频。" });
                 return;
             }
@@ -113,7 +131,7 @@ export function DedupDialog({ output, onClose }: { output: VideoOutput; onClose:
             try {
                 setPhase({ kind: "checking" });
                 if (mode === "auto") {
-                    const saved = savedTask(expectedOwner, output.output_id);
+                    const saved = savedTask(expectedOwner, variantId);
                     if (saved) {
                         serverTouched = true;
                         try {
@@ -123,17 +141,17 @@ export function DedupDialog({ output, onClose }: { output: VideoOutput; onClose:
                                 await runServer(task);
                                 return;
                             }
-                            setSavedTask(expectedOwner, output.output_id, null);
+                            setSavedTask(expectedOwner, variantId, null);
                         } catch (error) {
-                            if (error instanceof ApiError && error.status === 404) setSavedTask(expectedOwner, output.output_id, null);
+                            if (error instanceof ApiError && error.status === 404) setSavedTask(expectedOwner, variantId, null);
                             else throw error;
                         }
                     }
                 } else {
                     serverTouched = true;
-                    const task = await api.startOutputVariant(output.output_id);
+                    const task = await api.startOutputVariant(output.output_id, targetResolution);
                     if (!stillValid()) return;
-                    setSavedTask(expectedOwner, output.output_id, task.task_id);
+                    setSavedTask(expectedOwner, variantId, task.task_id);
                     await runServer(task);
                     return;
                 }
@@ -145,8 +163,9 @@ export function DedupDialog({ output, onClose }: { output: VideoOutput; onClose:
                 if (!response.ok) throw new Error("原片读取失败");
                 const blob = await response.blob();
                 if (!stillValid()) return;
-                const { deduplicateInBrowser, DedupUnsupportedError } = await import("../lib/dedup-browser");
-                const result = await deduplicateInBrowser(blob, controller.signal, (progress) => {
+                const { deduplicateInBrowser } = await import("../lib/dedup-browser");
+                const size = targetResolution ? exportSize(output.ratio, targetResolution) : undefined;
+                const result = await deduplicateInBrowser(blob, size, controller.signal, (progress) => {
                     if (stillValid()) setPhase({ kind: "browser", ...progress });
                 });
                 if (!stillValid()) return;
@@ -171,13 +190,13 @@ export function DedupDialog({ output, onClose }: { output: VideoOutput; onClose:
             active = false;
             controller.abort();
         };
-    }, [attempt, filename, mode, output.output_id]);
+    }, [attempt, filename, mode, output.output_id, output.ratio, output.resolution, resolution, targetResolution, variantId]);
 
     const chooseServer = () => {
         setMode("server");
         setAttempt((value) => value + 1);
     };
-    const chooseRetry = () => {
+    const startDownload = () => {
         setMode("auto");
         setAttempt((value) => value + 1);
     };
@@ -193,11 +212,32 @@ export function DedupDialog({ output, onClose }: { output: VideoOutput; onClose:
 
     return (
         <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-            <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
-                <DialogTitle>去重副本</DialogTitle>
-                <DialogDescription>优先在当前设备生成，不占用服务器排队；原片不会被修改。</DialogDescription>
+            <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+                <DialogTitle>去重下载{phase.kind !== "select" && " · " + resolution.toUpperCase()}</DialogTitle>
+                <DialogDescription>原片 {output.resolution.toUpperCase()} · {output.ratio}，优先在当前设备处理，原片保持不变。</DialogDescription>
                 <div className="mt-1 flex flex-col gap-4">
-                    {phase.kind === "checking" ? (
+                    {phase.kind === "select" ? (
+                        <>
+                            <fieldset>
+                                <legend className="mb-2 text-sm font-medium">输出分辨率</legend>
+                                <div className="grid grid-cols-3 gap-2">
+                                    {["480p", "720p", "1080p"].map(value => {
+                                        const { width, height } = exportSize(output.ratio, value);
+                                        return <label key={value} className="cursor-pointer rounded-lg border py-3 text-center has-checked:border-foreground has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring">
+                                            <input type="radio" className="sr-only" name="resolution" value={value} checked={resolution === value} onChange={() => setResolution(value)} />
+                                            <span className="block text-sm font-semibold">{value.toUpperCase()}</span>
+                                            <span className="text-xs tabular-nums text-muted-foreground">{width}×{height}</span>
+                                        </label>;
+                                    })}
+                                </div>
+                            </fieldset>
+                            {parseInt(resolution, 10) > parseInt(output.resolution, 10) && <p className="text-xs text-muted-foreground">放大画面不会增加原片细节。</p>}
+                            <div className="flex justify-end gap-2">
+                                <Button type="button" variant="ghost" onClick={onClose}>取消</Button>
+                                <Button type="button" onClick={startDownload}><Download />开始去重下载</Button>
+                            </div>
+                        </>
+                    ) : phase.kind === "checking" ? (
                         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />正在准备去重处理…</p>
                     ) : phase.kind === "browser" ? (
                         <div className="flex flex-col gap-2">
@@ -210,7 +250,7 @@ export function DedupDialog({ output, onClose }: { output: VideoOutput; onClose:
                     ) : phase.kind === "server" ? (
                         <div className="flex flex-col gap-2">
                             <p role="status" className="flex items-center gap-2 text-sm"><LoaderCircle className="size-4 animate-spin" />{phase.status === "queued" ? "服务器排队中…" : "服务器正在生成去重副本…"}</p>
-                            <p className="text-xs text-muted-foreground">任务已提交。关闭窗口后服务器仍会继续处理，稍后再次点击「去重下载」可查看结果。</p>
+                            <p className="text-xs text-muted-foreground">关闭窗口后服务器仍会继续处理，稍后选择相同分辨率下载即可继续查看。</p>
                         </div>
                     ) : phase.kind === "choice" ? (
                         <div className="flex flex-col gap-3">
@@ -235,9 +275,15 @@ export function DedupDialog({ output, onClose }: { output: VideoOutput; onClose:
                             <p role="status" className="rounded-lg border border-border bg-muted/50 p-3 text-sm">去重视频已生成并开始下载。</p>
                             <div className="flex flex-wrap gap-2">
                                 <Button type="button" size="sm" onClick={onClose}>关闭</Button>
-                                <Button type="button" size="sm" variant="ghost" onClick={chooseRetry}>再次下载</Button>
+                                <Button type="button" size="sm" variant="ghost" onClick={startDownload}>再次下载</Button>
                             </div>
                         </div>
+                    )}
+                    {(phase.kind === "done" || phase.kind === "choice" || phase.kind === "failed") && (
+                        <Button type="button" size="sm" variant="ghost" className="self-start" disabled={busy} onClick={() => {
+                            setAttempt(0);
+                            setPhase({ kind: "select" });
+                        }}>重新选择分辨率</Button>
                     )}
                     {(phase.kind === "checking" || phase.kind === "browser") ? (
                         <div><Button type="button" size="sm" variant="outline" onClick={onClose}>取消并关闭</Button></div>

@@ -30,6 +30,7 @@ function unsupported(message: string): never {
 
 export async function deduplicateInBrowser(
     blob: Blob,
+    size: { width: number; height: number } | undefined,
     signal: AbortSignal,
     onProgress: (progress: DedupProgress) => void,
 ): Promise<Blob> {
@@ -45,8 +46,8 @@ export async function deduplicateInBrowser(
         const videoTrack = await input.getPrimaryVideoTrack();
         if (!videoTrack) unsupported("原片没有可读取的视频轨");
         if (!(await videoTrack.canDecode())) unsupported("当前设备无法解码原片视频");
-        const width = await videoTrack.getDisplayWidth();
-        const height = await videoTrack.getDisplayHeight();
+        const width = size?.width ?? await videoTrack.getDisplayWidth();
+        const height = size?.height ?? await videoTrack.getDisplayHeight();
         const stats = await videoTrack.computePacketStats();
         const frames = stats.packetCount;
         if (!Number.isFinite(stats.averagePacketRate) || Math.abs(stats.averagePacketRate - FPS) > 0.05) {
