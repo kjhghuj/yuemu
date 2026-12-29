@@ -12,7 +12,7 @@ exec 9>.deploy.lock
 flock 9
 check_main() {
   local head
-  head=$(curl -fsS https://api.github.com/repos/kjhghuj/yuemu/git/ref/heads/main | jq -er '.object.sha')
+  head=$(curl -fsS -H 'Cache-Control: no-cache' https://api.github.com/repos/kjhghuj/yuemu/git/ref/heads/main | jq -er '.object.sha')
   [[ $head =~ ^[a-f0-9]{40}$ ]]
   if [[ $head != "$revision" ]]; then
     echo "main 已变化，跳过旧提交 $revision"
