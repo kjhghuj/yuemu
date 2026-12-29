@@ -31,7 +31,7 @@ export function mountPlugins(app: Express, manager: PluginManager) {
     router.get("/:id/assets/:kind", async (req, res) => { res.json(await manager.asset(req.params.id, z.string().parse(req.query.version), z.enum(["icon", "readme"]).parse(req.params.kind), z.string().regex(/^[a-f0-9]+$/).optional().parse(req.query.generation))); });
     router.get("/:id/files/:version/:generation/:instance/*path", async (req, res) => {
         res.set({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
-        z.string().uuid().parse(req.params.instance);
+        z.guid().parse(req.params.instance);
         const file = z.array(z.string()).parse(req.params.path).join("/");
         const target = await manager.readClientFile(req.params.id, req.params.version, z.string().regex(/^[a-f0-9]+$/).parse(req.params.generation), file);
         res.sendFile(target, { cacheControl: false, dotfiles: "allow" });

@@ -13,7 +13,7 @@ import { channelWrites, useConfigStore, type AiConfig } from "@workbench/stores/
 import type { ReferenceImage } from "@workbench/types/image";
 
 export type PluginVideoOwner = Omit<PluginTaskTarget, "page">;
-const tokenSchema = z.string().uuid();
+const tokenSchema = z.guid();
 const localVideoAsset = z.object({ collection: z.literal("media"), key: z.string().min(1), mimeType: z.string().min(1) }).strict();
 
 function verifiedLocalTask(task: ModelTask, id: string, target: PluginTaskTarget) {
