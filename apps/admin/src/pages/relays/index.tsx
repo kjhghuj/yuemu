@@ -167,6 +167,7 @@ export default function RelaysPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                     <label className="mr-auto flex items-center gap-2 text-sm"><Switch checked={row.enabled} onCheckedChange={(enabled) => patch({ enabled })} />启用渠道</label>
+                    <span className="text-xs text-muted-foreground">保存后默认按采购价加价 20%，保留手动售价和停用设置。</span>
                     <Button variant="outline" onClick={() => void run(updateModels)}><RefreshCw />更新模型</Button>
                     <Button onClick={() => void run(async () => {
                         if (!row.enabled && active.includes(row.id) && !await confirmAction({

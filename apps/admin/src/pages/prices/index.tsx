@@ -58,7 +58,7 @@ export default function PricesPage() {
     }, "价格已保存", () => { setDraft({}); reload(); });
 
     return (
-        <AdminPage title="价格管理" description="同一公共模型跨渠道共用售价。按秒计费时，时长向上取整。">
+        <AdminPage title="价格管理" description="平台售价默认按采购价加价 20%，四舍五入到分。同一公共模型跨渠道共用售价。按秒计费时，时长向上取整。">
             <ListState data={data} failed={failed} onRetry={reload}>
                 <Panel className="space-y-5 p-3 sm:p-5">
                     <div className="max-w-lg [overflow-wrap:anywhere]">
@@ -125,7 +125,7 @@ export default function PricesPage() {
                         ))}</TableBody>
                     </Table>
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-                        <p className="min-w-0 flex-1 basis-72 text-xs leading-relaxed text-muted-foreground">单位为元/{label}，请输入正数，最多两位小数。清空后保存将停用该档，仅允许预览提示词。恢复自动后，须等下次同步取得有效售价才能下单。</p>
+                        <p className="min-w-0 flex-1 basis-72 text-xs leading-relaxed text-muted-foreground">单位为元/{label}，请输入正数，最多两位小数。清空后保存将停用该档。恢复自动并保存后，按已启用渠道的采购价立即计算。缺少正采购价或渠道间价格不一致时，请手动定价。</p>
                         {changed && <Button variant="outline" disabled={busy} onClick={() => setDraft({})}>撤销修改</Button>}
                         <Button className="w-full sm:w-auto" disabled={busy || !valid || !changed} onClick={() => void save()}>保存价格</Button>
                     </div>

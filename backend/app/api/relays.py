@@ -12,7 +12,7 @@ from app.admin.access import Admin, audit
 from app.api.errors import ApiError
 from app.auth.session import CurrentUser
 from app.config import DEVELOPMENT
-from app.billing.prices import price_book, specs
+from app.billing.prices import price_book, specs, update_automatic_prices
 from app.billing.savorheart import (
     SYNC_KEY, fetch_prices, match_price, options, pricing_url, sync_prices, tier_rates, uses_savor_pricing,
 )
@@ -320,6 +320,9 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
         item["revision"] = uuid4().hex if changed or not old.get("revision") else old["revision"]
     database.merge(SystemSetting(key="relay:" + code, value=value))
     database.flush()
+    rows[code] = value
+    affected = {m.get("public_id") for channel in (saved, value) for m in channel["models"]}
+    update_automatic_prices(database, rows.values(), affected)
     stop_pending(database, code)
     audit(database, admin, "保存模型渠道", code)
     database.commit()

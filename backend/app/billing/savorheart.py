@@ -1,4 +1,4 @@
-"""赏心公开价按分组倍率折算为分，售价在舍入前加价 20%。"""
+"""赏心公开价按分组倍率折算采购价，售价使用平台统一加价规则。"""
 import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.api.errors import ApiError
-from app.billing.prices import specs
+from app.billing.prices import automatic_price, specs
 from app.database.models import PriceRule, SystemSetting
 from app.jobs.policy import lock_catalog, read_setting
 from app.providers.endpoint import ChannelError, public_stream, validate_public_url
@@ -102,7 +102,7 @@ def options(item, unit, resolutions=()):
                 continue
             exact = {k: v * Decimal(str(ratio)) for k, v in rates.items()}
             costs = {k: int((v * 100).to_integral_value(rounding=ROUND_HALF_UP)) for k, v in exact.items()}
-            prices = {k: int((v * 120).to_integral_value(rounding=ROUND_HALF_UP)) for k, v in exact.items()}
+            prices = {k: automatic_price(cost) for k, cost in costs.items()}
             if min(prices.values()) > 0:
                 yield dict(model=item["model"], variant=variant["name"], group=group, ratio=ratio,
                            rates=rates, costs=costs, prices=prices)

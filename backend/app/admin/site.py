@@ -10,7 +10,7 @@ from app.api.errors import ApiError
 from app.api.wallet import ProductResponse
 from app.database.models import PriceRule, RechargeProduct, SystemSetting
 from app.database.session import DatabaseSession
-from app.billing.prices import specs
+from app.billing.prices import automatic_prices, specs
 from app.jobs.policy import lock_catalog
 from app.api.relays import catalog
 
@@ -106,12 +106,16 @@ def save_prices(body: PriceInput, database: DatabaseSession, admin: Admin) -> li
     if len(models) != 1:
         raise ApiError(422, "INVALID_PRICES", "请按公共模型分别保存价格。")
     model = models.pop()
-    units = {m["unit"] for row in catalog(database).values() for m in row["models"] if m.get("public_id") == model}
+    channels = catalog(database).values()
+    units = {m["unit"] for row in channels for m in row["models"] if m.get("public_id") == model}
     if units != {body.unit} or len(prices) != len(body.prices) or not prices.keys() <= set(specs(body.unit)):
         raise ApiError(422, "INVALID_PRICES", "模型或计费规格已变更，请刷新后再保存。")
+    defaults = automatic_prices(channels, {model})
     for price in body.prices:
         if (price.mode == "manual") != (price.unit_price_fen is not None):
             raise ApiError(422, "INVALID_PRICES", "仅手动定价可填写售价，且金额必须为正数。")
+        if price.mode == "auto":
+            price.unit_price_fen = defaults.get((model, price.resolution))
         values = price.model_dump()
         database.execute(insert(PriceRule).values(**values).on_conflict_do_update(
             index_elements=["model_id", "resolution"],
