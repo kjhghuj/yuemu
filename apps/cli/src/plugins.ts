@@ -1,8 +1,9 @@
+import { createInterface } from "node:readline/promises";
 import npa from "npm-package-arg";
 import { VERSION } from "@infinite-canvas/server/config";
 import { PluginManager } from "@infinite-canvas/server/plugins/manager";
 import { FsStorage } from "@infinite-canvas/server/storage/fs-storage";
-import { getPluginErrorMessage } from "@infinite-canvas/shared/plugins";
+import { getPluginErrorMessage, pluginInstallWarning, pluginRegistrySchema, resolvePluginInstall } from "@infinite-canvas/shared/plugins";
 
 /**
  * 停止本地工作台后管理插件；工作区目录独占由既有存储锁负责。
@@ -11,13 +12,30 @@ export async function runPluginCommand(args: string[], directory: string, regist
     const storage = await FsStorage.open(directory);
     const manager = new PluginManager(storage);
     try {
-        if (registry) await manager.configure({ registry });
         const [command, value] = args;
         if (command === "add" || command === "update") {
+            if (!process.stdin.isTTY || !process.stdout.isTTY) {
+                console.error("插件安装和更新需要在交互式终端中确认，请在终端或工作台插件设置中操作。");
+                process.exitCode = 1;
+                return;
+            }
             if (!value) throw new Error("PLUGIN_SPEC_REQUIRED");
             const spec = npa(value);
             if (!spec.name) throw new Error("PLUGIN_SPEC_REQUIRED");
-            const record = await manager.install({ name: spec.name, version: spec.rawSpec === "*" ? "latest" : spec.rawSpec, host: VERSION });
+            const config = registry ? pluginRegistrySchema.parse({ registry }) : undefined;
+            const index = await manager.index(spec.name, config?.registry);
+            const selected = resolvePluginInstall(index, spec.name, spec.rawSpec, VERSION);
+            const current = (await manager.list()).find(item => item.package.name === spec.name);
+            console.log(pluginInstallWarning(selected, selected.tarball, current?.package.version));
+            const prompt = createInterface({ input: process.stdin, output: process.stdout });
+            try {
+                const answer = await prompt.question(`信任并${current ? "更新" : "安装"}此插件？[y/N] `);
+                if (answer.trim().toLowerCase() !== "y") return;
+            } finally {
+                prompt.close();
+            }
+            if (config) await manager.configure(config);
+            const record = await manager.install(selected);
             console.log(`已安装 ${record.package.infiniteCanvas.name} (${record.package.name}@${record.package.version})`);
         } else if (command === "remove" && value) {
             await manager.remove(value);

@@ -33,19 +33,19 @@ Please include:
 
 ### Canvas node plugins
 
-The canvas supports third-party node plugins loaded from a remote URL. By
-design, an installed plugin's code runs directly inside the web app with full
-access to the page, including locally stored data such as AI API keys. This is
-an intentional trade-off for extensibility, and the installer shows a warning
-before installing. Therefore:
+Third-party plugins run in the page without a sandbox. They can read and
+modify workspace data, use credentials available to the page and send data
+over the network. The workbench and CLI ask for confirmation before installing
+or updating a package. Check the package name, version and source each time.
+Files placed directly in the local plugin directory are discovered separately
+and start disabled by default.
 
 - Only install plugins from sources you trust.
-- Reports that a *malicious plugin* can access page data or API keys are **out
-  of scope** — that is the documented behavior of the trust model.
-- Reports **in scope** include: the app loading/executing plugin code without
-  the install confirmation, a plugin escaping its declared node type to break
-  core app integrity in ways not implied by "runs in the page", or the plugin
-  source cache being writable by an unrelated origin.
+- A trusted plugin using its documented page permissions is **out of scope**.
+- Please report **in-scope** issues such as an installer running a package
+  before confirmation, installing content different from the approved package,
+  a plugin escaping its declared node type to break core app integrity beyond
+  its documented permissions, or an unrelated origin writing to the source cache.
 
 Examples of in-scope reports:
 

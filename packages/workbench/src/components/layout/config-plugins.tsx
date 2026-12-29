@@ -8,7 +8,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { ArrowLeft, ChevronRight, Copy, Download, Puzzle, RefreshCw, Settings2, Trash2, Upload } from "lucide-react";
-import { DEFAULT_PLUGIN_REGISTRY, PLUGIN_PACKAGE_MAX_BYTES, pluginDisplayVersion, getPluginErrorMessage, PluginError, pluginErrorMessages, type InstalledPlugin } from "@infinite-canvas/shared/plugins";
+import { DEFAULT_PLUGIN_REGISTRY, PLUGIN_PACKAGE_MAX_BYTES, pluginDisplayVersion, getPluginErrorMessage, PluginError, pluginErrorMessages, readPluginBytes, type InstalledPlugin } from "@infinite-canvas/shared/plugins";
 import { installPlugin, installPluginPackage, refreshPlugins, reloadDevelopmentPlugin, setPluginEnabled, uninstallPlugin } from "@workbench/lib/plugins/manager";
 import { plugins as adapter } from "@workbench/services/plugins/runtime";
 import { network } from "@workbench/services/network/runtime";
@@ -59,15 +59,16 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
         finally { if (!signal.aborted) setBusy((current) => { if (current[id] !== sequence) return current; const next = { ...current }; delete next[id]; return next; }); }
     };
     const install = () => run("install", async () => {
-        const response = await fetch(network.url(spec));
-        if (!response.ok) throw new PluginError("PLUGIN_DOWNLOAD_FAILED");
-        await installPluginPackage(new Uint8Array(await response.arrayBuffer()));
+        const url = new URL(spec.trim());
+        if (!["http:", "https:"].includes(url.protocol)) throw new PluginError("PLUGIN_DOWNLOAD_FAILED");
+        const response = await fetch(network.url(url.href), { signal });
+        await installPluginPackage(await readPluginBytes(response), url.href, signal);
         if (!signal.aborted) setSpec("");
     }, "插件已安装");
     const uploadPackage = (file: File) => {
         if (file.size > PLUGIN_PACKAGE_MAX_BYTES) { setError(pluginErrorMessages.PLUGIN_PACKAGE_TOO_LARGE); return; }
         void run("install", async () => {
-            await installPluginPackage(new Uint8Array(await file.arrayBuffer()));
+            await installPluginPackage(new Uint8Array(await file.arrayBuffer()), `本地文件 ${file.name}`, signal);
         }, "插件已安装");
     };
     const setEnabled = (record: InstalledPlugin, enabled: boolean) => void run(record.package.infiniteCanvas.id, () => setPluginEnabled(record, enabled), enabled ? "已保存启用设置" : "已保存停用设置");
@@ -83,7 +84,7 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
             {!detail && pluginTabs(id).length ? <Button variant="ghost" size="sm" onClick={() => { setSelectedId(id); setActiveTab(pluginTabs(id)[0].entry.id); setError(null); }}><Settings2 className="size-4" />设置</Button> : null}
             {import.meta.env.DEV && record.local ? <Button variant="ghost" size="icon-sm" aria-label="重新加载" title="重新加载" disabled={Boolean(busy[id])} onClick={() => void run(id, () => reloadDevelopmentPlugin(record), "插件已重新加载")}><RefreshCw className="size-4" /></Button> : null}
             {!detail && !record.local ? <>
-                {record.uploaded || record.package.version === "local" ? null : <Button variant="ghost" size="icon-sm" aria-label="更新" title="更新" disabled={Boolean(busy[id])} onClick={() => void run(id, () => installPlugin({ name: record.package.name, version: "latest" }), "插件已更新")}><RefreshCw className="size-4" /></Button>}
+                {record.uploaded || record.package.version === "local" ? null : <Button variant="ghost" size="icon-sm" aria-label="更新" title="更新" disabled={Boolean(busy[id])} onClick={() => void run(id, () => installPlugin({ name: record.package.name, version: "latest" }, signal), "插件已更新")}><RefreshCw className="size-4" /></Button>}
                 <AlertDialog><AlertDialogTrigger asChild><Button variant="ghost" size="icon-sm" className="text-destructive" aria-label="卸载" title="卸载" disabled={Boolean(busy[id])}><Trash2 className="size-4" /></Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>卸载插件？</AlertDialogTitle><AlertDialogDescription>已生成的内容会保留。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction onClick={() => void run(id, () => uninstallPlugin(id), "插件已卸载")}>卸载</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
             </> : null}
         </div>;
@@ -172,9 +173,9 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
                 event.target.value = "";
                 if (file) uploadPackage(file);
             }} />
-            <Button variant="outline" title="支持 .tgz 插件文件，最大 30 MB" disabled={Boolean(busy.install)} onClick={() => uploadInput.current?.click()}><Upload className="size-4" />上传插件包</Button>
+            <Button variant="outline" title="压缩包及单文件各限 30 MiB，解压总量限 100 MiB，最多 2000 个条目" disabled={Boolean(busy.install)} onClick={() => uploadInput.current?.click()}><Upload className="size-4" />上传插件包</Button>
         </div>
-                <PluginMarket key={sourceRevision} />
+                <PluginMarket key={sourceRevision} signal={signal} />
             </TabsContent>
         </Tabs>
     </div>;

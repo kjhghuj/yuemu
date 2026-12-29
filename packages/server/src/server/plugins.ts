@@ -10,7 +10,7 @@ export function mountPlugins(app: Express, manager: PluginManager) {
     router.get("/", async (_req, res) => { res.json(await manager.list()); });
     router.get("/local-directory", async (_req, res) => { res.json(await manager.localDirectoryPath()); });
     router.get("/config", async (_req, res) => { res.json(await manager.config()); });
-    router.get("/index", async (_req, res) => { res.json(await manager.index()); });
+    router.get("/index", async (req, res) => { res.json(await manager.index(z.string().min(1).optional().parse(req.query.name))); });
     router.put("/config", async (req, res) => { await manager.configure(pluginRegistrySchema.parse(req.body)); res.json(null); });
     router.post("/install", async (req, res) => {
         res.json(await manager.install(pluginInstallSchema.parse(req.body), requestSignal(res)));
@@ -40,7 +40,7 @@ export function mountPlugins(app: Express, manager: PluginManager) {
         logger.error("插件请求失败", { error });
         const tooLarge = (error as { type?: string } | null)?.type === "entity.too.large";
         const code = error instanceof PluginError ? error.code : tooLarge ? "PLUGIN_PACKAGE_TOO_LARGE" : "PLUGIN_OPERATION_FAILED";
-        res.status(tooLarge ? 413 : code === "PLUGIN_NOT_FOUND" ? 404 : 400).json({ code });
+        res.status(code === "PLUGIN_PACKAGE_TOO_LARGE" ? 413 : code === "PLUGIN_NOT_FOUND" ? 404 : 400).json({ code });
     });
     app.use("/api/plugins", router);
 }

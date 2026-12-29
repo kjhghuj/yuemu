@@ -9,6 +9,7 @@ import type { PluginScope } from "@infinite-canvas/plugin-sdk/scope";
 import { CanvasMcpBridge } from "@workbench/components/agent/canvas-mcp-bridge";
 import { AgentPanel } from "@workbench/components/agent/agent-panel";
 import { AppConfigModal } from "@workbench/components/layout/app-config-modal";
+import { ConfirmationDialog } from "@workbench/components/ui/confirmation-dialog";
 import { AppSidebar } from "@workbench/components/layout/app-sidebar";
 import { AppTopBar } from "@workbench/components/layout/app-top-bar";
 import { AppTopNav } from "@workbench/components/layout/app-top-nav";
@@ -115,6 +116,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             </div>
             {createPortal(children, pageRoot)}
             <StorageNotice>{(noticeOpen) => <AppConfigModal noticeOpen={noticeOpen} />}</StorageNotice>
+            <ConfirmationDialog />
             <CanvasMcpBridge />
             <AgentPanel />
         </div>

@@ -10,11 +10,11 @@ import { once } from "node:events";
 import { packTar } from "modern-tar";
 import { FsStorage } from "../storage/fs-storage.js";
 import { PluginManager } from "./manager.js";
-import { PLUGIN_PACKAGE_MAX_BYTES, createPluginPackage } from "@infinite-canvas/shared/plugins";
+import { PLUGIN_PACKAGE_MAX_BYTES, createPluginPackage, resolvePluginInstall } from "@infinite-canvas/shared/plugins";
 import { createCanvasHttpApp } from "../server/http.js";
 import { CanvasSession } from "../canvas/session.js";
 
-const archiveOf = async (files: Record<string, string>) => gzipSync(await packTar(Object.entries(files).map(([name, body]) => ({ header: { name: `package/${name}`, size: Buffer.byteLength(body), type: "file" as const }, body }))));
+const archiveOf = async (files: Record<string, string>) => gzipSync(await packTar(Object.entries(files).map(([name, body]) => ({ header: { name: `package/${name}`, size: Buffer.byteLength(body), mtime: new Date(0), type: "file" as const }, body }))));
 
 test("目录约定生成插件身份：入口、图标与说明按固定文件名查找，id 取包名", () => {
     const pkg = createPluginPackage({ name: "@acme/canvas-plugin-fixture", version: "1.0.0" }, (file) => ["dist/client.js", "icon.svg", "README.md"].includes(file));
@@ -74,7 +74,9 @@ test("上传与软件源安装解压到插件目录，同名替换保留启用�
     });
     origin = `http://127.0.0.1:${(registry.address() as { port: number }).port}`;
     await manager.configure({ registry: `${origin}/index.json` });
-    const first = await manager.install({ name: "canvas-plugin-fixture", version: "latest", host: "1.0.0" });
+    const select = async () => resolvePluginInstall(await manager.index("canvas-plugin-fixture"), "canvas-plugin-fixture", "latest", "1.0.0");
+    const selected = await select();
+    const first = await manager.install(selected);
     assert.deepEqual([first.package.infiniteCanvas.id, first.enabled, first.package.description], ["fixture", true, "测试"]);
     assert.equal(await manager.source("fixture", "1.0.0"), "export default {};");
     assert.equal(await manager.asset("fixture", "1.0.0", "readme"), "# 插件教程");
@@ -90,9 +92,10 @@ test("上传与软件源安装解压到插件目录，同名替换保留启用�
     assert.equal(await stylesheet.text(), css);
     for (const privateFile of ["package.json", "secret.txt", "dist/client.js.files.json"]) assert.equal((await fetch(`${original}/${privateFile}`, { headers })).status, 404);
     await manager.enable("fixture", false);
-    version = "2.0.0";
     css = ".fixture { color: blue }";
-    const updated = await manager.install({ name: "canvas-plugin-fixture", version: "latest", host: "1.0.0" });
+    await assert.rejects(manager.install(selected), { code: "PLUGIN_PACKAGE_CHANGED" });
+    version = "2.0.0";
+    const updated = await manager.install(await select());
     assert.equal(updated.enabled, false);
     assert.equal((await manager.list()).length, 1);
     assert.equal(await (await fetch(`${api}/api/plugins/fixture/files/2.0.0/${updated.clientFiles!.generation}/${randomUUID()}/dist/plugin.css`, { headers })).text(), css);
@@ -112,6 +115,10 @@ test("上传与软件源安装解压到插件目录，同名替换保留启用�
     assert.deepEqual([broken.status, await broken.json()], [400, { code: "PLUGIN_PACKAGE_INVALID" }]);
     const large = await fetch(`${api}/api/plugins/package`, { method: "POST", headers: upload, body: new Uint8Array(PLUGIN_PACKAGE_MAX_BYTES + 1) });
     assert.deepEqual([large.status, await large.json()], [413, { code: "PLUGIN_PACKAGE_TOO_LARGE" }]);
+    const many = await archiveOf(Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [String(i), ""])));
+    const excess = await fetch(`${api}/api/plugins/package`, { method: "POST", headers: upload, body: many });
+    assert.deepEqual([excess.status, await excess.json()], [413, { code: "PLUGIN_PACKAGE_TOO_LARGE" }]);
+    assert.equal(await manager.source("upload-fixture", "1.0.0"), "export default {};");
     await manager.remove("fixture");
     await assert.rejects(manager.readClientFile("fixture", "2.0.0", updated.clientFiles!.generation, "dist/plugin.css"), { code: "PLUGIN_NOT_FOUND" });
     assert.equal(await readFile(path.join(directory, "workspace", "plugins", "upload-fixture", "client.js"), "utf8"), "export default {};");

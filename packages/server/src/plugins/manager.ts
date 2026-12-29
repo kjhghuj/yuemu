@@ -1,10 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { gunzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
 import { unpackTar } from "modern-tar";
 import npa from "npm-package-arg";
-import { createPluginPackage, fetchPluginIndex, fetchPluginTarball, pluginArchiveFiles, pluginIdFromName, pluginMetaSchema, readPluginArchive, readPluginClientFiles, DEFAULT_PLUGIN_REGISTRY, PLUGIN_PACKAGE_MAX_BYTES, PluginError, pluginRegistrySchema, type InstalledPlugin, type PluginAdapter, type PluginInstall, type PluginPackageInfo, type PluginRegistryConfig } from "@infinite-canvas/shared/plugins";
+import {
+    createPluginPackage, fetchPluginIndex, fetchPluginTarball, pluginArchiveFiles, pluginIdFromName,
+    pluginMetaSchema, pluginTarOptions, readPluginArchive, readPluginClientFiles, DEFAULT_PLUGIN_REGISTRY,
+    PLUGIN_PACKAGE_MAX_BYTES, PLUGIN_TAR_MAX_BYTES, PluginError, pluginRegistrySchema,
+    type InstalledPlugin, type PluginAdapter, type PluginInstall, type PluginPackageInfo, type PluginRegistryConfig,
+} from "@infinite-canvas/shared/plugins";
 import type { FsStorage } from "../storage/fs-storage.js";
 import { readDiskJson } from "../storage/records.js";
 import { logger } from "../utils/logger.js";
@@ -23,9 +29,18 @@ async function fetchResource(url: string, signal?: AbortSignal) {
     return response;
 }
 
-function unpackFiles(bytes: Uint8Array) {
+const decompress = promisify(gunzip);
+
+async function unpackFiles(bytes: Uint8Array) {
     if (bytes.byteLength > PLUGIN_PACKAGE_MAX_BYTES) throw new PluginError("PLUGIN_PACKAGE_TOO_LARGE");
-    return Promise.resolve().then(() => unpackTar(gunzipSync(bytes))).then(pluginArchiveFiles, (error) => { throw new PluginError("PLUGIN_PACKAGE_INVALID", { cause: error }); });
+    try {
+        const tar = await decompress(bytes, { maxOutputLength: PLUGIN_TAR_MAX_BYTES });
+        return pluginArchiveFiles(await unpackTar(tar, pluginTarOptions()));
+    } catch (error) {
+        if (error instanceof PluginError) throw error;
+        if ((error as NodeJS.ErrnoException)?.code === "ERR_BUFFER_TOO_LARGE") throw new PluginError("PLUGIN_PACKAGE_TOO_LARGE");
+        throw new PluginError("PLUGIN_PACKAGE_INVALID", { cause: error });
+    }
 }
 
 /**
@@ -103,7 +118,14 @@ export class PluginManager implements PluginAdapter {
         return records.filter((record) => record !== null).map((record) => this.skipThirdPartyPlugins && !this.recoveryAllowed.has(record.package.infiniteCanvas.id) ? { ...record, startupSkipped: true } : record);
     }
 
-    async index() { return fetchPluginIndex(fetchResource, (await this.state()).config.registry, this.controller.signal); }
+    private async registryFor(name?: string, override?: string) {
+        const state = await this.state();
+        return (name && state.installs[pluginIdFromName(name)]?.registry) || override || state.config.registry;
+    }
+
+    async index(name?: string, override?: string) {
+        return fetchPluginIndex(fetchResource, await this.registryFor(name, override), this.controller.signal);
+    }
 
     async config() { return { ...(await this.state()).config, skipThirdPartyPlugins: this.skipThirdPartyPlugins }; }
 
@@ -153,12 +175,12 @@ export class PluginManager implements PluginAdapter {
         const spec = npa.resolve(request.name, request.version);
         if (!spec.registry || spec.name !== request.name || !["version", "range", "tag"].includes(spec.type)) throw new PluginError("PLUGIN_INVALID");
         const cancellation = signal ? AbortSignal.any([this.controller.signal, signal]) : this.controller.signal;
-        const state = await this.state();
-        const registry = state.installs[pluginIdFromName(request.name)]?.registry || state.config.registry;
+        const registry = await this.registryFor(request.name);
         try {
-            const { bytes } = await fetchPluginTarball(fetchResource, registry, request, cancellation);
+            const bytes = await fetchPluginTarball(fetchResource, registry, request, cancellation);
             const files = await unpackFiles(bytes);
-            if (readPluginArchive(files).name !== request.name) throw new PluginError("PLUGIN_INVALID");
+            const pkg = readPluginArchive(files);
+            if (pkg.name !== request.name || pkg.version !== request.version) throw new PluginError("PLUGIN_PACKAGE_CHANGED");
             return await this.installFiles(files, registry, false, cancellation);
         } catch (error) {
             if (cancellation.aborted) throw cancellation.reason;

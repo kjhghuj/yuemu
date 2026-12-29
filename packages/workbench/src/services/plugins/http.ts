@@ -15,7 +15,7 @@ export function createHttpPlugins(): PluginAdapter {
     return {
         list: () => request(""),
         config: () => request("/config"),
-        index: () => request("/index"),
+        index: (name) => request(name ? `/index?name=${encodeURIComponent(name)}` : "/index"),
         localDirectory: () => request("/local-directory"),
         configure: (config) => request("/config", json("PUT", config)),
         install: (spec, signal) => request("/install", json("POST", spec, signal)),

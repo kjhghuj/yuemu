@@ -1,6 +1,10 @@
 import { unpackTar } from "modern-tar";
 import mime from "mime";
-import { PLUGIN_PACKAGE_MAX_BYTES, assertPluginConflicts, type InstalledPlugin, readPluginClientFiles, DEFAULT_PLUGIN_REGISTRY, PluginError, fetchPluginIndex, fetchPluginTarball, pluginArchiveFiles, readPluginArchive, pluginRegistrySchema, type PluginAdapter, type PluginInstall, type PluginPackageInfo, type PluginRegistryConfig } from "@infinite-canvas/shared/plugins";
+import {
+    PLUGIN_PACKAGE_MAX_BYTES, PLUGIN_TAR_MAX_BYTES, assertPluginConflicts, readPluginClientFiles, DEFAULT_PLUGIN_REGISTRY,
+    PluginError, fetchPluginIndex, fetchPluginTarball, pluginArchiveFiles, pluginTarOptions, readPluginArchive, readPluginBytes,
+    pluginRegistrySchema, type InstalledPlugin, type PluginAdapter, type PluginInstall, type PluginPackageInfo, type PluginRegistryConfig,
+} from "@infinite-canvas/shared/plugins";
 import { storage } from "@workbench/services/storage/runtime";
 import { network } from "@workbench/services/network/runtime";
 
@@ -34,6 +38,8 @@ export function createBrowserPlugins(): PluginAdapter {
         }
     };
     const config = async () => (await collection.getItem<PluginRegistryConfig>("config")) ?? { registry: DEFAULT_PLUGIN_REGISTRY };
+    const registryFor = async (name?: string) =>
+        (name && (await records()).find((item) => item.package.name === name)?.registry) || (await config()).registry;
     const fetchResource = async (url: string, signal?: AbortSignal) => {
         const response = await fetch(network.url(url), { signal });
         if (!response.ok) throw new PluginError("PLUGIN_DOWNLOAD_FAILED");
@@ -41,19 +47,21 @@ export function createBrowserPlugins(): PluginAdapter {
     };
     const readArchive = async (bytes: Uint8Array, signal?: AbortSignal) => {
         signal?.throwIfAborted();
+        if (bytes.byteLength > PLUGIN_PACKAGE_MAX_BYTES) throw new PluginError("PLUGIN_PACKAGE_TOO_LARGE");
         let files: Map<string, Uint8Array>;
         try {
-            const tar = await new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
-            files = pluginArchiveFiles(await unpackTar(tar));
+            const stream = new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream("gzip"));
+            const tar = await readPluginBytes(new Response(stream), PLUGIN_TAR_MAX_BYTES);
+            files = pluginArchiveFiles(await unpackTar(tar, pluginTarOptions()));
         } catch (error) {
             throw error instanceof PluginError ? error : new PluginError("PLUGIN_PACKAGE_INVALID", { cause: error });
         }
         signal?.throwIfAborted();
         return { pkg: readPluginArchive(files), files };
     };
-    const archiveRecord = async (bytes: Uint8Array, registry: string, signal?: AbortSignal, expectedName?: string) => {
+    const archiveRecord = async (bytes: Uint8Array, registry: string, signal?: AbortSignal, expected?: PluginInstall) => {
         const { pkg, files: archive } = await readArchive(bytes, signal);
-        if (expectedName && pkg.name !== expectedName) throw new PluginError("PLUGIN_INVALID");
+        if (expected && (pkg.name !== expected.name || pkg.version !== expected.version)) throw new PluginError("PLUGIN_PACKAGE_CHANGED");
         const token = crypto.randomUUID();
         const record: BrowserPlugin = { package: pkg, registry, enabled: true, installedAt: new Date().toISOString(), sourceId: token, uploaded: registry === "" };
         const files = new Map<string, Blob>();
@@ -97,14 +105,13 @@ export function createBrowserPlugins(): PluginAdapter {
     return {
         list: records,
         config,
-        index: async () => fetchPluginIndex(fetchResource, (await config()).registry),
+        index: async (name) => fetchPluginIndex(fetchResource, await registryFor(name)),
         configure: (value) => write(async () => { await collection.setItem("config", pluginRegistrySchema.parse(value)); }),
         install: async (request: PluginInstall, signal) => {
             try {
-                const previous = (await records()).find((item) => item.package.name === request.name);
-                const registry = previous?.registry || (await config()).registry;
-                const { bytes } = await fetchPluginTarball(fetchResource, registry, request, signal);
-                const { record, files, source } = await archiveRecord(bytes, registry, signal, request.name);
+                const registry = await registryFor(request.name);
+                const bytes = await fetchPluginTarball(fetchResource, registry, request, signal);
+                const { record, files, source } = await archiveRecord(bytes, registry, signal, request);
                 return await commit(record, files, source, signal);
             } catch (error) {
                 if (signal?.aborted) throw error;
@@ -114,13 +121,11 @@ export function createBrowserPlugins(): PluginAdapter {
             }
         },
         inspectPackage: async (bytes: Uint8Array): Promise<PluginPackageInfo> => {
-            if (bytes.byteLength > PLUGIN_PACKAGE_MAX_BYTES) throw new PluginError("PLUGIN_PACKAGE_TOO_LARGE");
             const { pkg } = await readArchive(bytes);
             return { id: pkg.infiniteCanvas.id, name: pkg.name, version: pkg.version };
         },
         installPackage: async (bytes, signal) => {
             try {
-                if (bytes.byteLength > PLUGIN_PACKAGE_MAX_BYTES) throw new PluginError("PLUGIN_PACKAGE_TOO_LARGE");
                 const { record, files, source } = await archiveRecord(bytes, "", signal);
                 return await commit(record, files, source, signal);
             } catch (error) {

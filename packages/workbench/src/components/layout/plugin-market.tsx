@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Puzzle } from "lucide-react";
-import { getPluginErrorMessage, selectPluginVersion, type PluginIndex } from "@infinite-canvas/shared/plugins";
+import { getPluginErrorMessage, PluginError, selectPluginVersion, type PluginIndex } from "@infinite-canvas/shared/plugins";
 import { APP_VERSION } from "@workbench/constant/env";
 import { installPlugin } from "@workbench/lib/plugins/manager";
 import { plugins as adapter } from "@workbench/services/plugins/runtime";
 import { usePluginStore } from "@workbench/stores/use-plugin-store";
 
 /** 当前下载源发布的插件列表；更换下载源后由调用方换 key 重新加载。 */
-export function PluginMarket() {
+export function PluginMarket({ signal }: { signal: AbortSignal }) {
     const installed = usePluginStore((state) => state.plugins);
     const [index, setIndex] = useState<PluginIndex>();
     const [busy, setBusy] = useState<string>();
@@ -22,8 +22,12 @@ export function PluginMarket() {
     const install = async (name: string) => {
         setBusy(name);
         setError(undefined);
-        try { await installPlugin({ name, version: "latest" }); toast.success("插件已安装"); }
-        catch (reason) { setError(getPluginErrorMessage(reason)); }
+        try {
+            await installPlugin({ name, version: "latest" }, signal);
+            if (!signal.aborted) toast.success("插件已安装");
+        } catch (reason) {
+            if (!signal.aborted && !(reason instanceof PluginError && reason.code === "PLUGIN_INACTIVE")) setError(getPluginErrorMessage(reason));
+        }
         finally { setBusy(undefined); }
     };
     return <div className="space-y-3">

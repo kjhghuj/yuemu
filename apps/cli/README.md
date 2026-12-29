@@ -61,6 +61,8 @@ infinite-canvas plugin disable <插件ID> --data-dir ~/Canvas
 infinite-canvas plugin remove <插件ID> --data-dir ~/Canvas
 ```
 
-软件源按工作区保存，也可通过 `add --registry <地址>` 设置。命令行和管理页面共用安装器，插件解压到工作区 `plugins/<插件id>/`。关闭占用工作区的服务后使用命令行；运行中使用页面中的插件管理。
+软件源按工作区保存，也可通过 `add --registry <地址>` 设置。命令行和管理页面共用安装器，插件解压到工作区 `plugins/<插件id>/`。关闭占用工作区的服务后使用命令行，运行中使用页面中的插件管理。
+
+插件没有沙箱。执行 `plugin add` 或 `plugin update` 时，请检查包名、版本、下载源与权限提示，在交互式终端输入 `y` 确认。回车取消，非交互模式拒绝安装。压缩包和单个文件各限 30 MiB，解压总量限 100 MiB，最多 2000 个条目。取消或超限会保留原安装。
 
 包必须包含预构建入口 `dist/client.js`（或根目录 `client.js`），插件 id 取包名。安装不执行生命周期脚本，client/host 配对版本，本地能力使用原有认证。官方示例和 SDK 尚未发布公共 npm；包格式与发布准备见 [插件开发文档](../docs/content/docs/development/plugin-development.mdx)。

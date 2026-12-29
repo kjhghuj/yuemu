@@ -14,7 +14,8 @@ import { defineCommand, type CanvasNodeContext, type CanvasPluginHost, type Plug
 import type { CanvasDocument, CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
 import type { NodeInfoRecord } from "../src/pages/canvas/hooks/use-node-info";
 import type { OpenNodePanel } from "../src/pages/canvas/hooks/use-plugin-host";
-import { PLUGIN_PACKAGE_MAX_BYTES, getPluginErrorMessage, PluginError, pluginErrorMessages, pluginPackageSchema, type InstalledPlugin, type PluginPackage } from "@infinite-canvas/shared/plugins";
+import { PLUGIN_PACKAGE_MAX_BYTES, PLUGIN_TAR_MAX_BYTES, getPluginErrorMessage, PluginError, pluginErrorMessages, pluginPackageSchema, pluginTarOptions, readPluginBytes, resolvePluginInstall, type InstalledPlugin, type PluginPackage } from "@infinite-canvas/shared/plugins";
+import { useConfirmationQueue } from "../src/services/confirmation";
 import { createMemoryCollection, createMemoryStorage, createMemoryWorkspaceConfig } from "./helpers/storage";
 import { initializeWorkspaceConfig } from "../src/services/workspace-config/runtime";
 import { initializeStorage } from "../src/services/storage/runtime";
@@ -520,6 +521,33 @@ test("跨项目操作不能写回；订阅自动清理，模型响应不能跨�
     assert.equal(other.getSnapshot().revision, 0);
 });
 
+function nextPluginPrompt() {
+    return new Promise<ReturnType<typeof useConfirmationQueue.getState>[number]>(resolve => {
+        const stop = useConfirmationQueue.subscribe(([item]) => {
+            if (!item) return;
+            stop();
+            resolve(item);
+        });
+    });
+}
+
+test("插件下载按响应流累计大小，归档在分配内容前检查单文件与条目数", async () => {
+    assert.equal(PLUGIN_TAR_MAX_BYTES, 100 * 1024 * 1024);
+    let cancelled = false;
+    const response = new Response(new ReadableStream({
+        pull(controller) { controller.enqueue(new Uint8Array(2)); },
+        cancel() { cancelled = true; },
+    }), { headers: { "content-length": "1" } });
+    const tooLarge = { code: "PLUGIN_PACKAGE_TOO_LARGE" };
+    await assert.rejects(readPluginBytes(response, 3), tooLarge);
+    assert.equal(cancelled, true);
+    const { filter } = pluginTarOptions();
+    for (let i = 0; i < 2000; i++) assert.ok(filter({ size: 0 }));
+    assert.throws(() => filter({ size: 0 }), tooLarge);
+    assert.ok(pluginTarOptions().filter({ size: 30 * 1024 * 1024 }));
+    assert.throws(() => pluginTarOptions().filter({ size: 30 * 1024 * 1024 + 1 }), tooLarge);
+});
+
 test("浏览器从 npm 解析版本、验证包与完整性；失败保留原安装", async (t) => {
     assert.equal(pluginPackageSchema.safeParse({ ...pkg, infiniteCanvas: { ...pkg.infiniteCanvas, id: "plugin-manager" } }).success, false);
     const metadata = { ...pkg, infiniteCanvas: { ...pkg.infiniteCanvas, icon: "icon.svg", readme: "GUIDE.md" } };
@@ -531,14 +559,16 @@ test("浏览器从 npm 解析版本、验证包与完整性；失败保留原安
     let integrity = `sha512-${createHash("sha512").update(tar).digest("base64")}`;
     t.mock.method(globalThis, "fetch", async (url: string) => url.endsWith("test.tgz") ? new Response(tar) : Response.json({ version: 1, plugins: [{ name: pkg.name, title: "测试", versions: { "1.0.0": { tarball: "test.tgz", integrity, host: ">=1.0.0", pluginApi: 3 } } }] }));
     await adapter.configure({ registry: "https://registry.example/index.json" });
-    await adapter.install({ name: pkg.name, version: "^1", host: "1.0.0" });
+    const selected = resolvePluginInstall(await adapter.index(pkg.name), pkg.name, "^1", "1.0.0");
+    await adapter.install(selected);
     assert.equal(await adapter.source("test", "1.0.0"), source);
     await assert.rejects(adapter.source("test", "2.0.0"));
     assert.equal(await adapter.asset("test", "1.0.0", "readme"), guide);
     assert.equal(await adapter.asset("test", "1.0.0", "icon"), `data:image/svg+xml;base64,${Buffer.from(icon).toString("base64")}`);
     await assert.rejects(adapter.asset("test", "2.0.0", "readme"));
     integrity = "sha512-invalid";
-    await assert.rejects(adapter.install({ name: pkg.name, version: "latest", host: "1.0.0" }));
+    await assert.rejects(adapter.install(selected), { code: "PLUGIN_PACKAGE_CHANGED" });
+    await assert.rejects(adapter.install(resolvePluginInstall(await adapter.index(pkg.name), pkg.name, "latest", "1.0.0")), { code: "PLUGIN_INVALID" });
     assert.equal((await adapter.list()).find((item) => item.package.name === pkg.name)?.package.version, "1.0.0");
     await adapter.enable("test", false);
     assert.equal((await adapter.list()).find((item) => item.package.name === pkg.name)?.enabled, false);
@@ -578,13 +608,34 @@ test("上传插件包按清单识别同 ID 替换，保留启停选择且不写�
     }).map(([name, body]) => ({ header: { name, size: Buffer.byteLength(body), type: "file" as const }, body }))));
     t.mock.method(URL, "createObjectURL", () => `data:text/javascript;base64,${Buffer.from("export default {};").toString("base64")}#${Math.random()}`);
     t.after(async () => { await uninstallPlugin("upload-manager").catch(() => {}); await refreshPlugins(); });
-    const first = await installPluginPackage(await archive("1.0.0"));
+    const initial = nextPluginPrompt();
+    const installing = installPluginPackage(await archive("1.0.0"), "本地文件 upload.tgz");
+    const warning = await initial;
+    assert.match(warning.description, /完整页面权限.*工作区数据.*已保存凭据/);
+    assert.match(warning.description, /upload\.tgz/);
+    assert.equal((await adapter.list()).some(item => item.package.name === manifest.name), false);
+    warning.finish("");
+    const first = await installing;
     assert.equal(first.package.version, "1.0.0");
     assert.equal(first.uploaded, true);
     assert.equal(usePluginStore.getState().plugins.find((item) => item.package.infiniteCanvas.id === "upload-manager")?.uploaded, true);
     await adapter.enable("upload-manager", false);
     await refreshPlugins();
-    const next = await installPluginPackage(await archive("1.1.0"));
+    const update = await archive("1.1.0");
+    const url = "https://example.org/update.tgz?token=private";
+    const confirmation = nextPluginPrompt();
+    const cancelled = assert.rejects(installPluginPackage(update, url), { code: "PLUGIN_INACTIVE" });
+    const prompt = await confirmation;
+    assert.match(prompt.title, /更新/);
+    assert.match(prompt.description, /1\.0\.0 → 1\.1\.0/);
+    assert.doesNotMatch(prompt.description, /private/);
+    prompt.finish(null);
+    await cancelled;
+    assert.equal((await adapter.list()).find(item => item.package.name === manifest.name)?.package.version, "1.0.0");
+    const retry = nextPluginPrompt();
+    const updating = installPluginPackage(update, url);
+    (await retry).finish("");
+    const next = await updating;
     assert.equal(next.package.version, "1.1.0");
     assert.equal(next.enabled, false);
     assert.equal((await adapter.list()).find((item) => item.package.infiniteCanvas.id === "upload-manager")?.package.version, "1.1.0");
@@ -829,7 +880,8 @@ test("下载不阻塞配置和停用，提交保留最新意愿，卸载取消�
         if (pause) { requested.resolve(); await finish.promise; }
         return new Response(bytes);
     });
-    const request = { name: manifest.name, version: "latest", host: "1.0.0" };
+    await adapter.configure({ registry: "https://registry.example/index.json" });
+    const request = resolvePluginInstall(await adapter.index(manifest.name), manifest.name, "latest", "1.0.0");
     await adapter.install(request);
     pause = true;
     const updating = adapter.install(request);
@@ -842,8 +894,21 @@ test("下载不阻塞配置和停用，提交保留最新意愿，卸载取消�
     requested = deferred();
     finish = deferred();
     await refreshPlugins();
+    const controller = new AbortController();
+    const closing = nextPluginPrompt();
+    const closed = assert.rejects(installPlugin(request, controller.signal), { name: "AbortError" });
+    await closing;
+    controller.abort();
+    await closed;
+    assert.equal(useConfirmationQueue.getState().length, 0);
+    assert.equal((await adapter.list()).find(item => item.package.name === manifest.name)?.enabled, false);
+    const confirmation = nextPluginPrompt();
     const pending = installPlugin(request);
     const cancelled = assert.rejects(pending, { code: "PLUGIN_INACTIVE" });
+    const prompt = await confirmation;
+    assert.match(prompt.description, /registry\.example\/download\.tgz/);
+    assert.doesNotMatch(prompt.description, /updated\.example/);
+    prompt.finish("");
     await requested.promise;
     await uninstallPlugin("download");
     finish.resolve();

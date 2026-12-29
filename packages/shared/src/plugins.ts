@@ -5,6 +5,9 @@ export const DEFAULT_PLUGIN_REGISTRY = "https://raw.githubusercontent.com/basket
 /** 宿主提供的插件 API 版本；插件版本声明的 pluginApi 必须与之相等才可安装。 */
 export const PLUGIN_API_VERSION = 3;
 export const PLUGIN_PACKAGE_MAX_BYTES = 30 * 1024 * 1024;
+export const PLUGIN_TAR_MAX_BYTES = 100 * 1024 * 1024;
+const PLUGIN_FILE_MAX_BYTES = 30 * 1024 * 1024;
+const PLUGIN_MAX_ENTRIES = 2000;
 
 const entrySchema = z.string().regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\\]+\.(?:m?js)$/);
 // data、files 是插件数据目录，不能作为插件目录名。
@@ -37,8 +40,11 @@ export const pluginPackageSchema = z.object({
 /** 插件目录里的 plugin.json：展示用元信息，不需要启动插件即可读取。 */
 export const pluginMetaSchema = z.object({ name: z.string().min(1), description: z.string().optional(), version: z.string().optional(), author: z.string().optional() });
 
-/** host 为当前软件版本，用于挑选适配的插件版本。 */
-export const pluginInstallSchema = z.object({ name: z.string().min(1), version: z.string().min(1), host: z.string().min(1) }).strict();
+/** 安装时重新核对确认过的下载源、版本和包摘要。 */
+export const pluginInstallSchema = z.object({
+    name: z.string().min(1), version: z.string().min(1), host: z.string().min(1),
+    registry: z.string().url(), tarball: z.string().url(), integrity: z.string().min(1),
+}).strict();
 const pluginVersionSchema = z.object({ tarball: z.string().min(1), integrity: z.string().min(1), host: z.string().min(1), pluginApi: z.number().int().positive() }).strict();
 /** 下载源 index.json：插件市场列表，也是安装依据；tarball 与 icon 可写完整地址，或相对 index.json 所在目录的路径。 */
 export const pluginIndexSchema = z.object({
@@ -107,7 +113,8 @@ export const pluginErrorMessages = {
     PLUGIN_INCOMPATIBLE: "这个插件暂时没有适配当前软件版本的版本，请更新软件后再安装。",
     PLUGIN_DOWNLOAD_FAILED: "无法获取插件，请检查下载源地址和网络后重试。",
     PLUGIN_INSTALL_FAILED: "插件安装未完成，请检查插件名称、版本和下载源后重试。",
-    PLUGIN_PACKAGE_TOO_LARGE: "插件包超过 30 MB，请精简素材后重试。",
+    PLUGIN_PACKAGE_TOO_LARGE: "插件包超限。压缩包和单个文件各限 30 MiB，解压总量限 100 MiB，最多 2000 个条目。",
+    PLUGIN_PACKAGE_CHANGED: "插件来源、版本或内容已变化，请重新确认。",
     PLUGIN_PACKAGE_INVALID: "无法读取插件包，请确认上传的是 pnpm pack 生成的 .tgz 文件。",
     PLUGIN_LOAD_FAILED: "插件启动失败，请停用后重新启用，或更新插件。",
     PLUGIN_NOT_FOUND: "插件已不可用，请重新安装。",
@@ -144,8 +151,8 @@ export function getPluginErrorMessage(error: unknown) {
 export interface PluginAdapter {
     list(): Promise<InstalledPlugin[]>;
     config(): Promise<PluginRegistryConfig & { skipThirdPartyPlugins?: boolean }>;
-    /** 读取当前下载源的插件市场列表。 */
-    index(): Promise<PluginIndex>;
+    /** 指定包名时优先使用该插件记录的下载源。 */
+    index(name?: string): Promise<PluginIndex & PluginRegistryConfig>;
     configure(config: PluginRegistryConfig): Promise<void>;
     /** 同名插件再次安装即更新；失败直接报错，不回滚。 */
     install(request: PluginInstall, signal?: AbortSignal): Promise<InstalledPlugin>;
@@ -195,6 +202,45 @@ export function createPluginPackage(source: { name: string; version?: string; de
 /** 展示用版本；本地插件没有版本时为空。 */
 export const pluginDisplayVersion = (pkg: PluginPackage) => pkg.version === "local" ? undefined : pkg.version;
 
+/** 在分配文件内容前检查 tar 条目，每次解包独立计数。 */
+export function pluginTarOptions() {
+    let entries = 0;
+    return {
+        strict: true,
+        filter({ size }: { size: number }) {
+            if (++entries > PLUGIN_MAX_ENTRIES || size > PLUGIN_FILE_MAX_BYTES) throw new PluginError("PLUGIN_PACKAGE_TOO_LARGE");
+            return true;
+        },
+    };
+}
+
+/** 下载与浏览器解压都按实际读到的字节计数，不能只相信响应头。 */
+export async function readPluginBytes(response: Response, limit = PLUGIN_PACKAGE_MAX_BYTES) {
+    if (!response.ok || !response.body) throw new PluginError("PLUGIN_DOWNLOAD_FAILED");
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+        if (Number(response.headers.get("content-length")) > limit) throw new PluginError("PLUGIN_PACKAGE_TOO_LARGE");
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > limit) throw new PluginError("PLUGIN_PACKAGE_TOO_LARGE");
+            chunks.push(value);
+        }
+    } finally {
+        await reader.cancel().catch(() => {});
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return bytes;
+}
+
 /** 展开 npm 包 tar 条目为「包内路径 → 内容」，只接受 package/ 下的普通文件。 */
 export function pluginArchiveFiles(entries: { header: { name: string; type?: string }; data?: Uint8Array }[]) {
     const files = new Map<string, Uint8Array>();
@@ -222,7 +268,7 @@ type FetchResource = (url: string, signal?: AbortSignal) => Promise<Response>;
 export async function fetchPluginIndex(fetchResource: FetchResource, registry: string, signal?: AbortSignal) {
     const result = pluginIndexSchema.safeParse(await (await fetchResource(registry, signal)).json());
     if (!result.success) throw new PluginError("PLUGIN_DOWNLOAD_FAILED", { cause: result.error });
-    return { ...result.data, plugins: result.data.plugins.map((entry) => ({ ...entry, icon: entry.icon && new URL(entry.icon, registry).href })) };
+    return { ...result.data, registry, plugins: result.data.plugins.map((entry) => ({ ...entry, icon: entry.icon && new URL(entry.icon, registry).href })) };
 }
 
 /** 插件版本是否适配当前软件版本与插件 API。 */
@@ -234,16 +280,45 @@ export function selectPluginVersion(entry: PluginIndexEntry, version: string, ho
     return maxSatisfying(compatible, version === "latest" ? "*" : version) ?? undefined;
 }
 
-/** 按 index.json 下载并校验指定版本的包（tgz 字节）。 */
-export async function fetchPluginTarball(fetchResource: FetchResource, registry: string, request: PluginInstall, signal?: AbortSignal) {
-    const entry = (await fetchPluginIndex(fetchResource, registry, signal)).plugins.find((item) => item.name === request.name);
+export function resolvePluginInstall(index: PluginIndex & PluginRegistryConfig, name: string, range: string, host: string): PluginInstall {
+    const entry = index.plugins.find((item) => item.name === name);
     if (!entry) throw new PluginError("PLUGIN_INVALID");
-    const version = selectPluginVersion(entry, request.version, request.host);
+    const version = selectPluginVersion(entry, range, host);
     if (!version) throw new PluginError("PLUGIN_INCOMPATIBLE");
     const selected = entry.versions[version];
-    const bytes = new Uint8Array(await (await fetchResource(new URL(selected.tarball, registry).href, signal)).arrayBuffer());
-    if (bytes.byteLength > PLUGIN_PACKAGE_MAX_BYTES) throw new PluginError("PLUGIN_PACKAGE_TOO_LARGE");
+    const tarball = new URL(selected.tarball, index.registry);
+    if (!["http:", "https:"].includes(tarball.protocol)) throw new PluginError("PLUGIN_INVALID");
+    return { name, version, host, registry: index.registry, tarball: tarball.href, integrity: selected.integrity };
+}
+
+export function pluginInstallWarning(pkg: { name: string; version: string; registry?: string }, source: string, current?: string) {
+    const clean = (text: string) => text.replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, "");
+    const display = (value: string) => {
+        const url = new URL(value);
+        return url.origin + url.pathname;
+    };
+    const from = /^https?:\/\//i.test(source) ? display(source) : source;
+    const version = current ? `${clean(current)} → ${clean(pkg.version)}` : clean(pkg.version);
+    return [
+        "插件没有沙箱，运行时拥有完整页面权限，可读写工作区数据、访问页面可用的已保存凭据并向外发送数据。请仅信任已核实的来源。",
+        "",
+        `插件　${clean(pkg.name)}`,
+        `版本　${version}`,
+        ...(pkg.registry ? [`软件源　${display(pkg.registry)}`] : []),
+        `来源　${clean(from)}`,
+    ].join("\n");
+}
+
+/** 只下载经当前下载源和用户共同确认的插件包。 */
+export async function fetchPluginTarball(fetchResource: FetchResource, registry: string, request: PluginInstall, signal?: AbortSignal) {
+    if (request.registry !== registry) throw new PluginError("PLUGIN_PACKAGE_CHANGED");
+    const index = await fetchPluginIndex(fetchResource, registry, signal);
+    const selected = resolvePluginInstall(index, request.name, request.version, request.host);
+    if (selected.version !== request.version || selected.integrity !== request.integrity || selected.tarball !== request.tarball) {
+        throw new PluginError("PLUGIN_PACKAGE_CHANGED");
+    }
+    const bytes = await readPluginBytes(await fetchResource(selected.tarball, signal));
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-512", bytes));
     if (selected.integrity !== `sha512-${btoa(String.fromCharCode(...digest))}`) throw new PluginError("PLUGIN_INVALID");
-    return { bytes, version };
+    return bytes;
 }

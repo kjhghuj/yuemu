@@ -1,4 +1,5 @@
-import { readPluginClientFiles, readPluginPackage, PluginError, type InstalledPlugin, type PluginInstall, type PluginPackage } from "@infinite-canvas/shared/plugins";
+import { pluginInstallWarning, resolvePluginInstall, readPluginClientFiles, readPluginPackage, PluginError, type InstalledPlugin, type PluginInstall, type PluginPackage, type PluginPackageInfo } from "@infinite-canvas/shared/plugins";
+import { confirmAction } from "@workbench/services/confirmation";
 import { plugins } from "@workbench/services/plugins/runtime";
 import { storage } from "@workbench/services/storage/runtime";
 import { usePluginStore } from "@workbench/stores/use-plugin-store";
@@ -146,6 +147,7 @@ const installations = new Map<string, AbortController>();
 
 /** 同名插件再次安装即更新；卸载会取消尚未完成的安装，新版本启动失败直接报错。 */
 async function installFrom(name: string, signal: AbortSignal | undefined, install: (signal: AbortSignal) => Promise<InstalledPlugin>) {
+    signal?.throwIfAborted();
     installations.get(name)?.abort(new PluginError("PLUGIN_INACTIVE"));
     const controller = new AbortController();
     installations.set(name, controller);
@@ -164,13 +166,33 @@ async function installFrom(name: string, signal: AbortSignal | undefined, instal
     }
 }
 
-export function installPlugin(request: Omit<PluginInstall, "host">, signal?: AbortSignal) {
-    return installFrom(request.name, signal, (active) => plugins.install({ ...request, host: APP_VERSION }, active));
+async function confirmInstallation(pkg: PluginPackageInfo | PluginInstall, source: string, signal: AbortSignal) {
+    const current = usePluginStore.getState().plugins.find((record) => record.package.name === pkg.name);
+    const action = current ? "更新" : "安装";
+    const accepted = await confirmAction({
+        title: `信任并${action}此插件？`,
+        description: pluginInstallWarning(pkg, source, current?.package.version),
+        confirmText: `信任并${action}`,
+        destructive: true,
+    }, signal);
+    if (!accepted || signal.aborted) throw new PluginError("PLUGIN_INACTIVE");
 }
 
-export async function installPluginPackage(bytes: Uint8Array, signal?: AbortSignal) {
-    const { name } = await plugins.inspectPackage(bytes);
-    return installFrom(name, signal, (active) => plugins.installPackage(bytes, active));
+export function installPlugin(request: Pick<PluginInstall, "name" | "version">, signal?: AbortSignal) {
+    return installFrom(request.name, signal, async (active) => {
+        const selected = resolvePluginInstall(await plugins.index(request.name), request.name, request.version, APP_VERSION);
+        await confirmInstallation(selected, selected.tarball, active);
+        return plugins.install(selected, active);
+    });
+}
+
+export async function installPluginPackage(bytes: Uint8Array, source: string, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const pkg = await plugins.inspectPackage(bytes);
+    return installFrom(pkg.name, signal, async (active) => {
+        await confirmInstallation(pkg, source, active);
+        return plugins.installPackage(bytes, active);
+    });
 }
 
 export async function setPluginEnabled(record: InstalledPlugin, enabled: boolean) {
