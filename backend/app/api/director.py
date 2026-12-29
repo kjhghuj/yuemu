@@ -23,12 +23,13 @@ from app.jobs.publication import output_details
 from app.database.session import DatabaseSession
 from app.director.drafts import PRODUCT_DIRECTION
 from app.director.instructions import is_text_edit, preserve_voice_request
+from app.director.limits import DIRECTOR_BODY_BYTES, chat_slot, check_text, reserve_call, reserve_request
 from app.director.timing import DirectorTiming
 from app.director.outline import SYSTEM_PROMPT
 from app.editing.timeline import Segment
 from app.jobs import director_proxy, heavy
 from app.jobs.generate import DirectorServices, director_url
-from app.jobs.policy import GLM_MODEL, lock_catalog, missing_model_keys
+from app.jobs.policy import lock_catalog, missing_model_keys
 from app.jobs.queue import JOB_LIFETIME
 from app.jobs.settings import WorkerSettings
 from app.media.intake import MediaValidationError, validate_source_video
@@ -38,7 +39,7 @@ from app.providers.wan3 import WanParameters
 from app.providers.privacy import public_message
 from app.storage.oss import OssStorage, get_oss_storage
 
-router = APIRouter(prefix="/videos/director", tags=["AI 导演"])
+router = APIRouter(prefix="/videos/director", tags=["AI 导演"], max_body_size=DIRECTOR_BODY_BYTES)
 
 
 def get_director_storage() -> OssStorage:
@@ -132,16 +133,17 @@ def director_inputs(body: VideoQuoteInput, database: DatabaseSession, owner_id: 
     config, assets = generation_inputs(
         database, owner_id, body.project_id, ids, body.resolution, body.market, body.language, body.selection(database),
     )
-    # 读取素材快照后释放行锁，避免等待模型时阻塞画布保存。
-    for asset in assets:
-        database.expunge(asset)
-    database.commit()
     try:
         settings = WorkerSettings()
     except ValidationError:
         raise ApiError(503, "DIRECTOR_UNAVAILABLE", "导演服务尚未配置。") from None
     if "glm" in missing_model_keys(config["keys"]):
         raise ApiError(503, "DIRECTOR_UNAVAILABLE", "导演模型密钥尚未配置，请联系管理员。")
+    reserve_request(database, owner_id, config, chat=True)
+    # 读取素材快照后释放行锁，避免等待模型时阻塞画布保存。
+    for asset in assets:
+        database.expunge(asset)
+    database.commit()
     return config, assets, settings
 
 
@@ -171,10 +173,15 @@ def director_session(body: VideoQuoteInput, storage: OssStorage, inputs):
         raise ApiError(422, "DIRECTOR_INPUT", "导演无法处理当前素材，请检查素材和临时读取通道。") from None
 
 
-@router.post("/chat", response_class=StreamingResponse, responses={200: {"content": {"application/x-ndjson": {}}}})
+@router.post("/chat", response_class=StreamingResponse, dependencies=[Depends(chat_slot)],
+             responses={200: {"content": {"application/x-ndjson": {}}}})
 def chat(body: ChatInput, database: DatabaseSession, user: CurrentUser, storage: DirectorStorage):
     if body.messages[-1].role != "user":
         raise ApiError(422, "DIRECTOR_INPUT", "请先告诉导演你的要求。")
+    if len(body.messages) - 1 > 20:
+        raise ApiError(422, "DIRECTOR_HISTORY_LIMIT", "导演对话最多可附带 20 条历史消息。")
+    check_text(body.brief, body.image_notes, body.prior_prompts,
+               [turn.model_dump(exclude={"role"}) for turn in body.messages])
     timing = DirectorTiming(body.trace_id)
     inputs = director_inputs(body, database, user.id)
     timing.mark("authorized")
@@ -243,6 +250,9 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database, timing):
             video_url=video_url, image_urls=image_urls,
         )
         yield {"type": "status", "text": "导演正在更新创作要求…" if text_only else "导演正在分析镜头和商品细节…"}
+        lock_catalog(database)
+        call_id = reserve_call(database, body.project_id, config, "chat")
+        database.commit()
         timing.mark("model_start", visual=not text_only)
         first = True
         for result in events:
@@ -253,10 +263,8 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database, timing):
                 yield {"type": "delta", "text": result}
                 continue
             timing.usage("model_done", result.usage)
-            call = DirectorCall(
-                project_id=body.project_id, model=config.get("director_channel", {}).get("model", GLM_MODEL),
-                stage="chat", request_id=result.request_id, tokens=result.usage, estimated_fen=config.get("director_cost"),
-            )
+            call = database.get(DirectorCall, call_id)
+            call.request_id, call.tokens = result.request_id, result.usage
             try:
                 answer = Reply.model_validate(result.document)
                 if any(s in answer.model_dump_json().lower() for s in ("https://", "http://", "data:", "\\u0000")):
@@ -267,12 +275,9 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database, timing):
                 raise DirectorResponseError("导演没有返回完整回复和创作要求。") from None
             finally:
                 # 已返回的异常格式依然计入渠道用量，但不能用于后续文字分流。
-                database.add(call)
-                database.flush()
-                call_id = str(call.id)
                 database.commit()
     timing.mark("done")
-    yield {"type": "done", "call_id": call_id, **answer.model_dump()}
+    yield {"type": "done", "call_id": str(call_id), **answer.model_dump()}
 
 
 def save_preview(database, owner_id, body, config, data, duration_ms, *, commit=True) -> Preview:
@@ -400,6 +405,7 @@ class Revision(VideoQuoteInput):
 
 @router.post("/preview/{preview_id}/revision")
 def revise_preview(preview_id: UUID, body: Revision, database: DatabaseSession, user: CurrentUser) -> Preview:
+    check_text(body.brief, body.prompts)
     lock_catalog(database)
     original = database.scalar(select(DirectorPreview).join(Project).where(
         DirectorPreview.id == preview_id, Project.id == body.project_id, Project.owner_id == user.id,

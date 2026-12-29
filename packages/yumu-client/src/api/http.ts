@@ -137,6 +137,9 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
             body: body === undefined ? undefined : JSON.stringify(body),
         });
         if (!response.ok) {
+            if (response.status === 413 && path.startsWith("/videos/director/")) {
+                throw new ApiError(413, "导演请求超过 1 MiB，请精简内容后重试。", "DIRECTOR_BODY_LIMIT");
+            }
             const error = await toApiError(response);
             if (token && token === getToken()) onError?.(error);
             throw error;

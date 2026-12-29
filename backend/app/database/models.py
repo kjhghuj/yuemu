@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -560,6 +560,15 @@ class CanvasRun(Base):
     available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class DirectorQuota(Base):
+    __tablename__ = "director_quotas"
+
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    day: Mapped[date]
+    chats: Mapped[int] = mapped_column(BigInteger, default=0)
+    analyses: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
 class DirectorCall(Base):
     __tablename__ = "director_calls"
 
@@ -572,7 +581,7 @@ class DirectorCall(Base):
     request_id: Mapped[str | None] = mapped_column(Text)
     tokens: Mapped[dict | None] = mapped_column(JSONB)
     estimated_fen: Mapped[int | None] = mapped_column(BigInteger)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
 class Announcement(Base):

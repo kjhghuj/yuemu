@@ -10,6 +10,8 @@ export type AdminOverview = {
     today_consume_fen: number;
     /** 今日生成任务消耗的模型调用成本。 */
     today_cost_fen: number;
+    today_director_fen?: number;
+    director_daily_budget_fen?: number;
     today_gross_profit_fen?: number | null;
     today_success_rate?: number | null;
     today_unreconciled_count?: number;
@@ -77,6 +79,11 @@ export type GenerationLimits = {
     site_concurrency: number;
     user_concurrency: number;
     daily_budget_fen: number | null;
+    director_daily_chats: number;
+    director_daily_analyses: number;
+    director_chat_concurrency: number;
+    director_analysis_concurrency: number;
+    director_daily_budget_fen: number;
     paused_resolutions: string[];
 };
 export type ChannelSettings = {

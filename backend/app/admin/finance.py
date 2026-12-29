@@ -15,6 +15,7 @@ from app.database.models import (
     CostRecord, Order, Quote, Project, ProviderAttempt, User, VideoJob, VideoOutput, VideoSegment, WalletTransaction,
 )
 from app.database.session import DatabaseSession
+from app.director.limits import today_director_cost
 from app.jobs.policy import ChannelSettings, GenerationLimits, read_setting, today_model_cost
 from app.providers.privacy import channel_label
 
@@ -139,6 +140,8 @@ class Overview(BaseModel):
     today_consume_fen: int
     today_refund_fen: int
     today_cost_fen: int
+    today_director_fen: int
+    director_daily_budget_fen: int
     budget_reached: bool
     low_balance_channels: list[str]
     today_unreconciled_count: int
@@ -165,7 +168,8 @@ def overview(database: DatabaseSession) -> Overview:
         .outerjoin(CostRecord, CostRecord.order_id == Order.id).where(Order.finished_at >= start)
     ).one()
     model_cost = today_model_cost(database)
-    budget = GenerationLimits(**read_setting(database, "limits")).daily_budget_fen
+    limits = GenerationLimits(**read_setting(database, "limits"))
+    budget = limits.daily_budget_fen
     channels = ChannelSettings(**read_setting(database, "channels"))
     names = {code: channel_label(code) for code in catalog(database)}
     # 视频订单的已核对成本只与视频收入配对。画布单独按任务展示采购估算。
@@ -178,6 +182,7 @@ def overview(database: DatabaseSession) -> Overview:
         WalletTransaction.type == "refund",
     )) or 0
     return Overview(
+        today_director_fen=today_director_cost(database), director_daily_budget_fen=limits.director_daily_budget_fen,
         budget_reached=budget is not None and model_cost >= budget,
         low_balance_channels=[names[name] for name, item in channels.balances.items() if name in names and item.balance_fen <= item.alert_fen],
         user_count=database.scalar(select(func.count()).select_from(User)),

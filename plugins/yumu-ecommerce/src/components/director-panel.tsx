@@ -309,7 +309,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                 let first = true;
                 const { durationMs: _duration, assetIssue: _issue, imageNotes, ...chat } = current;
                 const result = await api.directorChat({
-                    ...chat, brief: creativeBrief, messages, trace_id: traceId,
+                    ...chat, brief: creativeBrief, messages: messages.slice(-21), trace_id: traceId,
                     previous_call: currentQuestion || draft.restored || draft.preview || priorPrompts ? undefined : draft.callId,
                     image_notes: imageNotes, prior_prompts: priorPrompts,
                 }, (event) => {

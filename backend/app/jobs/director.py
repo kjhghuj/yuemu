@@ -16,6 +16,7 @@ from app.api.videos import VideoQuoteInput
 from app.database.models import Asset, DirectorCall, DirectorTask, Project
 from app.director.timing import DirectorTiming
 from app.director.drafts import DirectorSettings
+from app.director.limits import reserve_call
 from app.jobs.generate import prepare_plan_media
 from app.jobs.heavy import HeavySlotLost
 from app.jobs.policy import channel_token, lock_catalog, model_key, route_active
@@ -123,6 +124,7 @@ class AnalysisProgress:
             config = task.config
             token = self.token_for(db, config)
             channel = DirectorChannel(**config["director_channel"], api_key=model_key({"glm": token}, "glm"))
+            call_id = reserve_call(db, task.project_id, config, stage)
             task.sending = step
             task.stage = stage
             task.parts = {**task.parts, slot: part}
@@ -161,10 +163,8 @@ class AnalysisProgress:
             current.sending = None
             current.checkpoints = {**current.checkpoints, step: asdict(result)}
             current.parts = {**current.parts, slot: {**part, **visible, "complete": True}}
-            db.add(DirectorCall(
-                project_id=current.project_id, model=channel.model, stage=stage,
-                request_id=result.request_id, tokens=result.usage, estimated_fen=config.get("director_cost"),
-            ))
+            call = db.get(DirectorCall, call_id)
+            call.request_id, call.tokens = result.request_id, result.usage
             changed(db, current)
         return result
 

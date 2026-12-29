@@ -26,6 +26,11 @@ class GenerationLimits(BaseModel):
     site_concurrency: int = Field(default=3, gt=0)
     user_concurrency: int = Field(default=1, gt=0)
     daily_budget_fen: int | None = Field(default=None, ge=0)
+    director_daily_chats: int = Field(default=30, ge=0)
+    director_daily_analyses: int = Field(default=10, ge=0)
+    director_chat_concurrency: int = Field(default=1, gt=0)
+    director_analysis_concurrency: int = Field(default=1, gt=0)
+    director_daily_budget_fen: int = Field(default=10_000, ge=0)
     paused_resolutions: list[Literal["480p", "720p", "1080p"]] = []
 
 
@@ -168,7 +173,6 @@ def apply_model_channel(snapshot: dict, name: str, row: dict) -> None:
         snapshot["display"] = row["public_id"]
         snapshot["sale"] = {"unit": row["unit"]}
     else:
-        snapshot["director_cost"] = row.get("cost")
         snapshot["director_channel"] = {"endpoint": endpoint, "model": model}
         if row.get("director_upload") and row["provider"] != "zhipu":
             snapshot["director_upload"] = row["provider"]

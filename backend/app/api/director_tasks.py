@@ -18,13 +18,14 @@ from app.auth.session import CurrentUser
 from app.billing.generation import generation_inputs
 from app.database.models import DirectorTask, Project
 from app.database.session import DatabaseSession
+from app.director.limits import DIRECTOR_BODY_BYTES, check_text, reserve_request
 from app.director.outline import single_pass_allowed
 from app.jobs.director import changed
 from app.jobs.policy import lock_catalog
 from app.jobs.settings import WorkerSettings
 from app.providers.privacy import public_message, public_routes
 
-router = APIRouter(prefix="/videos/director/tasks", tags=["AI 导演"])
+router = APIRouter(prefix="/videos/director/tasks", tags=["AI 导演"], max_body_size=DIRECTOR_BODY_BYTES)
 
 
 class Source(BaseModel):
@@ -61,6 +62,7 @@ def snapshot(task):
 @router.post("")
 def start(body: Start, db: DatabaseSession, user: CurrentUser, storage: DirectorStorage):
     request = body.request
+    check_text(request.brief, body.source.model_dump(), body.node_id)
     purposes = body.source.purposes
     notes = "，".join(f"<图片{i + 1}> 仅参考{purpose}" for i, purpose in enumerate(purposes) if i and purpose)
     expected = "\n".join(filter(None, [body.source.brief, f"辅助图用途：{notes}。" if notes else ""]))
@@ -90,6 +92,7 @@ def start(body: Start, db: DatabaseSession, user: CurrentUser, storage: Director
         db, user.id, request.project_id, ids, request.resolution, request.market, request.language, request.selection(db),
     )
     config.pop("keys")
+    reserve_request(db, user.id, config)
     config["single_pass"] = single_pass_allowed(
         assets[0].duration_ms, config["video_mode"], request.brief, config["instruction"],
     )
@@ -113,9 +116,11 @@ def history(project_id: UUID, node_id: str, db: DatabaseSession, user: CurrentUs
 
 @router.post("/{task_id}/resume")
 def resume(task_id: UUID, version: int, db: DatabaseSession, user: CurrentUser):
+    lock_catalog(db)
     task = db.scalar(owned(user.id).where(DirectorTask.id == task_id).with_for_update(of=DirectorTask))
     if not task or task.status != "review" or task.version != version:
         raise ApiError(409, "TASK_CHANGED", "分析已更新，请重新查看。")
+    reserve_request(db, user.id, task.config)
     task.status, task.message, task.finished_at, task.sending = "queued", None, None, None
     changed(db, task)
     result = snapshot(task)

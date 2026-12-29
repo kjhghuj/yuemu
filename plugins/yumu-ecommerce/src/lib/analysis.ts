@@ -227,8 +227,13 @@ export function startAnalysis(ctx: CanvasNodeContext, nodeId: string, brief: str
         (entry.submitted ??= new Map()).set(task.id, started);
         merge(entry, [task], id);
         watch(entry, task);
-    })().catch(error => {
-        if (error instanceof ApiError && error.status >= 400 && error.status < 500) entry.pending = undefined;
+    })().catch(async error => {
+        if (error instanceof ApiError && (error.status < 500 || error.code === "DIRECTOR_COST_MISSING")) {
+            entry.pending = undefined;
+            if (entries.get(key) === entry && read<GeneratorData>(ctx.getNode(nodeId)).analysisId === id) {
+                await saveNode<GeneratorData>(ctx, nodeId, { analysisId: data.analysisId });
+            }
+        }
         update(entry, { errors: { ...entry.view.errors, [id]: errorMessage(error) } });
         void load(entry, input.project_id, nodeId);
         throw error;

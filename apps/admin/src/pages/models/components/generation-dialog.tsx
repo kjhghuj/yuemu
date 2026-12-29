@@ -23,6 +23,11 @@ export function GenerationDialog({ mode, api, onClose, names }: Props) {
         if (limits) return api.saveLimits({
             site_concurrency: number("site"), user_concurrency: number("user"),
             daily_budget_fen: form.get("budget") === "" ? null : number("budget"),
+            director_daily_chats: number("directorChats"),
+            director_daily_analyses: number("directorAnalyses"),
+            director_chat_concurrency: number("chatConcurrency"),
+            director_analysis_concurrency: number("analysisConcurrency"),
+            director_daily_budget_fen: number("directorBudget"),
             paused_resolutions: VIDEO_RESOLUTIONS.filter(({ value }) => !form.has(value)).map(({ value }) => value),
         });
         const balances: ChannelSettings["balances"] = {};
@@ -73,6 +78,26 @@ export function GenerationDialog({ mode, api, onClose, names }: Props) {
                                     ))}
                                 </div>
                             </Field>
+                            <fieldset className="grid gap-3 border-t pt-4">
+                                <legend className="pr-3 text-sm font-medium">免费导演</legend>
+                                <div className="grid grid-cols-2 gap-3">
+                                    <Field label="每账号每日对话次数" htmlFor="directorChats">
+                                        <Input id="directorChats" name="directorChats" type="number" min="0" required defaultValue={limits.director_daily_chats} />
+                                    </Field>
+                                    <Field label="每账号每日分析次数" htmlFor="directorAnalyses">
+                                        <Input id="directorAnalyses" name="directorAnalyses" type="number" min="0" required defaultValue={limits.director_daily_analyses} />
+                                    </Field>
+                                    <Field label="每账号同时对话数" htmlFor="chatConcurrency">
+                                        <Input id="chatConcurrency" name="chatConcurrency" type="number" min="1" required defaultValue={limits.director_chat_concurrency} />
+                                    </Field>
+                                    <Field label="每账号分析数（含排队）" htmlFor="analysisConcurrency">
+                                        <Input id="analysisConcurrency" name="analysisConcurrency" type="number" min="1" required defaultValue={limits.director_analysis_concurrency} />
+                                    </Field>
+                                </div>
+                                <Field label="全站导演每日采购预算（分）" htmlFor="directorBudget" hint="北京时间零点重置。主动重做计一次分析。每次调用按采购价预占，缺价或余额不足时暂停调用，不扣用户钱包。">
+                                    <Input id="directorBudget" name="directorBudget" type="number" min="0" required defaultValue={limits.director_daily_budget_fen} />
+                                </Field>
+                            </fieldset>
                         </>}
                         {settings && <>
                             {channels.map((key) => {
