@@ -4,7 +4,8 @@ import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import type { CanvasNodeContentProps, CanvasNodeDefinition, CanvasTheme } from "@infinite-canvas/plugin-sdk";
-import { api, mockMode, DEFAULT_VIDEO_OPTIONS, formatFen, type VideoOptions } from "@infinite-canvas/yumu-client";
+import { api, mockMode, DEFAULT_VIDEO_OPTIONS, formatFen, useAuthStore, type VideoOptions } from "@infinite-canvas/yumu-client";
+import { PromptPresets } from "../components/prompt-presets";
 import { openReview, startAnalysis, useAnalysis } from "../lib/analysis";
 import { AnalysisProgress } from "../components/analysis-progress";
 import { directorContext, generationInput, requestedLanguage } from "../lib/generation";
@@ -17,11 +18,16 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const quick = useContext(QuickView);
     const { theme, node } = ctx;
     const data = read<GeneratorData>(node);
+    const userId = useAuthStore(state => state.user?.id);
     const { market, language, resolution, ratio } = optionsOf(node);
     const [options, setOptions] = useState<VideoOptions>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const patch = (values: Partial<GeneratorData>) => void save<GeneratorData>(ctx, values).catch(e => setError(errorMessage(e)));
+    function changeBrief(brief: string) {
+        const target = requestedLanguage(brief);
+        patch(target && target !== requestedLanguage(data.brief ?? "") ? { brief, language: target } : { brief });
+    }
     useEffect(() => {
         let current = true;
         const refresh = () => void api.getVideoOptions().then(value => {
@@ -37,7 +43,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const parents = ctx.getConnections().filter(c => c.toNodeId === node.id).map(c => ctx.getNode(c.fromNodeId));
     const source = parents.find(item => item?.type === TYPES.referenceVideo);
     const duration = read<ReferenceVideoData>(source).durationMs;
-    const { selected, resolutions, ratios, seconds, valid, issue } = videoSpecs(options, videoValue, directorValue, resolution, ratio, duration);
+    const { selected, resolutions, ratios, seconds, valid, issue, canResetDirector } = videoSpecs(options, videoValue, directorValue, resolution, ratio, duration);
     const price = selected ? selected.prices[selected.unit === "call" ? "call" : resolution] : options?.prices?.[resolution];
     const choices = options?.videos && videoChoices(options, videoValue, resolution, ratio);
     const amount = videoAmount(price, duration, selected?.unit);
@@ -95,8 +101,6 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                 const next = choices?.variants.find(item => item.value === key);
                 if (next) patch(next.settings);
             })}
-            {dropdown("导演模型", directorValue, options?.directors?.map(item => ({ ...item, label: item.label + " · 免费" })) ?? fallback, directorChoice => patch({ directorChoice }))}
-            {dropdown("创作预设", "", [{ value: "", label: "选择并填入要求" }, ...["按原片节奏展示商品，保持外观一致", "突出核心卖点与细节特写", "以真实使用场景展示商品"].map(value => ({ value, label: value }))], value => patch({ brief: [data.brief, value].filter(Boolean).join("\n") }))}
     </>;
     return <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="创作设置">
         <NodeEditor title="创作设置" theme={theme} locked={busy}>
@@ -109,13 +113,13 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
                 <summary className="cursor-pointer py-1">更多设置 · {ratio} · {resolution.toUpperCase()}</summary>
                 <div className="mt-3 grid gap-3">{advanced}</div>
             </details> : advanced}
-            {quick && <span className="font-semibold">创作要求</span>}
+            <div className="flex items-center justify-between">
+                <span className="font-semibold">创作要求</span>
+                {userId && <PromptPresets key={userId} userId={userId} storage={ctx.storage} brief={data.brief ?? ""} onChange={changeBrief} />}
+            </div>
             {options && !valid && <p role="alert">{issue}</p>}
-            <Textarea aria-label="创作要求" placeholder={quick ? "如：突出保冷效果，展示户外使用场景" : "输入创作要求"} value={data.brief ?? ""} onChange={e => {
-                const brief = e.target.value;
-                const target = requestedLanguage(brief);
-                patch(target && target !== requestedLanguage(data.brief ?? "") ? { brief, language: target } : { brief });
-            }} />
+            {canResetDirector && <Button type="button" variant="ghost" size="sm" onClick={() => patch({ directorChoice: "" })}>更新配置</Button>}
+            <Textarea aria-label="创作要求" placeholder={quick ? "如：突出保冷效果，展示户外使用场景" : "输入创作要求"} value={data.brief ?? ""} onChange={e => changeBrief(e.target.value)} />
             {error && <p role="alert" className="text-destructive">{error}</p>}
             {valid && selected && price == null && <p>当前规格未定价，仅可预览提示词。</p>}
             {valid && amount != null && <p className="tabular-nums">{mockMode ? "视频预计费用 " + formatFen(amount)
