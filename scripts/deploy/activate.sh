@@ -12,8 +12,9 @@ exec 9>.deploy.lock
 flock 9
 check_main() {
   local head
-  head=$(git ls-remote --exit-code https://github.com/kjhghuj/yuemu.git refs/heads/main)
-  if [[ ${head%%[[:space:]]*} != "$revision" ]]; then
+  head=$(curl -fsS https://api.github.com/repos/kjhghuj/yuemu/git/ref/heads/main | jq -er '.object.sha')
+  [[ $head =~ ^[a-f0-9]{40}$ ]]
+  if [[ $head != "$revision" ]]; then
     echo "main 已变化，跳过旧提交 $revision"
     exit 0
   fi
