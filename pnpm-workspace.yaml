@@ -3,6 +3,8 @@ packages:
   - packages/*
   - plugins/*
 overrides:
+  # 代码检查工具仍锁定存在拒绝服务告警的 10.x，和工作区其他工具统一到修复版。
+  'minimatch@^10': 11.0.28
   # Fumadocs 16.9.3 包装 Markdown 处理器时会丢失 2.2 的强调标记，导致文档页递归报错。
   'fumadocs-core@16.9.3>mdast-util-to-markdown': 2.1.2
 allowBuilds:

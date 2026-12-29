@@ -29,4 +29,6 @@ PowerShell 可直接运行 `.\启动悦目助手.cmd development`、`.\启动悦
 
 ## 本机依赖
 
+升级时先停止各环境的服务。在仓库根目录用项目指定的 pnpm 执行 `pnpm install --frozen-lockfile`，并执行 `uv pip install --python .\backend\.venv\Scripts\python.exe -e .\backend`。随后一起重启 API、Worker 和前后台，刷新旧标签页。旧 API 缺少渠道保护标记，新版页面会停止加载。
+
 保留 Docker Desktop、PostgreSQL 容器 `yumu-postgres-dev`、Node.js 22+、项目指定的 pnpm、FFmpeg、FFprobe、`node_modules`、Python 3.12 虚拟环境 `backend/.venv` 和原 `backend/.env`。脚本使用原库账号建立独立数据库和角色，分别执行 Alembic 升级。各环境仅使用本机回环地址，生产模式仍在本机运行。不要额外启动同一环境的 Worker，也不要把当前开发服务暴露到公网。

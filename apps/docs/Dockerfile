@@ -1,6 +1,6 @@
 FROM node:24-bookworm-slim AS docs-build
 
-RUN npm install --global pnpm@12.6.0
+RUN npm install --global pnpm@12.14.0
 
 WORKDIR /app
 COPY . .
