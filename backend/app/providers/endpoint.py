@@ -11,7 +11,7 @@ class ChannelError(RuntimeError):
     pass
 
 
-def normalize_endpoint(value: str, *, video: bool = False) -> str:
+def validate_public_url(value: str) -> str:
     try:
         url = httpx.URL(value.strip())
     except (httpx.InvalidURL, ValueError):
@@ -19,7 +19,11 @@ def normalize_endpoint(value: str, *, video: bool = False) -> str:
     if (url.scheme != "https" or not url.host or url.userinfo or url.query or url.fragment
             or "?" in value or "#" in value or "\\" in value or "%" in url.host):
         raise ChannelError("请填写公网 HTTPS 端点，不含账号、查询参数或片段。")
-    base = str(url).rstrip("/").removesuffix("/models").rstrip("/")
+    return str(url)
+
+
+def normalize_endpoint(value: str, *, video: bool = False) -> str:
+    base = validate_public_url(value).rstrip("/").removesuffix("/models").rstrip("/")
     if video:
         return base.removesuffix("/videos").rstrip("/")
     return base.removesuffix("/chat/completions").rstrip("/")

@@ -16,6 +16,7 @@ export type RelayModel = {
     audio_mode?: "synthesize" | "generate";
     cost: number | null;
     costs?: Record<string, number>;
+    auto_costs?: string[];
     published: boolean;
 };
 export type Relay = {
@@ -23,6 +24,7 @@ export type Relay = {
     name: string;
     provider: string;
     endpoint: string;
+    pricing_url: string;
     enabled: boolean;
     configured: boolean;
     key?: string;

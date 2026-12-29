@@ -19,8 +19,8 @@ PowerShell 可直接运行 `.\启动悦目助手.cmd development`、`.\启动悦
 
 ## 模型与存储
 
-1. 在对应后台的「模型中转站」选择[赏心](https://www.savorheart.com/docs)、[BeefTV](https://docs.beeftv.cn/docs/overview/user-guide) 或[见微灵矩](https://transefr.api.g7zy.com/docs)。填写该分组的 API Key，拉取模型或手动添加。不同令牌可用「为本站新增密钥分组」。保存后密钥留在服务端，修改地址需重新输入。
-2. 核对模型 ID、能力、计费单位、采购价与售价，金额单位为分。启用并保存渠道。开发可选已分类的四类生成模型。测试与生产要求已发布、正售价且发布名唯一，普通用户看不到后台凭据。扩展能力先入目录。分类以当前令牌和模型实际支持的接口为准，见微灵矩独立语音接口尚待核实。
+1. 在后台「渠道管理」选择[赏心](https://www.savorheart.com/docs)、[BeefTV](https://docs.beeftv.cn/docs/overview/user-guide) 或[见微灵矩](https://transefr.api.g7zy.com/docs)。填写该分组的 API Key，点击「更新模型」或手动添加。不同令牌可用「为本站新增密钥分组」。保存后密钥留在服务端，修改服务地址需重新输入。
+2. 「价格 API」可填赏心格式的公开 HTTPS 价目表，赏心官方分组预填官方地址。留空只拉取模型。核对模型 ID、能力、计费单位、采购价与售价，页面金额单位为人民币元。启用并保存渠道。开发可选已分类的四类生成模型。测试与生产要求已发布、正售价且发布名唯一，普通用户看不到后台凭据。扩展能力先入目录。分类以当前令牌和模型实际支持的接口为准，见微灵矩独立语音接口尚待核实。
 3. 在「电商导演与视频生成」独立选择导演和视频模型。导演需实际验证视频理解、商品图、多轮问答与分镜后再标记。视频模型需支持商品图和参考片。按次以一张电商订单为单位，按秒以原片时长向上取整。选择原平台配置时沿用「模型管理」和清晰度定价。切换后旧定稿需重新预览，已下单任务沿用原配置。
 4. 开发、测试、生产的素材及结果均使用私有 OSS，按 `yumu/<环境名>/` 隔离。开发环境未指定 Bucket 时，启动脚本从 `backend/.env` 读取整套 OSS 配置，使用 `yumu/development/` 前缀。原磁盘素材需重新上传。测试和生产只读取各自环境文件。
    OSS 配置包括 `YUMU_OSS_REGION`、`YUMU_OSS_BUCKET`、`YUMU_OSS_ACCESS_KEY_ID`、`YUMU_OSS_ACCESS_KEY_SECRET` 和 `YUMU_OSS_URL_LIFETIME_SECONDS`。允许对应前台来源跨域使用 PUT、GET、HEAD 和 Content-Type，重启 API 与 Worker。导演默认使用 OSS 签名链接，开发环境勾选「导演令牌支持直传」时仍可将 OSS 素材传给中转站。

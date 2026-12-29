@@ -175,7 +175,7 @@ API 与 Worker 的本地重处理共用同一个 PostgreSQL 会话级咨询锁�
 
 ### 赏心价格同步与版本切换
 
-每日任务与 `POST /api/v1/admin/relays/savorheart/sync` 都按分组倍率折算采购价，加价 20% 后舍入到分。仅更新来源明确的自动档，保留手动价和停用档。同路径 GET 查看同步报告。查看建议价、填入草稿不写库。
+每日任务与 `POST /api/v1/admin/relays/savorheart/sync` 都只同步已启用且使用赏心官方服务和官方价格 API 的分组，按分组倍率折算采购价，加价 20% 后舍入到分。仅更新来源明确的自动售价档，保留手动售价和停用档。同路径 GET 查看同步报告。查看建议价、填入草稿不写库。
 
 升级前停止旧 Worker 并核对冻结订单、提交记录与渠道任务号。旧版待裁尾订单要逐笔核账，禁止重发。备份定价和订单记录，执行 `alembic upgrade head` 后一起启用新版 API、后台、前台和 Worker。`0023_price_modes` 将没有来源的已有售价视作手动价。切勿让旧同步进程写入新表。
 
@@ -194,6 +194,7 @@ API 与 Worker 的本地重处理共用同一个 PostgreSQL 会话级咨询锁�
 ## 模型与接单设置
 
 - POST /api/v1/admin/relays/{code}/discover 在对应分组拉取候选模型，不保存密钥或自动发布。
+- POST /api/v1/admin/relays/{code}/update-models 预览当前分组的模型更新。`pricing_url` 留空跳过计价，填写后匿名 GET 赏心格式的公开 HTTPS 价目表，按 `data[].model_name` 和分组倍率匹配。采购价按人民币元计算、四舍五入到分，接口的 `cost` 和 `costs` 仍为整数分。`auto_costs` 记录可随更新刷新的计费档位，手填时移除对应档位。价格请求失败仍返回模型和 `price_error`，不自动保存或发布。
 - GET /api/v1/admin/relays 查询渠道，PUT /api/v1/admin/relays/{code} 保存当前分组。切换地址须重填密钥，原地址留空沿用。API 和 Worker 使用相同的 YUMU_MODEL_ENCRYPTION_KEY 加解密。GET/PUT /api/v1/admin/relay-routing 管理默认导演与视频模型。
 - `GET/PUT /api/v1/admin/directors` 管理 SV3.0 导演、提示词、编辑规则、市场和语言。市场和语言列表为空时使用全部选项。停用导演或任一必需的模型将暂停接单。新任务保存导演要求和渠道标识，执行时读取同一渠道当前密钥。
 - `GET/PUT /api/v1/admin/limits` 读取或整体保存接单规则。site_concurrency 默认 3，user_concurrency 默认 1，超出配额排队，调低配额不会中断已在运行的任务。paused_resolutions 指定暂停接单的清晰度。

@@ -13,14 +13,16 @@ from app.api.errors import ApiError
 from app.auth.session import CurrentUser
 from app.config import DEVELOPMENT
 from app.billing.prices import price_book, specs
-from app.billing.savorheart import SYNC_KEY, fetch_prices, match_price, options, sync_prices
+from app.billing.savorheart import (
+    SYNC_KEY, fetch_prices, match_price, options, pricing_url, sync_prices, tier_rates, uses_savor_pricing,
+)
 from app.database.models import DirectorCall, SystemSetting
 from app.database.session import DatabaseSession
 from app.jobs.policy import lock_catalog, model_cipher, read_setting
 from app.jobs.queue import stop_pending
 from app.jobs.settings import ModelRequestSettings
 from app.providers.director_channel import DEFAULT_ENDPOINT, DirectorChannel
-from app.providers.endpoint import ChannelError, normalize_endpoint
+from app.providers.endpoint import ChannelError, normalize_endpoint, validate_public_url
 from app.providers.wan3 import BASE_URL
 from app.providers.savor_video import VIDEOS
 from app.providers.relay import SAVOR_IMAGE
@@ -50,6 +52,7 @@ class Listing(BaseModel):
     audio_mode: Literal["synthesize", "generate"] = "synthesize"
     cost: int | None = Field(default=None, ge=0)
     costs: dict[Literal["480p", "720p", "1080p"], int] = {}
+    auto_costs: list[str] = []
     published: bool = False
 
 
@@ -57,6 +60,7 @@ class ChannelInput(BaseModel):
     cost_version: str | None = None
     name: str = Field(pattern=r"\S")
     endpoint: str
+    pricing_url: str = ""
     key: SecretStr | None = None
     enabled: bool
     models: list[Listing]
@@ -92,7 +96,7 @@ def add_channel(provider: Provider, database: DatabaseSession, admin: Admin):
 @router.get("/admin/relays")
 def list_relays(database: DatabaseSession, admin: Admin):
     return [{**{k: v for k, v in row.items() if k != "encrypted_key"}, "id": code,
-             "configured": bool(row.get("encrypted_key"))}
+             "configured": bool(row.get("encrypted_key")), "pricing_url": pricing_url(row)}
             for code, row in catalog(database).items()]
 
 
@@ -141,7 +145,9 @@ def sync_savorheart(database: DatabaseSession, admin: Admin):
 @router.get("/admin/relays/savorheart/suggestions")
 def suggestions(public_id: str, database: DatabaseSession, admin: Admin):
     sources = {(m["model"], m["unit"], tuple(m.get("resolutions", []))) for channel in catalog(database).values()
-               if channel["provider"] == "savorheart" for m in channel["models"] if m.get("public_id") == public_id}
+               if uses_savor_pricing(channel) for m in channel["models"] if m.get("public_id") == public_id}
+    if not sources:
+        return []
     database.rollback()
     return [choice for item in fetch_prices() for model, unit, resolutions in sources if model == item["model"]
             for choice in options(item, unit, resolutions)]
@@ -160,36 +166,90 @@ def discover(code: str, body: ChannelInput, database: DatabaseSession, admin: Ad
         raise ApiError(502, "RELAY_LIST", str(error)) from None
 
 
-@router.post("/admin/relays/{code}/image-preset")
-def image_preset(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
-    if channel_by_id(database, code)["provider"] != "savorheart" or body.endpoint.rstrip("/") != BASE_URL:
-        raise ApiError(422, "RELAY_SOURCE", "请使用赏心官方地址拉取电商画图模型。")
-    if SAVOR_IMAGE not in discover(code, body, database, admin):
-        raise ApiError(422, "MODEL_UNAVAILABLE", f"当前密钥未返回 {SAVOR_IMAGE}，请检查赏心图片分组。")
-    return Listing(model=SAVOR_IMAGE, public_id=SAVOR_IMAGE, name="商品图 Flare", capability="image", unit="call")
+def apply_model_defaults(row, official, price):
+    if official and row.model == SAVOR_IMAGE:
+        row.capability = "image"
+        if row.name == row.model:
+            row.name = "商品图 Flare"
+    elif row.cost is None and not row.costs:
+        if official and (preset := VIDEOS.get(row.model)):
+            row.capability, row.video_mode = "video", "happywan"
+            row.unit, row.resolutions = preset.unit, list(preset.sizes)
+            if row.name == row.model:
+                suffix = "（按次）" if preset.unit == "video_call" else ""
+                row.name = f"{preset.series} {preset.variant}{suffix}"
+        elif price and "openai-video" in price["endpoints"] and len(price["variants"]) <= 1:
+            expression = (price["variants"] or [price])[0]["expression"]
+            for unit in ("second", "video_call"):
+                rates = tier_rates(expression, unit)
+                sizes = [size for size in specs(unit) if size in rates]
+                if sizes:
+                    row.capability, row.unit, row.resolutions = "video", unit, sizes
+                    break
+        elif price and "image-generation" in price["endpoints"]:
+            row.capability = "image"
+            if match_price(price, {"capability": "image", "unit": "image"}):
+                row.unit = "image"
 
 
-@router.post("/admin/relays/{code}/video-presets")
-def video_presets(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
-    if channel_by_id(database, code)["provider"] != "savorheart" or body.endpoint.rstrip("/") != BASE_URL:
-        raise ApiError(422, "RELAY_SOURCE", "请使用赏心官方地址拉取电商视频模型。")
-    available = set(discover(code, body, database, admin))
-    prices = {p["model"]: p for p in fetch_prices()}
-    models = []
-    for model, preset in VIDEOS.items():
-        if model not in available:
+@router.post("/admin/relays/{code}/update-models")
+def update_models(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
+    channel = channel_by_id(database, code)
+    available = discover(code, body, database, admin)
+    official = channel["provider"] == "savorheart" and normalize_endpoint(body.endpoint) == BASE_URL
+    prices, price_error = {}, ""
+    if body.pricing_url.strip():
+        try:
+            prices = {p["model"]: p for p in fetch_prices(body.pricing_url)}
+        except ApiError as error:
+            price_error = error.detail.message
+
+    existing = {m.model: m for m in body.models}
+    added, missing = [], []
+    linked = filled = classified = 0
+    for model in available:
+        row = existing.get(model)
+        if row is None:
+            row = Listing(model=model, name=model, capability="other")
+            added.append(row)
+        price = prices.get(model)
+        if row.capability == "other":
+            apply_model_defaults(row, official, price)
+            classified += row.capability != "other"
+        if not row.public_id:
+            row.public_id = model
+            linked += 1
+        if not prices:
             continue
-        suffix = "（按次）" if preset.unit == "video_call" else ""
-        row = Listing(model=model, public_id=model, name=f"{preset.series} {preset.variant}{suffix}",
-                      capability="video", video_mode="happywan", unit=preset.unit, resolutions=list(preset.sizes))
-        if choice := match_price(prices.get(model), row.model_dump()):
-            row.costs = choice["costs"]
-            models.append(row)
-    return {"total": len(available), "models": models}
+        tiered = row.unit in ("second", "video_call")
+        costs = row.costs if tiered else {row.unit: row.cost}
+        required = row.resolutions if tiered and row.resolutions else specs(row.unit)
+        automatic = [key for key in required if costs.get(key) is None or key in row.auto_costs]
+        if not automatic:
+            continue
+        choice = match_price(price, row.model_dump(), allow_unclassified=True)
+        if not choice:
+            missing.append(model)
+            continue
+        updates = {key: choice["costs"][key] for key in automatic}
+        if all(costs.get(key) == value for key, value in updates.items()):
+            continue
+        row.auto_costs = automatic
+        costs.update(updates)
+        if not tiered:
+            row.cost = costs[row.unit]
+        filled += 1
+    return {"models": added + body.models, "total": len(available), "linked": linked, "classified": classified,
+            "filled": filled, "missing": missing, "price_error": price_error,
+            "prices": [prices[model] for model in available if model in prices]}
 
 
 @router.put("/admin/relays/{code}")
 def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin):
+    try:
+        body.pricing_url = validate_public_url(body.pricing_url) if body.pricing_url.strip() else ""
+    except ChannelError as error:
+        raise ApiError(422, "RELAY_PRICING", f"价格 API 地址无效。{error}") from None
     database.execute(insert(SystemSetting).values(key="relay:lock", value={}).on_conflict_do_nothing())
     lock_catalog(database, exclusive=True)
     saved = channel_by_id(database, code)
@@ -255,7 +315,7 @@ def save(code: str, body: ChannelInput, database: DatabaseSession, admin: Admin)
     for item in value["models"]:
         old = previous.get(item["model"], {})
         changed = endpoint != saved["endpoint"] or any(
-            old.get(k) != v for k, v in item.items() if k not in ("name", "cost", "costs", "published")
+            old.get(k) != v for k, v in item.items() if k not in ("name", "cost", "costs", "auto_costs", "published")
         )
         item["revision"] = uuid4().hex if changed or not old.get("revision") else old["revision"]
     database.merge(SystemSetting(key="relay:" + code, value=value))

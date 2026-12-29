@@ -2,44 +2,70 @@
 import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
+from math import isfinite
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.api.errors import ApiError
 from app.billing.prices import specs
 from app.database.models import PriceRule, SystemSetting
 from app.jobs.policy import lock_catalog, read_setting
+from app.providers.endpoint import ChannelError, public_stream, validate_public_url
 from app.providers.wan3 import BASE_URL
 
+PRICING_URL = "https://www.savorheart.com/api/pricing"
 SYNC_KEY = "savorheart-price-sync"
 CHINA = timezone(timedelta(hours=8))
 
 
-def fetch_prices():
+def pricing_url(channel):
+    official = channel["provider"] == "savorheart" and channel["endpoint"] == BASE_URL
+    return channel.get("pricing_url", PRICING_URL if official else "")
+
+
+def uses_savor_pricing(channel):
+    return channel["provider"] == "savorheart" and channel["endpoint"] == BASE_URL and pricing_url(channel) == PRICING_URL
+
+
+def fetch_prices(url=PRICING_URL):
     try:
-        response = httpx.get("https://www.savorheart.com/api/pricing",
-                             timeout=15, trust_env=False)
-        response.raise_for_status()
-        payload = response.json()
+        with public_stream("GET", validate_public_url(url), "", httpx.Timeout(15)) as response:
+            response.raise_for_status()
+            response.read()
+            payload = response.json()
         if not payload["success"] or not payload["data"]:
             raise ValueError
         rows = [{
             "model": item["model_name"],
             "groups": {group: payload["group_ratio"].get(group) for group in item["enable_groups"]},
             "price": item["model_price"] if item["quota_type"] == 1 else None,
-            "ratio": item["model_ratio"],
-            "completion": item["completion_ratio"],
+            "ratio": item.get("model_ratio"),
+            "completion": item.get("completion_ratio"),
+            "endpoints": item.get("supported_endpoint_types", []),
             "expression": item.get("billing_expr"),
             "variants": [{"name": v["plugin_key"], "expression": v.get("billing_expr")}
                          for v in item.get("billing_plugin_variants", [])],
         } for item in payload["data"]]
         if len({row["model"] for row in rows}) != len(rows):
             raise ValueError
+        for row in rows:
+            if not isinstance(row["model"], str) or not isinstance(row["endpoints"], list):
+                raise ValueError
+            for value in (row["price"], row["ratio"], row["completion"], *row["groups"].values()):
+                if value is not None and (isinstance(value, bool) or not isfinite(value) or value < 0):
+                    raise ValueError
+            if any(not isinstance(variant["name"], str) for variant in row["variants"]):
+                raise ValueError
+            for rule in (row, *row["variants"]):
+                if rule["expression"] is not None and not isinstance(rule["expression"], str):
+                    raise ValueError
         return rows
-    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
-        raise ApiError(502, "RELAY_PRICING", "赏心价格获取失败，请稍后重试。") from None
+    except ChannelError as error:
+        raise ApiError(422, "RELAY_PRICING", f"价格 API 地址无效。{error}") from None
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        raise ApiError(502, "RELAY_PRICING", "无法读取价格，请检查价格 API 地址和价目表格式。") from None
 
 
 def tier_rates(expression, unit):
@@ -82,8 +108,10 @@ def options(item, unit, resolutions=()):
                            rates=rates, costs=costs, prices=prices)
 
 
-def match_price(item, model):
-    if not item or model["capability"] == "other" or len(item["groups"]) != 1 or len(item["variants"]) > 1:
+def match_price(item, model, *, allow_unclassified=False):
+    if not allow_unclassified and model["capability"] == "other":
+        return None
+    if not item or len(item["groups"]) != 1 or len(item["variants"]) > 1:
         return None
     choice = next(options(item, model["unit"], model.get("resolutions")), None)
     if choice and min(choice["costs"].values()) > 0:
@@ -94,15 +122,17 @@ def match_price(item, model):
 def sync_prices(database, *, daily=False):
     started = datetime.now(CHINA).isoformat()
     last = read_setting(database, SYNC_KEY)
-    if daily:
-        if last.get("at", "")[:10] == started[:10]:
+    if daily and last.get("at", "")[:10] == started[:10]:
+        return last
+    if not database.scalar(select(SystemSetting.key).where(
+        SystemSetting.key.startswith("relay:savorheart"),
+        SystemSetting.value["enabled"].as_boolean(),
+        SystemSetting.value["endpoint"].as_string() == BASE_URL,
+        func.coalesce(SystemSetting.value["pricing_url"].as_string(), PRICING_URL) == PRICING_URL,
+    ).limit(1)):
+        if daily:
             return last
-        if not database.scalar(select(SystemSetting.key).where(
-            SystemSetting.key.startswith("relay:savorheart"),
-            SystemSetting.value["enabled"].as_boolean(),
-            SystemSetting.value["endpoint"].as_string() == BASE_URL,
-        ).limit(1)):
-            return last
+        raise ApiError(422, "RELAY_PRICING", "没有已启用且使用赏心官方价格 API 的渠道。")
     # 拉取期间不占用目录锁。并发拉取完成后只接受更新的快照。
     database.rollback()
     prices = {row["model"]: row for row in fetch_prices()}
@@ -121,7 +151,7 @@ def sync_prices(database, *, daily=False):
         channel = row.value
         if not channel["enabled"]:
             continue
-        source = channel["provider"] == "savorheart" and channel["endpoint"] == BASE_URL
+        source = uses_savor_pricing(channel)
         models = []
         for model in channel["models"]:
             name = model["model"]
