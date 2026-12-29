@@ -6,7 +6,7 @@ type DialogOptions = {
     confirmText: string;
     destructive?: boolean;
     notice?: boolean;
-    quote?: { model: string; label: string; amount: string; original?: string; saving?: string };
+    quote?: { model?: string; label: string; amount: string; original?: string; saving?: string };
 };
 
 type Pending = DialogOptions & {

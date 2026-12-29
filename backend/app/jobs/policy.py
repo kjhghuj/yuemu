@@ -100,6 +100,13 @@ def route_active(database: Session, route) -> bool:
     ))
 
 
+def canvas_routes_active(database: Session, config: dict) -> bool:
+    routes = [config]
+    if "analysis" in config and "design" not in config:
+        routes.append(config["analysis"])
+    return all(route_active(database, (cfg["group"], cfg["revision"], cfg["model"])) for cfg in routes)
+
+
 def channel_token(database: Session, group: str, endpoint: str) -> str:
     channel = read_setting(database, "relay:" + group)
     if channel.get("endpoint") != endpoint or not channel.get("encrypted_key"):

@@ -74,13 +74,6 @@ class Submission(Generation):
     pricing: dict
 
 
-def product_keys(body: Generation):
-    if body.action == "text":
-        return [part.key for message in body.messages if isinstance(message.content, list)
-                for part in message.content if isinstance(part, ImagePart)]
-    return body.images
-
-
 def check_product_keys(keys):
     if not 1 <= len(keys) <= PRODUCT_IMAGE_LIMIT:
         raise ApiError(422, "PRODUCT_IMAGES", f"请添加商品图，含 Logo 最多 {PRODUCT_IMAGE_LIMIT} 张。")
@@ -92,10 +85,13 @@ def task_status(status):
 
 def snapshot(run):
     state = task_status(run.status)
+    product = run.target["page"] == "image"
     return {"taskId": run.id, "action": run.config["capability"], "model": run.config["display"],
             "target": run.target, "revision": run.updated_at.isoformat(), "status": state,
             "createdAt": int(run.created_at.timestamp() * 1000), "updatedAt": int(run.updated_at.timestamp() * 1000),
-            "result": run.result, "message": run.message, "poll": WorkerSettings().poll_seconds,
+            "stage": ("generation" if "design" in run.config else "analysis") if product and state == "running" else None,
+            "result": None if product and isinstance(run.result, str) else run.result,
+            "message": run.message, "poll": WorkerSettings().poll_seconds,
             "code": "MODEL_TASK_PAUSED" if state == "paused" else "MODEL_TASK_FAILED"}
 
 
@@ -107,23 +103,28 @@ def owned(database, owner, task_id, *, lock=False):
 
 
 def price_for(body, database, user):
+    product = body.target.page == "image"
+    if product:
+        if (body.action != "image" or body.messages or body.options.get("count") != 1
+                or body.options.get("ratio") not in ("1:1", "3:4", "9:16")
+                or body.options.get("scene") not in ("封面图", "副图", "详情图")
+                or set(body.options) != {"count", "ratio", "scene"}):
+            raise ApiError(422, "MODEL_OPTIONS", "请选择图种和画幅，每次生成一张商品图。")
+        check_product_keys(body.images)
+        route = read_setting(database, "relay-routing")
     if body.target.page == "canvas":
         project = database.get(Project, body.target.projectId)
         if not project or project.owner_id != user.id:
             raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在。")
-    for provider, channel, item in offerings(database):
+    catalog = list(offerings(database))
+    for provider, channel, item in catalog:
         match = (provider, item["model"]) if DEVELOPMENT else ("platform", item["public_id"])
         if match == (body.group, body.model) and item["capability"] == body.action:
+            if product and studio_role(provider, channel, item, route) != "image":
+                continue
             break
     else:
         raise ApiError(422, "MODEL_UNAVAILABLE", "所选模型未开放，请重新选择。")
-    if body.target.page == "image":
-        check_product_keys(product_keys(body))
-        if studio_role(provider, channel, item, read_setting(database, "relay-routing")) != body.action:
-            raise ApiError(409, "MODEL_UNAVAILABLE", "电商作图模型已变更，请刷新后重新确认。")
-        if body.action == "image" and (not body.images or body.options.get("count") != 1
-                or body.options.get("ratio") not in ("1:1", "3:4", "9:16") or set(body.options) != {"count", "ratio"}):
-            raise ApiError(422, "MODEL_OPTIONS", "请添加商品图，选择画幅后生成单张图片。")
     field = {"image": "count", "video": "seconds"}.get(body.action)
     try:
         quantity = int(str(body.options.get(field, 1))) if field else 1
@@ -156,6 +157,22 @@ def price_for(body, database, user):
               "endpoint": channel["endpoint"], "display": body.model, "units": units}
     config["cost"] = purchase_cost(item, resolution)
     config["price"] = price
+    if product:
+        # 两个模型各自应用会员权益，只给本次成图生成一份可复核的总报价。
+        for group, source, model in catalog:
+            if studio_role(group, source, model, route) == "text" and model["prices"].get("call"):
+                break
+        else:
+            raise ApiError(422, "MODEL_UNAVAILABLE", "商品图服务暂不可用，请联系管理员核对作图配置。")
+        fee = model["prices"]["call"]
+        analysis = member_price(database, user.id, model["public_id"], "call", None, fee, 1)
+        if analysis["period"] != pricing["period"] or analysis["version"] != pricing["version"]:
+            raise ApiError(409, "PRICE_CHANGED", "会员权益已变化，请重新确认报价。")
+        config["analysis"] = {**model, "group": group, "provider": source["provider"],
+                              "endpoint": source["endpoint"], "price": fee}
+        pricing["analysisRevision"] = model["revision"]
+        for key in ("base", "saving", "total", "price"):
+            pricing[key] += analysis[key]
     config["pricing"] = pricing
     return config, pricing["total"]
 
@@ -222,10 +239,12 @@ def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
         return snapshot(prior)
     config, total = price_for(body, database, user)
     if total != body.confirmed or body.pricing != config["pricing"]:
+        if body.target.page == "image":
+            raise ApiError(409, "PRICE_CHANGED", "图片价格或会员权益已变化，请重新确认报价。")
         raise ApiError(409, "PRICE_CHANGED", f"权益或报价变化，原价款 {body.confirmed} 分，现应付 {total} 分，请重新确认。")
     if body.target.page == "image":
         pending = database.get(ProductSubmission, (user.id, body.taskId))
-        ids = [object_key(user.id, key) for key in product_keys(body)]
+        ids = [object_key(user.id, key) for key in body.images]
         if not pending or pending.images != ids or body.target.recordId != body.taskId:
             raise ApiError(409, "SUBMISSION_CLOSED", "提交已关闭或素材发生变化，请重新报价。")
         for upload in lock_uploads(database, user.id, ids):
@@ -242,15 +261,19 @@ def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
 def product_summaries(database, owner, ids=None):
     poll = WorkerSettings().poll_seconds
     query = select(
-        CanvasRun.id, CanvasRun.status, CanvasRun.created_at, CanvasRun.amount, CanvasRun.message,
+        CanvasRun.id, CanvasRun.status, CanvasRun.created_at, CanvasRun.updated_at, CanvasRun.amount, CanvasRun.message,
+        CanvasRun.config["design"].is_not(None).label("designed"),
         CanvasRun.config["capability"].astext.label("action"), CanvasRun.config["display"].astext.label("model"),
         CanvasRun.payload["options"]["ratio"].astext.label("ratio"),
-    ).where(CanvasRun.owner_id == owner, CanvasRun.target["page"].astext == "image")
+    ).where(CanvasRun.owner_id == owner, CanvasRun.target["page"].astext == "image",
+            CanvasRun.config["capability"].astext == "image")
     if ids is not None:
         query = query.where(CanvasRun.id.in_(ids))
     else:
         query = query.order_by(CanvasRun.created_at.desc(), CanvasRun.id.desc())
     return [{"taskId": r.id, "status": task_status(r.status), "createdAt": int(r.created_at.timestamp() * 1000),
+             "updatedAt": int(r.updated_at.timestamp() * 1000),
+             "stage": ("generation" if r.designed else "analysis") if task_status(r.status) == "running" else None,
              "action": r.action, "model": r.model, "amount": r.amount, "ratio": r.ratio, "message": r.message,
              "poll": poll} for r in database.execute(query)]
 
@@ -287,9 +310,15 @@ def list_runs(database: DatabaseSession, admin: Admin):
     return [{"id": r.id, "model": r.config["model"], "provider": r.config["provider"], "status": r.status,
              "channel": r.config["channel"], "kind": r.config["capability"], "owner": r.owner_id,
              "upstream": r.upstream_id, "message": r.message, "created": r.created_at,
-             "cost": r.config["cost"] * r.config["units"] if r.config["cost"] is not None else None, "amount": r.amount,
+             "cost": run_cost(r.config), "amount": r.amount,
              "charged": r.amount if not DEVELOPMENT and r.status == "completed" else 0}
             for r in database.scalars(select(CanvasRun).order_by(CanvasRun.created_at.desc()))]
+
+
+def run_cost(config):
+    analysis_cost = config["analysis"].get("cost") if "analysis" in config else 0
+    if config["cost"] is not None and analysis_cost is not None:
+        return config["cost"] * config["units"] + analysis_cost
 
 
 @router.post("/admin/canvas-runs/{task_id}/release")

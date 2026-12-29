@@ -45,6 +45,7 @@ const tasks: NonNullable<ModelAdapter["tasks"]> = {
                 if (state.status !== "paused") options?.onTerminalFailure?.(state);
                 throw new ModelExecutionError(state.code || "MODEL_FAILED", state.message);
             }
+            options?.onTaskProgress?.(state);
             await new Promise((resolve) => setTimeout(resolve, state.poll * 1000));
         }
     },
@@ -59,7 +60,7 @@ export function studioCall(action: "text" | "image"): ModelCall | undefined {
 
 async function submit(action: ModelTask["action"], call: ModelCall, input: Record<string, unknown>, options?: ModelRequestOptions) {
     const offer = offers.find((m) => m.group === call.groupId && m.model === call.model && m.capability === action);
-    if (!offer || !options?.taskId || !(options.target?.page === "canvas" || options.target?.page === "image" && offer.studio === action)) {
+    if (!offer || !options?.taskId || !(options.target?.page === "canvas" || options.target?.page === "image" && action === "image" && offer.studio === "image")) {
         throw new ModelExecutionError("MODEL_CONFIG_MISSING");
     }
     const request = {
@@ -69,11 +70,11 @@ async function submit(action: ModelTask["action"], call: ModelCall, input: Recor
     const { total: confirmed, pricing } = await relayRequest<{ total: number; pricing: {base:number; saving:number} }>("/canvas-runs/quote", request, "POST", options.signal);
     const studio = options.target.page === "image";
     const accepted = await confirmAction({
-        title: studio ? (action === "text" ? "分析商品" : "生成商品图")
+        title: studio ? "生成商品图"
             : { text: "生成文本", image: "生成图片", audio: "生成音频", video: "生成视频" }[action],
         description: development ? "开发环境不扣平台余额，中转站可能收费。" : "确认后将按本次报价提交任务。",
-        confirmText: studio && action === "text" ? "确认分析" : "确认生成",
-        quote: {
+        confirmText: "确认生成",
+        quote: studio ? { label: "生成 1 张图片", amount: formatFen(confirmed) } : {
             model: offer.model, label: development ? "平台报价" : "本次费用", amount: formatFen(confirmed),
             original: formatFen(pricing.base), saving: pricing.saving ? formatFen(pricing.saving) : undefined,
         },

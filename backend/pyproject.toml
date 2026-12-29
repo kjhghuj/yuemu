@@ -29,3 +29,6 @@ asr = ["faster-whisper>=1.1,<2"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["jobs/ecommerce-images/*.md"]

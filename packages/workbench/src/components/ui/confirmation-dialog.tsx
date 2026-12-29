@@ -38,12 +38,12 @@ export function ConfirmationDialog() {
             <DialogDescription asChild>
                 <div className="min-w-0 space-y-3 overflow-y-auto leading-relaxed wrap-anywhere">
                     {quote && <dl className="space-y-2 rounded-xl bg-muted/60 p-4 tabular-nums [&>div]:flex [&>div]:items-baseline [&>div]:justify-between [&>div]:gap-4 [&_dt]:shrink-0 [&_dd]:text-right">
-                        <div><dt>使用模型</dt><dd className="font-medium text-foreground">{quote.model}</dd></div>
+                        {quote.model && <div><dt>使用模型</dt><dd className="font-medium text-foreground">{quote.model}</dd></div>}
                         {quote.saving && <>
                             <div><dt>原价</dt><dd>{quote.original}</dd></div>
                             <div className="text-success"><dt>会员优惠</dt><dd>−{quote.saving}</dd></div>
                         </>}
-                        <div className="border-t pt-3 font-medium text-foreground">
+                        <div className="border-t pt-3 font-medium text-foreground only:border-0 only:pt-0">
                             <dt>{quote.label}</dt><dd className="text-2xl leading-none font-semibold tracking-tight">{quote.amount}</dd>
                         </div>
                     </dl>}

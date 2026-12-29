@@ -119,6 +119,8 @@ def simulation(terms: Terms, database: DatabaseSession):
         cfg = run.config
         count(run.owner_id, cfg["public_id"], cfg["unit"], run.payload["options"].get("resolution"),
               cfg["price"], cfg["units"])
+        if analysis := cfg.get("analysis"):
+            count(run.owner_id, analysis["public_id"], "call", None, analysis["price"], 1)
     return dict(start=now, end=end, accounts=len(savings), total=sum(savings.values()),
                 covered=sum(value >= terms.price for value in savings.values()))
 

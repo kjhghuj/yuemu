@@ -10,7 +10,7 @@ from app.database.messages import notify
 from app.config import DEVELOPMENT
 from app.billing.wallets import canvas_movement, lock_wallet, record_movement
 from app.database.models import CanvasRun, Order, ProviderAttempt, Quote, VideoJob, VideoSegment
-from app.jobs.policy import GenerationLimits, lock_catalog, read_setting, route_active
+from app.jobs.policy import GenerationLimits, canvas_routes_active, lock_catalog, read_setting, route_active
 
 SCHEDULER_LOCK = 0x79756D75  # PostgreSQL 事务级锁，用于串行判断生成配额。
 JOB_LIFETIME = timedelta(hours=24)
@@ -50,9 +50,11 @@ def stop_pending(database: Session, group: str) -> None:
     ).with_for_update()
     for job in database.scalars(jobs):
         allow_submission(database, job, _clock(database))
-    runs = select(CanvasRun).where(CanvasRun.status == "queued", CanvasRun.config["group"].astext == group).with_for_update()
+    runs = select(CanvasRun).where(CanvasRun.status == "queued", or_(
+        CanvasRun.config["group"].astext == group, CanvasRun.config["analysis"]["group"].astext == group,
+    )).with_for_update()
     for run in database.scalars(runs):
-        if not route_active(database, (group, run.config["revision"], run.config["model"])):
+        if not canvas_routes_active(database, run.config):
             canvas_movement(database, run, "unfreeze")
             run.status, run.message = "failed", "渠道已停用或模型已变更，未提交，已全额解冻。"
 

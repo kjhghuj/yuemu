@@ -1,6 +1,7 @@
 import base64
 import logging
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -9,10 +10,18 @@ from app.billing.wallets import canvas_movement
 from app.database.models import CanvasRun
 from app.api.errors import ApiError
 from app.jobs import heavy
-from app.jobs.policy import channel_token, lock_catalog, model_cipher, route_active
+from app.jobs.policy import canvas_routes_active, channel_token, lock_catalog, model_cipher
 from app.api.canvas_media import object_key, save_output
 from app.providers.relay import Relay
 from app.providers.wan3 import VideoRejected as Rejected
+
+GUIDES = Path(__file__).with_name("ecommerce-images")
+COVER = (GUIDES / "shopee-cover.md").read_text(encoding="utf-8")
+PRODUCT = (GUIDES / "SKILL.md").read_text(encoding="utf-8").partition("# 电商作图")[2]
+
+
+def analyzing(run):
+    return "analysis" in run.config and "design" not in run.config
 
 
 def claim_execution(session, task_id):
@@ -26,6 +35,10 @@ def recover(engine):
         for run in db.scalars(select(CanvasRun).where(
                 CanvasRun.status == "submitting").with_for_update(skip_locked=True)):
             if claim_execution(db, run.id):
+                if analyzing(run):
+                    run.status, run.message = "failed", "导演分析中断，未提交画图，已全额解冻。"
+                    canvas_movement(db, run, "unfreeze")
+                    continue
                 run.status, run.message = "review", "提交回执未确认，请先核查渠道记录。"
                 review_notice(db, run)
 
@@ -61,14 +74,23 @@ class KeyChanged(Exception):
 
 
 def execute(run, services, token, confirm_submission):
-    cfg, inputs = run.config, run.payload
+    cfg = run.config["analysis"] if analyzing(run) else run.config
+    inputs = run.payload
     key = model_cipher().decrypt(token).decode()
     relay = Relay(services.client, key, cfg)
     kind = cfg["capability"]
     storage = services.storage
     if kind == "text":
+        entries = inputs["messages"]
+        if analyzing(run):
+            guide = COVER if inputs["options"]["scene"] == "封面图" else PRODUCT + "\n只输出一份可直接交给画图模型的作图指令，明确构图、商品细节和目标语言文案。"
+            entries = [
+                {"role": "system", "content": guide},
+                {"role": "user", "content": [{"type": "text", "text": inputs["prompt"]},
+                    *({"type": "image_url", "key": key} for key in inputs["images"])]},
+            ]
         messages = []
-        for entry in inputs["messages"]:
+        for entry in entries:
             if entry["role"] not in ("user", "assistant", "system"):
                 raise Rejected("文本输入格式不正确。")
             messages.append({"role": entry["role"], "content": text_content(run, storage, entry["content"])})
@@ -83,6 +105,12 @@ def execute(run, services, token, confirm_submission):
     if not storage:
         raise Rejected("请先配置素材存储。")
     params, prompt = dict(inputs["options"]), inputs["prompt"]
+    if "design" in run.config:
+        scene = params.pop("scene")
+        prompt = f"根据参考图生成一张 {params['ratio']} {scene}，保持实物结构与颜色，只排入定稿指定的上图文字。"
+        if scene == "封面图":
+            prompt += "左下角宽 40%、高 10% 的区域只留背景，禁止 Mall 标志。"
+        prompt += "\n\n商品与制作要求\n" + inputs["prompt"] + "\n\n导演定稿\n" + run.config["design"]
     if kind == "image":
         params["count"] = int(params.get("count", 1))
     if run.upstream_id:
@@ -142,17 +170,22 @@ def run_canvas(engine, services):
         ).order_by(CanvasRun.available_at).with_for_update(skip_locked=True))
         if run is None or not claim_execution(execution, run.id):
             return False
-        cfg = run.config
-        if run.status == "queued" and not route_active(db, (cfg["group"], cfg["revision"], cfg["model"])):
+        analysis = analyzing(run)
+        cfg = run.config["analysis"] if analysis else run.config
+        if run.status == "queued" and not canvas_routes_active(db, run.config):
             run.status, run.message = "failed", "渠道已停用或模型已变更，未提交，已全额解冻。"
             canvas_movement(db, run, "unfreeze")
             db.commit()
             return True
         try:
-            token = channel_token(db, run.config["group"], run.config["endpoint"])
+            token = channel_token(db, cfg["group"], cfg["endpoint"])
         except ApiError as error:
-            run.status, run.message = "review", error.detail.message
-            review_notice(db, run)
+            if run.status == "queued" and "analysis" in run.config:
+                run.status, run.message = "failed", "作图配置已变更，未提交画图，已全额解冻。"
+                canvas_movement(db, run, "unfreeze")
+            else:
+                run.status, run.message = "review", error.detail.message
+                review_notice(db, run)
             db.commit()
             return True
         if run.status == "queued":
@@ -167,7 +200,7 @@ def run_canvas(engine, services):
             execution.scalar(select(1))
             with db.begin():
                 lock_catalog(db)
-                if not route_active(db, (cfg["group"], cfg["revision"], cfg["model"])):
+                if not canvas_routes_active(db, run.config):
                     raise Rejected("渠道已停用或模型已变更，未提交，已全额解冻。")
                 if token != channel_token(db, cfg["group"], cfg["endpoint"]):
                     raise KeyChanged
@@ -179,8 +212,10 @@ def run_canvas(engine, services):
             status, message, result = "queued", "渠道密钥已更新，正在重新准备素材。", None
         except Rejected as error:
             status, message, result = "failed", str(error), None
+            if "design" in run.config and run.config["design"] in message:
+                message = "图片生成失败，已全额解冻。"
         except Exception as error:
-            logging.warning("画布任务 %s 需核查，异常类型 %s", run.id, type(error).__name__)
+            logging.warning("画布任务 %s，异常类型 %s", run.id, type(error).__name__)
             status, message, result = "review", "渠道回执或交付结果待核查，请勿重复提交。", None
         task_id, upstream = run.id, run.upstream_id
         db.rollback()
@@ -191,6 +226,12 @@ def run_canvas(engine, services):
                 row.upstream_id = upstream
                 db.commit()
             return True
+        if analysis and status == "completed":
+            # 导演稿只写入内部配置。沿用原任务号和冻结金额，下一次领取时直接画图。
+            row.config = {**row.config, "design": result}
+            status, result = "queued", None
+        elif analysis and status in ("review", "failed"):
+            status, message = "failed", "导演分析未完成，未提交画图，已全额解冻。"
         row.status, row.message, row.result, row.upstream_id = status, message, result, upstream
         if status == "review":
             review_notice(db, row)
