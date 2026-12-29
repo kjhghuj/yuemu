@@ -57,8 +57,8 @@ app = FastAPI(
     title="悦目助手 API",
     version="0.1.0",
     lifespan=lifespan,
-    docs_url=f"{API_PREFIX}/docs",
-    openapi_url=f"{API_PREFIX}/openapi.json",
+    docs_url=f"{API_PREFIX}/docs" if DEVELOPMENT else None,
+    openapi_url=f"{API_PREFIX}/openapi.json" if DEVELOPMENT else None,
     swagger_ui_oauth2_redirect_url=None,
     redoc_url=None,
 )

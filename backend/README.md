@@ -15,8 +15,7 @@ Compose 使用 PostgreSQL 17。数据库就绪后，服务先执行 Alembic 迁�
 2 核 4 GB 单机生产部署使用独立的生产 Compose 预构建镜像，不安装前端构建工具；目标架构构建、镜像摘要、只读基线采集和升级回退步骤见 [部署与基线采集说明](../scripts/deploy/README.md)。
 
 - [数据库连通性](http://127.0.0.1:8000/api/v1/health)
-- [Swagger UI](http://127.0.0.1:8000/api/v1/docs)
-- [OpenAPI JSON](http://127.0.0.1:8000/api/v1/openapi.json)
+- 仅本机开发环境开放 [Swagger UI](http://127.0.0.1:8000/api/v1/docs) 和 [OpenAPI JSON](http://127.0.0.1:8000/api/v1/openapi.json)。
 
 ## 前后端联调
 
@@ -26,7 +25,7 @@ Compose 使用 PostgreSQL 17。数据库就绪后，服务先执行 Alembic 迁�
 
 在仓库根目录分别运行 `pnpm dev:admin` 和 `pnpm dev:web`，通过 [前台](http://127.0.0.1:3000/) 和 [管理后台](http://127.0.0.1:3000/admin/) 访问。两个开发入口默认把 `/api/v1` 转发到本机 8000 端口。生产部署也需将该路径代理至 API。
 
-自定义 `VITE_YUMU_API_BASE` 时需包含 `/api/v1` 前缀。仅显式设为 `mock` 时使用浏览器演示数据，API 断线时保留云端模式。真实登录、上传和生成需要分别配置邮件、OSS 和 Worker。
+两端固定访问同源 `/api/v1`。仅启动或打包进程显式设置 `VITE_YUMU_API_BASE=mock` 时使用浏览器演示数据，API 断线时保留云端模式。真实登录、上传和生成需要分别配置邮件、OSS 和 Worker。不要把平台凭据放进前端环境变量。
 
 前台和管理后台分别登录。可在同一浏览器同时使用客户账号与管理员账号，退出其中一个不会退出另一个。管理员完成邮箱验证码登录后即可进入后台。
 

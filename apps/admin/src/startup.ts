@@ -2,7 +2,7 @@
 import { loadEnvironment, createHttpApi, createMockApi, getToken, initializeYumu, useAuthStore } from "@infinite-canvas/yumu-client";
 
 export async function startAdmin() {
-    const base = import.meta.env.VITE_YUMU_API_BASE?.trim() || "/api/v1";
+    const base = __YUMU_MOCK__ ? "mock" : "/api/v1";
     await loadEnvironment(base);
     const http = createHttpApi(base, getToken, (error) => {
         if (error.status === 401 && error.code === "AUTH_REQUIRED") useAuthStore.getState().expire();

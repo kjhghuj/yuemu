@@ -13,7 +13,6 @@ import { parseChangelog } from "./src/lib/release";
 
 const workbenchDir = dirname(fileURLToPath(import.meta.url));
 const localVersion = readFileSync(resolve(workbenchDir, "../../VERSION"), "utf8").trim() || "dev";
-const localChangelog = readFileSync(resolve(workbenchDir, "../../CHANGELOG.md"), "utf8");
 
 // 开发模式从包清单发现预构建客户端；生产安装只使用 npm 软件源。
 function localPluginsManifest(): Plugin {
@@ -58,15 +57,20 @@ function localPluginsManifest(): Plugin {
     };
 }
 
-export function workbenchViteConfig(rootUrl: URL) {
+export function workbenchViteConfig(rootUrl: URL, product: "cli" | "yumu" = "cli") {
     const root = fileURLToPath(rootUrl);
+    const hosted = product === "yumu";
     return defineConfig({
         root,
         publicDir: resolve(workbenchDir, "public"),
         css: { postcss: { plugins: [tailwindcss()] } },
-        base: process.env.VITE_BASE || "/",
+        base: hosted ? "/" : process.env.VITE_BASE || "/",
+        envPrefix: hosted ? [] : "VITE_",
         // 按实际请求转换，避免停止服务时等待已被取消的后台预转换。
-        server: { preTransformRequests: false },
+        server: {
+            preTransformRequests: false,
+            fs: { deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", "**/backend/**", "**/CHANGELOG.md", "**/apps/docs/**"] },
+        },
         plugins: [react(), localPluginsManifest()],
         resolve: {
             dedupe: ["react", "react-dom"],
@@ -78,7 +82,9 @@ export function workbenchViteConfig(rootUrl: URL) {
         },
         define: {
             __APP_VERSION__: JSON.stringify(localVersion),
-            __APP_RELEASES__: JSON.stringify(parseChangelog(localChangelog)),
+            // 工作区日志含服务端运维信息，悦目助手两个入口都不打包。
+            __APP_RELEASES__: JSON.stringify(hosted ? [] : parseChangelog(readFileSync(resolve(workbenchDir, "../../CHANGELOG.md"), "utf8"))),
+            __YUMU_MOCK__: JSON.stringify(hosted && process.env.VITE_YUMU_API_BASE === "mock"),
         },
     });
 }
