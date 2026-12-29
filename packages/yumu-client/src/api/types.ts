@@ -170,6 +170,7 @@ export type VideoOutput = {
 
 export type VideoExport = {
     task_id: string;
+    resolution: string | null;
     status: "queued" | "running" | "ready" | "failed";
     error: string | null;
     download_url: string | null;

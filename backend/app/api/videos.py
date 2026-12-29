@@ -194,6 +194,7 @@ class DownloadResponse(BaseModel):
 
 class VideoExportResponse(BaseModel):
     task_id: UUID
+    resolution: str | None
     status: Literal["queued", "running", "ready", "failed"]
     error: str | None = None
     download_url: str | None = None
@@ -364,11 +365,13 @@ def _downloadable_output(database, output_id, owner_id, *, lock: bool):
 @router.post("/outputs/{output_id}/variant", response_model=VideoExportResponse, status_code=202)
 def download_variant(
     output_id: UUID, response: Response, database: DatabaseSession, user: CurrentUser, storage: AssetStorage,
+    resolution: Literal["480p", "720p", "1080p"] | None = None,
 ) -> VideoExportResponse:
     output = _downloadable_output(database, output_id, user.id, lock=True)
     export = database.scalar(
         select(VideoExport).where(
             VideoExport.output_id == output.id, VideoExport.owner_id == user.id,
+            VideoExport.resolution == resolution,
             VideoExport.expires_at > datetime.now(UTC),
             VideoExport.status.in_(("queued", "running", "ready")),
         ).order_by(VideoExport.created_at.desc()).limit(1)
@@ -376,7 +379,8 @@ def download_variant(
     if export is None:
         now = datetime.now(UTC)
         export = VideoExport(
-            owner_id=user.id, output_id=output.id, status="queued", created_at=now, expires_at=output.expires_at,
+            owner_id=user.id, output_id=output.id, resolution=resolution,
+            status="queued", created_at=now, expires_at=output.expires_at,
         )
         database.add(export)
         database.flush()
@@ -424,7 +428,7 @@ def _export_response(database, export: VideoExport, storage) -> VideoExportRespo
         _downloadable_output(database, export.output_id, export.owner_id, lock=False)
         url = storage.sign_download(export.result_key, export.expires_at)
     return VideoExportResponse(
-        task_id=export.id, status=export.status, error=export.error, download_url=url,
+        task_id=export.id, resolution=export.resolution, status=export.status, error=export.error, download_url=url,
     )
 
 

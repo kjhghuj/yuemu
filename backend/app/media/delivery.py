@@ -184,8 +184,9 @@ def _clip_filters(index: int, review: ClipReview, canvas: tuple[int, int]) -> tu
     )
 
 
-def export_variant(source: Path, destination: Path) -> None:
+def export_variant(source: Path, destination: Path, *, ratio: str, resolution: str | None) -> None:
     info = validate_encoded_video(source)
+    width, height = _output_canvas(ratio, resolution) if resolution else (info.width, info.height)
     frames = info.video_frames
     if not frames or info.frame_rate != f"{FPS}/1":
         raise MediaValidationError("成片帧数或帧率异常。")
@@ -200,7 +201,7 @@ def export_variant(source: Path, destination: Path) -> None:
     select = "+".join(f"eq(n,{n})" for n in removed)
     filters = (
         f"select='not({select})',settb=expr={1 / rate},setpts=N,"
-        f"scale=ceil(iw*1.05/2)*2:ceil(ih*1.05/2)*2,crop={info.width}:{info.height},setsar=1"
+        f"scale=ceil({width}*1.05/2)*2:ceil({height}*1.05/2)*2,crop={width}:{height},setsar=1"
     )
     heavy.run([
         "ffmpeg", "-nostdin", "-v", "error", "-xerror", *MOV_INPUT, "-i", str(source),
@@ -217,6 +218,6 @@ def export_variant(source: Path, destination: Path) -> None:
     if info.has_audio:
         ends.append(output.audio_end_ms)
     if (output.video_frames != frames - count or output.has_audio != info.has_audio
-            or (output.width, output.height) != (info.width, info.height)
+            or (output.width, output.height) != (width, height)
             or any(end is None or abs(end - expected_ms) > TRACK_TOLERANCE_MS for end in ends)):
         raise MediaValidationError("导出帧数、尺寸或音画时长不符。")

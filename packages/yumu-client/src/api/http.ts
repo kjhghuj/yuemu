@@ -79,7 +79,7 @@ export type YumuApi = {
     reuseOutput(id: string, project: string): Promise<OutputDraft>;
     listOpenJobs(projectId?: string, activeOnly?: boolean): Promise<VideoJob[]>;
     listOutputs(project?: string): Promise<VideoOutput[]>;
-    startOutputVariant(id: string): Promise<VideoExport>;
+    startOutputVariant(id: string, resolution?: string): Promise<VideoExport>;
     getOutputVariant(taskId: string): Promise<VideoExport>;
     outputExportDownloadUrl(taskId: string): Promise<string>;
     outputVariant(id: string): Promise<Blob>;
@@ -212,7 +212,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
             return request("GET", "/videos/jobs" + (query.size ? "?" + query : ""));
         },
         listOutputs: project => request("GET", "/videos/outputs" + (project ? "?project_id=" + param(project) : "")),
-        startOutputVariant: (id) => request("POST", `/videos/outputs/${param(id)}/variant`),
+        startOutputVariant: (id, resolution) => request("POST", `/videos/outputs/${param(id)}/variant` + (resolution ? "?resolution=" + param(resolution) : "")),
         getOutputVariant: (taskId) => request("GET", `/videos/exports/${param(taskId)}`),
         outputExportDownloadUrl: async (taskId) => (await request<{ url: string }>("GET", `/videos/exports/${param(taskId)}/download`)).url,
         async outputVariant(id) {

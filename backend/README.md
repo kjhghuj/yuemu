@@ -155,7 +155,7 @@ API 与 Worker 的本地重处理共用同一个 PostgreSQL 会话级咨询锁�
 
 任务执行基础位于 `app.jobs.queue`。领取时以 PostgreSQL 锁串行判断全站三项、单账号一项的配额。Worker 用当前租约更新状态或续期，租约过期后可被重领，旧租约随即失效。`close_overdue_job` 在 24 小时后关闭并解冻普通超时订单。回执不明、仍有待查询任务号或部分分段已完成的异常订单保留冻结，转人工核账。实际处理和定时调用由 Worker 进程驱动。
 
-素材校验任务复用 `assets` 表的租约字段，服务器去重使用 `video_exports` 队列表：`POST /api/v1/videos/outputs/{id}/variant` 返回 202 任务（已有排队、处理中或未过期的结果时直接复用），`GET /api/v1/videos/exports/{task_id}` 查询排队、处理中、可用或失败，`GET /api/v1/videos/exports/{task_id}/download` 在复核账号、成片状态和有效期后签发下载地址。导出结果沿用源成片的到期时间，不单独延期。
+素材校验任务复用 `assets` 表的租约字段，服务器去重使用 `video_exports` 队列表。升级时先停旧 Worker，执行 `alembic upgrade head` 应用 `0031_export_resolution`，再一起启用新版 API 和 Worker。`POST /api/v1/videos/outputs/{id}/variant` 可传查询参数 `resolution`（`480p`、`720p` 或 `1080p`），省略时保留原片尺寸。同一成片、同一分辨率参数下复用排队中、处理中或未过期的可用任务。`GET /api/v1/videos/exports/{task_id}` 查询处理状态，`GET /api/v1/videos/exports/{task_id}/download` 在复核账号、成片状态和有效期后签发下载地址。导出结果沿用源成片的到期时间。
 
 ## 成片发布
 

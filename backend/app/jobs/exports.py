@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
-from app.database.models import Order, VideoExport, VideoJob, VideoOutput
+from app.database.models import Order, Quote, VideoExport, VideoJob, VideoOutput
 from app.jobs import heavy
 from app.media.delivery import export_variant
 from app.media.intake import MediaValidationError
@@ -87,20 +87,25 @@ def execute_export(engine, lease: ExportLease, storage: OssStorage) -> None:
                     or export.lease_expires_at is None or export.lease_expires_at <= now or export.expires_at <= now
                 ):
                     raise ExportLeaseLost("导出任务租约已失效。")
-                output = database.scalar(
-                    select(VideoOutput).join(VideoJob).join(Order).where(
+                row = database.execute(
+                    select(VideoOutput, Quote.ratio).select_from(VideoOutput)
+                    .join(VideoJob, VideoJob.id == VideoOutput.job_id)
+                    .join(Order, Order.id == VideoJob.order_id)
+                    .join(Quote, Quote.id == Order.quote_id).where(
                         VideoOutput.id == export.output_id, Order.status == "settled",
                         VideoOutput.review != "rejected", VideoOutput.expires_at > now,
                     )
-                )
-                if output is None:
+                ).one_or_none()
+                if row is None:
                     raise ExportLeaseLost("源成片已失效。")
+                output, ratio = row
+                resolution = export.resolution
                 source_key, result_key = output.video_key, export.object_key
             with TemporaryDirectory(prefix=f"yumu-export-{lease.export_id.hex}-") as temporary:
                 source, destination = Path(temporary) / "source.mp4", Path(temporary) / "variant.mp4"
                 try:
                     storage.download_object(source_key, source, None)
-                    export_variant(source, destination)
+                    export_variant(source, destination, ratio=ratio, resolution=resolution)
                     source.unlink()
                     storage.store_verified(result_key, destination, "video/mp4")
                     outcome = ("ready", destination.stat().st_size)
