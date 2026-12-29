@@ -45,7 +45,7 @@ class Relay(Wan3Client):
                            payload, **kwargs) as r:
             r.read()
             if method == "POST" and r.is_error:
-                self._check_post_error(r, "渠道")
+                self._check_post_error(r)
             r.raise_for_status()
             return r
 
@@ -165,10 +165,7 @@ class Relay(Wan3Client):
                 raise Wan3SubmissionUnknown("渠道未确认任务失败。")
             raise VideoRejected(BALANCE_REJECTED)
         if status in ("failed", "cancelled", "canceled", "expired") or not status and body.get("error"):
-            detail = body.get("error")
-            reason = detail.get("user_message") if isinstance(detail, dict) else None
-            raise VideoRejected(self._reason({"message": reason}) or self._reason(body)
-                                or self._reason({"message": body.get("error_message")}) or "渠道生成失败。")
+            raise VideoRejected("生成失败，请检查输入内容或稍后重试。")
 
     def poll(self, task_id):
         if not TASK_ID.fullmatch(task_id):

@@ -13,6 +13,7 @@ from app.jobs import heavy
 from app.jobs.policy import canvas_routes_active, channel_token, lock_catalog, model_cipher
 from app.api.canvas_media import object_key, save_output
 from app.providers.relay import Relay
+from app.providers.privacy import private_markers
 from app.providers.wan3 import VideoRejected as Rejected
 
 GUIDES = Path(__file__).with_name("ecommerce-images")
@@ -100,6 +101,9 @@ def execute(run, services, token, confirm_submission):
         result = body["choices"][0]["message"]["content"]
         if not isinstance(result, str) or not result.strip():
             raise Rejected("模型没有返回文本。")
+        lower = result.lower()
+        if any(value in lower for value in private_markers(key, cfg["endpoint"])):
+            raise Rejected("模型返回了敏感内容，已拦截。")
         return result
 
     if not storage:

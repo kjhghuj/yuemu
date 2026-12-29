@@ -22,6 +22,7 @@ from app.director.outline import single_pass_allowed
 from app.jobs.director import changed
 from app.jobs.policy import lock_catalog
 from app.jobs.settings import WorkerSettings
+from app.providers.privacy import public_message
 
 router = APIRouter(prefix="/videos/director/tasks", tags=["AI 导演"])
 
@@ -52,7 +53,7 @@ def snapshot(task):
         "id": task.id, "node_id": task.node_id, "request": task.inputs["request"], "source": task.inputs["source"],
         "single_pass": task.config.get("single_pass", False),
         "status": task.status, "stage": task.stage, "version": task.version, "parts": task.parts,
-        "message": task.message, "result": task.result, "created_at": task.created_at, "finished_at": task.finished_at,
+        "message": public_message(task.message), "result": task.result, "created_at": task.created_at, "finished_at": task.finished_at,
     }
 
 

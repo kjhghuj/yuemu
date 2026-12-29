@@ -19,6 +19,7 @@ from app.director.drafts import DirectorSettings
 from app.jobs.generate import prepare_plan_media
 from app.jobs.heavy import HeavySlotLost
 from app.jobs.policy import channel_token, lock_catalog, model_key, route_active
+from app.providers.privacy import private_markers
 from app.jobs.queue import LeaseLost
 from app.jobs.segments import plan_data
 from app.providers.director_channel import DirectorChannel
@@ -142,7 +143,7 @@ class AnalysisProgress:
         try:
             result = send(channel, publish if stage in ("window", "draft") else None)
             self.timing.usage(step + ":done", result.usage)
-            visible = visible_fields(result.document, channel.api_key, partial=False)
+            visible = visible_fields(result.document, private_markers(channel.api_key, channel.endpoint), partial=False)
         except DirectorTransportError as error:
             raise ReceiptUnknown from error
         except DirectorRejected:

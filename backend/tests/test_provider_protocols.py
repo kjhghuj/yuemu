@@ -55,7 +55,7 @@ class Wan3ProtocolTest(unittest.TestCase):
 
         with httpx.Client(transport=httpx.MockTransport(handle)) as client:
             wan = Wan3Client(client, "video-key", model="happywan", video_mode="happywan")
-            with self.assertRaisesRegex(VideoRejected, "参考片时长超过渠道限制"):
+            with self.assertRaisesRegex(VideoRejected, "^提交失败，请检查输入内容或稍后重试。$"):
                 wan.submit(prompt="替换商品", seconds=45, resolution="720p", ratio="9:16",
                            images=["https://media.example/p.jpg"], silent_video_url="https://media.example/ref.mp4")
             result = wan.get_status("task_1")
@@ -212,16 +212,15 @@ class GlmProtocolTest(unittest.TestCase):
         with self.assertRaises(ChannelError):
             public_address(httpx.URL("https://127.0.0.1/v1"))
 
-    def test_rejection_reports_business_code_without_leaking_credentials(self):
-        for message in ("余额不足", "Bearer test-key", "https://media.example/signed"):
+    def test_rejection_never_relays_upstream_code_or_message(self):
+        for message in ("余额不足", "Bearer test-key", "https://media.example/signed", "SavorHeart", "models.example"):
             with self.subTest(message=message):
                 def handle(_):
                     return httpx.Response(429, json={"error": {"code": "1113", "message": message}})
 
                 with httpx.Client(transport=httpx.MockTransport(handle)) as client:
-                    with self.assertRaisesRegex(DirectorRejected, "429.*1113") as caught:
+                    with self.assertRaisesRegex(DirectorRejected, "^导演模型请求失败，请稍后重试。$"):
                         self.request(client)
-                self.assertEqual(message in str(caught.exception), message == "余额不足")
 
     def stream_chat(self, chunks, finish="stop", update=None):
         def handle(request):
@@ -271,7 +270,8 @@ class GlmProtocolTest(unittest.TestCase):
                 DirectorContentFiltered if reason == "content_filter" else DirectorResponseError,
             ):
                 list(self.stream_chat(['{"reply":"商品","brief":"替换"}'], reason))
-        for prefix, rest in (("test-", "key"), ("htt", "ps://media.example/signed"), ("da", "ta:video")):
+        for prefix, rest in (("test-", "key"), ("htt", "ps://media.example/signed"), ("da", "ta:video"),
+                             ("SavOr", "Heart"), ("open.big", "model.cn"), ("赏", "心"), ("见微", "灵矩")):
             stream = self.stream_chat(['{"reply":"安全', prefix, rest, '"}'])
             self.assertEqual(next(stream), "安全")
             with self.assertRaises(DirectorResponseError):
@@ -410,7 +410,7 @@ class RelayProtocolTest(unittest.TestCase):
         self.assertEqual(json.loads(self.requests[0].content)["task_ref"], ref)
         self.assertIsNone(relay.poll(ref))
         self.assertEqual(self.requests[-1].url.path, "/v1/media/tasks/" + ref)
-        with self.assertRaisesRegex(VideoRejected, "输入格式错误"):
+        with self.assertRaisesRegex(VideoRejected, "^生成失败，请检查输入内容或稍后重试。$"):
             relay.poll(ref)
 
     def test_g7_upload_and_submit_file_id(self):

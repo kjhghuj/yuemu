@@ -15,12 +15,12 @@ def channel_label(code: str) -> str:
 
 
 PRIVATE_NAMES = ("savorheart", "赏心", "beeftv", "g7zy", "见微灵矩", "bigmodel.cn", "zhipu", "智谱")
-PRIVATE_PATTERN = re.compile(r"https?://|bearer\s|sk-[\w-]+|(?:[\w-]+\.)+[a-z]{2,}\b", re.I)
+PRIVATE_PATTERN = re.compile(r"https?://|\bbearer\s|\bsk-[\w-]+|\.[a-z]{2,}\b", re.I)
 
 
 def private_markers(key: str, endpoint: str) -> tuple[str, ...]:
     host = urlsplit(endpoint).hostname
-    return (*PRIVATE_NAMES, *(s.lower() for s in (key, host) if s))
+    return (*PRIVATE_NAMES, *(s.lower() for s in (key, host) if s), "bearer ")
 
 
 def exposes_channel(text: str, markers=PRIVATE_NAMES) -> bool:

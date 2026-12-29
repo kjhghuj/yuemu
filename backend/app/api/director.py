@@ -35,6 +35,7 @@ from app.media.intake import MediaValidationError, validate_source_video
 from app.media.reference import prepare_wan_reference
 from app.providers.glm import DirectorContentFiltered, DirectorRejected, DirectorResponseError, director_events
 from app.providers.wan3 import WanParameters
+from app.providers.privacy import public_message
 from app.storage.oss import OssStorage, get_oss_storage
 
 router = APIRouter(prefix="/videos/director", tags=["AI 导演"])
@@ -277,7 +278,7 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database, timing):
 def save_preview(database, owner_id, body, config, data, duration_ms, *, commit=True) -> Preview:
     segments = [
         PreviewSegment(
-            **segment, issue=issue,
+            **segment, issue=public_message(issue),
             parameters=WanParameters(
                 config["display"], Segment(segment["start_ms"], segment["end_ms"], config["video_mode"]).generation_seconds,
                 body.resolution, body.ratio,
@@ -290,7 +291,7 @@ def save_preview(database, owner_id, body, config, data, duration_ms, *, commit=
     pricing = video_pricing(database, owner_id, config, body.resolution, estimate, duration_ms) if estimate else None
     if pricing:
         estimate = pricing["total"]
-    result = Preview(preview_id=None, segments=segments, warnings=data["outline"]["warnings"],
+    result = Preview(preview_id=None, segments=segments, warnings=[public_message(w) for w in data["outline"]["warnings"]],
                      video_mode=config["video_mode"], estimated_fen=estimate, pricing=pricing)
     if all(segment.prompt for segment in segments):
         if not database.scalar(select(Project.id).where(

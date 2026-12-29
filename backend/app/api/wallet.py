@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.api.errors import ErrorResponse
 from app.auth.session import CurrentUser
+from app.providers.privacy import public_message
 from app.config import ENVIRONMENT
 from app.database.models import MembershipEntry, RechargeProduct, VideoJob, Wallet, WalletTransaction
 from app.database.session import DatabaseSession
@@ -90,5 +91,5 @@ def list_transactions(response: Response, database: DatabaseSession, user: Curre
     response.headers["Cache-Control"] = "no-store"
     return [TransactionResponse(
         id=row.id, type=row.type, amount_fen=row.amount_fen, balance_after_fen=row.available_after_fen,
-        created_at=row.created_at, note=row.note, job_id=job_id, membership_order=membership,
+        created_at=row.created_at, note=public_message(row.note), job_id=job_id, membership_order=membership,
     ) for row, job_id, membership in rows]

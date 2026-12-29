@@ -9,6 +9,7 @@ from pydantic_core import from_json
 
 from app.providers.director_channel import DEFAULT_ENDPOINT, DirectorChannel
 from app.providers.endpoint import ChannelError, public_stream
+from app.providers.privacy import private_markers
 
 MODEL = "glm-5.3-flash"
 CHAT_URL = DEFAULT_ENDPOINT + "/chat/completions"
@@ -53,41 +54,41 @@ def request_director_json(
     return send(api_key)
 
 
-def _safe_reply(answer: str, key: str) -> str:
+def _safe_reply(answer: str, markers: tuple[str, ...]) -> str:
     document = from_json(answer, allow_partial="trailing-strings")
-    return _safe_text(document.get("reply") if isinstance(document, dict) else None, key)
+    return _safe_text(document.get("reply") if isinstance(document, dict) else None, markers)
 
 
-def _safe_text(text, key: str, *, partial=True) -> str:
+def _safe_text(text, markers: tuple[str, ...], *, partial=True) -> str:
     if not isinstance(text, str):
         return ""
     lower = text.lower()
-    for marker in (key.lower(), "https://", "http://", "data:", "\x00"):
-        if marker and marker in lower:
-            raise DirectorResponseError("导演回复包含无法保存的链接或内容。")
+    markers = (*markers, "https://", "http://", "data:", "\x00")
+    if any(marker in lower for marker in markers):
+        raise DirectorResponseError("导演回复包含无法保存的链接或内容。")
     if partial:
-        hidden = max((i for marker in (key.lower(), "https://", "http://", "data:")
+        hidden = max((i for marker in markers
                       for i in range(1, len(marker)) if lower.endswith(marker[:i])), default=0)
         if hidden:
             return text[:-hidden]
     return text
 
 
-def visible_fields(document, key: str, *, partial=True) -> dict:
+def visible_fields(document, markers: tuple[str, ...], *, partial=True) -> dict:
     # 只透出镜头白名单。字段乱序时按同一镜头更新，跨包的链接或密钥前缀暂不显示。
     if not isinstance(document, dict):
         return {}
     segments = document.get("segments")
     draft = isinstance(segments, list) and segments and isinstance(segments[0], dict)
     rows = segments[0].get("shots") if draft else document.get("scenes")
-    summary = _safe_text(document.get("summary"), key, partial=partial)
+    summary = _safe_text(document.get("summary"), markers, partial=partial)
     shots = []
     for row in rows if isinstance(rows, list) else ():
         if not isinstance(row, dict):
             continue
         shot = {name: row[name] for name in ("start_ms", "end_ms") if type(row.get(name)) is int}
         for name in ("direction", "replacement") if draft else ("summary",):
-            shot[name] = _safe_text(row.get(name), key, partial=partial)
+            shot[name] = _safe_text(row.get(name), markers, partial=partial)
         shots.append(shot)
     return {"summary": summary, "shots": shots}
 
@@ -115,7 +116,8 @@ def director_events(
 ) -> Iterator[str | DirectorResponse]:
     channel = api_key if isinstance(api_key, DirectorChannel) else None
     key = channel.api_key if channel else api_key
-    provider = "导演模型" if channel else "智谱"
+    markers = private_markers(key, channel.endpoint if channel else DEFAULT_ENDPOINT)
+    provider = "导演模型"
     content = []
     if video_url is not None:
         content.append({"type": "video_url", "video_url": {"url": video_url}})
@@ -164,12 +166,12 @@ def director_events(
                     if chunk:
                         answer += chunk
                         if update and answer.lstrip().startswith("{"):
-                            fields = visible_fields(from_json(answer, allow_partial="trailing-strings"), key)
+                            fields = visible_fields(from_json(answer, allow_partial="trailing-strings"), markers)
                             if fields != last:
                                 update(fields)
                                 last = fields
                         if emit_reply and answer.strip():
-                            partial = _safe_reply(answer, key)
+                            partial = _safe_reply(answer, markers)
                             if partial.startswith(shown) and partial != shown:
                                 yield partial[len(shown):]
                                 shown = partial
@@ -185,31 +187,17 @@ def director_events(
                 answer = choice["message"]["content"]
         if not isinstance(answer, str) or not answer.strip():
             raise DirectorResponseError(f"{provider}未返回方案正文。")
-        if key and key in answer:
-            raise DirectorResponseError("导演答复含连接凭据，已拒绝。")
         try:
             document = json.loads(answer)
         except json.JSONDecodeError as error:
             raise DirectorResponseError(f"{provider}返回的方案不是有效 JSON（第 {error.lineno} 行，第 {error.colno} 列）。") from None
-        if key and key in json.dumps(document, ensure_ascii=False):
-            raise DirectorResponseError("导演答复含连接凭据，已拒绝。")
-    except ChannelError as error:
-        raise DirectorRejected(str(error)) from None
+        _safe_text(json.dumps(document, ensure_ascii=False), markers, partial=False)
+    except ChannelError:
+        raise DirectorRejected("导演模型连接不可用。") from None
     except httpx.HTTPStatusError as error:
         status = error.response.status_code
-        try:
-            detail = error.response.json()["error"]
-            code = str(detail.get("code", ""))
-            message = detail.get("message", "")
-        except (ValueError, KeyError, TypeError, AttributeError):
-            code, message = "", ""
-        suffix = f"（{code}）" if re.fullmatch(r"[0-9]+", code) and key not in code else ""
-        if (not isinstance(message, str) or key in message or re.search(
-            r"https?://|data:|bearer|[A-Za-z0-9_-]{20,}", message, re.I,
-        )):
-            message = ""
         cls = DirectorRejected if 400 <= status < 500 else DirectorTransportError
-        raise cls(f"{provider} HTTP {status}{suffix}。{message}") from error
+        raise cls("导演模型请求失败，请稍后重试。") from None
     except httpx.TimeoutException as error:
         raise DirectorTransportError(f"{provider}请求超时，请稍后重试。") from error
     except httpx.RequestError as error:
