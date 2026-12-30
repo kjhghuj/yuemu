@@ -20,6 +20,16 @@ RATIOS = ("9:16", "16:9", "1:1", "4:3", "3:4", "21:9")
 BASE_URL = "https://api.savorheart.com/v1"
 TASK_ID = re.compile(r"[A-Za-z0-9_-]+")
 BALANCE_REJECTED = "提交失败，请重试"
+_REJECTIONS = {
+    400: "视频请求未通过校验，请检查生成参数或联系管理员。",
+    401: "服务验证失败，请联系管理员。",
+    403: "服务拒绝访问，请联系管理员。",
+    404: "请求的服务或资源不存在，请联系管理员。",
+    413: "提交内容过大，请减小素材大小。",
+    415: "不支持此媒体格式，请更换素材。",
+    422: "请检查生成参数和参考素材。",
+    429: "请求过于频繁，请稍后重试。",
+}
 _LOW_BALANCE = re.compile(
     r"余额不足|额度不足|账户欠费|insufficient[ _-](?:user[ _-])?(?:balance|quota|funds|credits?)\b|"
     r"not enough (?:balance|credits?)\b", re.I,
@@ -158,7 +168,7 @@ class Wan3Client:
         return self.client.stream(method, url, json=payload, follow_redirects=False,
                                   headers={"Authorization": f"Bearer {self.api_key}"})
 
-    def _check_post_error(self, response: httpx.Response) -> None:
+    def _check_post_error(self, response: httpx.Response, *, video: bool = False) -> None:
         try:
             detail = response.json()
         except ValueError:
@@ -171,8 +181,15 @@ class Wan3Client:
             return
         if response.status_code == 402 or balance_error(body):
             raise VideoRejected(BALANCE_REJECTED)
-        if response.status_code in (400, 401, 403, 404, 413, 415, 422, 429):
-            raise VideoRejected("提交失败，请检查输入内容或稍后重试。")
+        if reason := _REJECTIONS.get(response.status_code):
+            if not video:
+                raise VideoRejected("提交失败，请检查输入内容或稍后重试。")
+            # 同一个 400 也可能是模型暂停服务，不向页面透传模型名、链接或错误原文。
+            error = body.get("error")
+            message = error.get("message") if isinstance(error, dict) else body.get("message")
+            if isinstance(message, str) and message.startswith(f"当前模型 {self.model} 暂时不可用"):
+                reason = "当前视频模型暂时不可用，请更换模型或稍后重试。"
+            raise VideoRejected(f"{reason}未取得视频任务号（HTTP {response.status_code}）。")
 
     def _request_json(self, method: str, url: str, payload: dict | None = None) -> dict:
         try:

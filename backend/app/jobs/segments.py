@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import BigInteger, func, select
 from sqlalchemy.orm import Session
 
+from app.config import DEVELOPMENT
 from app.database.models import Asset, DirectorPlan, Order, ProviderAttempt, Quote, QuoteAsset, VideoJob, VideoSegment
 from app.director.workflow import PreparedVideoPlan
 from app.jobs.policy import channel_token, lock_catalog
@@ -12,7 +13,7 @@ from app.providers.wan3 import BALANCE_REJECTED, MODEL
 
 
 def _failure_message(reason: str) -> str:
-    return reason if reason == BALANCE_REJECTED else f"{reason} 已全额解冻。"
+    return reason if DEVELOPMENT or reason == BALANCE_REJECTED else f"{reason} 已全额解冻。"
 
 
 def load_generation(

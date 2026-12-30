@@ -358,6 +358,29 @@ class RelayProtocolTest(unittest.TestCase):
             "provider": provider, "endpoint": "https://relay.example/v1", "model": "video",
         })
 
+    def test_unavailable_video_model_is_identified_without_echoing_the_response(self):
+        relay = self.relay("savorheart")
+        relay.model = "happywan"
+        ref = uuid4()
+        self.responses.append(httpx.Response(400, json={"error": {
+            "type": "invalid_request_error", "code": "invalid_request",
+            "message": "当前模型 happywan 暂时不可用，请换其他模型或稍后重试 https://relay.example/test-key",
+        }}))
+        with self.assertRaises(VideoRejected) as raised:
+            relay.video(ref, "测试", [], self.options)
+        self.assertEqual(str(raised.exception), "当前视频模型暂时不可用，请更换模型或稍后重试。未取得视频任务号（HTTP 400）。")
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(self.requests[0].headers["X-Client-Submission-Id"], str(ref))
+
+    def test_video_rejection_separates_rate_limits_from_input_errors(self):
+        relay = self.relay("savorheart")
+        for status, reason in [(400, "校验"), (415, "格式"), (429, "频繁")]:
+            self.responses.append(httpx.Response(status, json={"error": {"message": "test-key"}}))
+            with self.assertRaisesRegex(VideoRejected, reason) as raised:
+                relay.video(uuid4(), "测试", [], self.options)
+            self.assertIn(f"HTTP {status}", str(raised.exception))
+            self.assertNotIn("test-key", str(raised.exception))
+
     def test_insufficient_balance_rejects_video_without_disclosing_channel_details(self):
         relay = self.relay("savorheart")
         for response in (
@@ -376,13 +399,14 @@ class RelayProtocolTest(unittest.TestCase):
         relay = self.relay("savorheart")
         for response in (
             httpx.Response(502, text="Bad Gateway"),
+            httpx.Response(400, json={"id": "existing_task", "error": {"message": "当前模型 video 暂时不可用"}}),
             httpx.Response(402, json={"id": "existing_task"}),
             httpx.Response(200, json={"status": "queued"}),
         ):
             self.responses.append(response)
             with self.assertRaises(Wan3SubmissionUnknown):
                 relay.video("order_1", "测试", [], self.options)
-        self.assertEqual(len(self.requests), 3)
+        self.assertEqual(len(self.requests), 4)
 
     def test_query_balance_error_needs_explicit_task_failure(self):
         relay = self.relay("savorheart")

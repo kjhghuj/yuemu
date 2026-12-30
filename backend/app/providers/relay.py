@@ -45,7 +45,7 @@ class Relay(Wan3Client):
                            payload, **kwargs) as r:
             r.read()
             if method == "POST" and r.is_error:
-                self._check_post_error(r)
+                self._check_post_error(r, video=path == "/videos")
             r.raise_for_status()
             return r
 
@@ -109,6 +109,8 @@ class Relay(Wan3Client):
                 payload.update(ratio=ratio, files=[{"file_id": value} for _, value in references])
                 headers["Idempotency-Key"] = str(ref)
             else:
+                if self.provider == "savorheart":
+                    headers["X-Client-Submission-Id"] = str(ref)
                 payload["aspect_ratio"] = ratio
                 for kind, value in references:
                     payload.setdefault(kind + "s", []).append(value)

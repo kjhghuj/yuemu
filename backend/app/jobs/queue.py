@@ -218,8 +218,9 @@ def release_order(
         record_movement(
             database, wallet, kind="unfreeze", amount=quote.total_fen, now=now, note="视频任务全额解冻", order_id=order.id,
         )
+    notice = "已结束，未扣款。" if DEVELOPMENT else "已结束，冻结款项已释放。"
     notify(database, order.owner_id, f"release:{job.id}", "作品", "视频未交付",
-           f"任务 {job.id} 已结束，冻结款项已释放。", "/history")
+           f"任务 {job.id} {notice}", "/history")
     order.status = "released"
     order.finished_at = now
     job.status = status
