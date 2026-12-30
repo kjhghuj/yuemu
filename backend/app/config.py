@@ -8,6 +8,7 @@ from sqlalchemy.engine import URL
 
 ENVIRONMENT = os.getenv("YUMU_ENVIRONMENT", "production")
 DEVELOPMENT = ENVIRONMENT == "development"
+DEVELOPER_EMAIL = "developer@yumu.local"
 
 
 class Settings(BaseSettings):

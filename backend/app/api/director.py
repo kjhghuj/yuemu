@@ -296,9 +296,9 @@ def save_preview(database, owner_id, body, config, data, duration_ms, *, commit=
         )
         for segment, issue in zip(data["segments"], data["outline"]["review_messages"], strict=True)
     ]
-    estimate = video_price(database, config, body.resolution)
+    estimate = video_price(database, owner_id, config, body.resolution)
     from app.billing.generation import video_pricing
-    pricing = video_pricing(database, owner_id, config, body.resolution, estimate, duration_ms) if estimate else None
+    pricing = video_pricing(database, owner_id, config, body.resolution, estimate, duration_ms) if estimate is not None else None
     if pricing:
         estimate = pricing["total"]
     result = Preview(preview_id=None, segments=segments, warnings=[public_message(w) for w in data["outline"]["warnings"]],

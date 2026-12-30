@@ -6,6 +6,7 @@ from dateutil.relativedelta import relativedelta
 from sqlalchemy import select, func
 
 from app.api.errors import ApiError
+from app.billing.prices import uses_purchase_price
 from app.billing.wallets import record_movement
 from app.database.messages import notify
 from app.database.models import MembershipEntry as Entry, MembershipOrder as Period, MembershipPlan as Plan
@@ -153,8 +154,9 @@ def member_price(db, owner, model, unit, resolution, price, units):
         if restricted:
             raise ApiError(422, "MEMBER_REQUIRED", "该模型仅限以下会员等级使用：" + "、".join(sorted(set(restricted))))
     base = price * units
-    total = discounted(rule, price, units)
-    if total <= 0:
+    at_cost = uses_purchase_price(db, owner)
+    total = base if at_cost else discounted(rule, price, units)
+    if total < 0 or (total == 0 and not at_cost):
         raise ApiError(422, "INVALID_PRICE", "折后金额不足一分，请联系管理员检查定价。")
     return dict(base=base, saving=base-total, total=total, unit=unit, price=price,
                 period=str(current[0].id) if current else None, version=str(current[1].id) if current else None)

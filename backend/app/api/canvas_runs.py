@@ -13,7 +13,7 @@ from app.api.relays import model_label, offerings, studio_role
 from app.providers.privacy import channel_label, opaque_id, public_message
 from app.auth.session import CurrentUser
 from app.billing.memberships import member_price
-from app.billing.prices import purchase_cost, unit_price
+from app.billing.prices import purchase_cost
 from app.billing.wallets import canvas_movement, lock_wallet
 from app.jobs.policy import lock_catalog, read_setting
 from app.config import DEVELOPMENT
@@ -117,7 +117,7 @@ def price_for(body, database, user):
         project = database.get(Project, body.target.projectId)
         if not project or project.owner_id != user.id:
             raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在。")
-    catalog = list(offerings(database))
+    catalog = list(offerings(database, user.id))
     for provider, channel, item in catalog:
         match = (opaque_id(provider) if DEVELOPMENT else "platform", item["public_id"])
         if match == (body.group, body.model) and DEVELOPMENT and item["revision"] != body.revision:
@@ -146,7 +146,8 @@ def price_for(body, database, user):
     if body.action == "video" and any(item.get(k) and body.options.get(field) not in item[k]
                                       for k, field in (("resolutions", "resolution"), ("ratios", "ratio"))):
         raise ApiError(422, "MODEL_OPTIONS", "请检查所选模型支持的分辨率和画幅。")
-    price = unit_price(database, item["public_id"], item["unit"], resolution)
+    spec = resolution if item["unit"] in ("second", "video_call") else item["unit"]
+    price = item["prices"].get(spec)
     if price is None:
         raise ApiError(422, "PRICE_MISSING", "所选规格尚未定价，请在价格管理中设置。")
     pricing = member_price(database, user.id, item["public_id"], item["unit"], resolution, price, units)
@@ -163,7 +164,7 @@ def price_for(body, database, user):
     if product:
         # 两个模型各自应用会员权益，只给本次成图生成一份可复核的总报价。
         for group, source, model in catalog:
-            if studio_role(group, source, model, route) == "text" and model["prices"].get("call"):
+            if studio_role(group, source, model, route) == "text" and "call" in model["prices"]:
                 break
         else:
             raise ApiError(422, "MODEL_UNAVAILABLE", "商品图服务暂不可用，请联系管理员核对作图配置。")

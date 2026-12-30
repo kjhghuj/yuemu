@@ -6,7 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects.postgresql import insert
 
 from app.database.models import User
-from app.config import DEVELOPMENT, ENVIRONMENT
+from app.config import DEVELOPER_EMAIL, DEVELOPMENT, ENVIRONMENT
 
 from app.admin import access, accounts, finance, generation, site, videos
 
@@ -42,7 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         pass
     if DEVELOPMENT:
         with database.begin() as conn:
-            account = insert(User).values(email="developer@yumu.local", nickname="开发管理员", is_admin=True)
+            account = insert(User).values(email=DEVELOPER_EMAIL, nickname="开发管理员", is_admin=True)
             app.state.developer = conn.scalar(account.on_conflict_do_update(
                 index_elements=[User.email], set_={"is_admin": True, "is_disabled": False},
             ).returning(User.id))

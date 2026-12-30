@@ -4,7 +4,8 @@ from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.database.models import PriceRule
+from app.config import DEVELOPER_EMAIL, DEVELOPMENT
+from app.database.models import PriceRule, User
 from app.providers.wan3 import RESOLUTIONS
 
 
@@ -31,6 +32,13 @@ def purchase_cost(item, resolution):
     if item["unit"] in ("second", "video_call"):
         return item.get("costs", {}).get(resolution)
     return item.get("cost")
+
+
+def uses_purchase_price(database, owner):
+    if not DEVELOPMENT or owner is None:
+        return False
+    user = database.get(User, owner)
+    return bool(user and user.is_admin and not user.is_disabled and user.email == DEVELOPER_EMAIL)
 
 
 def automatic_price(cost_fen):

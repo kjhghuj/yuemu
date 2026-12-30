@@ -13,7 +13,7 @@ from app.admin.access import Admin, audit
 from app.api.errors import ApiError
 from app.auth.session import CurrentUser
 from app.config import DEVELOPMENT
-from app.billing.prices import price_book, specs, update_automatic_prices
+from app.billing.prices import price_book, purchase_cost, specs, update_automatic_prices, uses_purchase_price
 from app.billing.savorheart import (
     SYNC_KEY, fetch_prices, match_price, options, pricing_url, sync_prices, tier_rates, uses_savor_pricing,
 )
@@ -359,8 +359,9 @@ def save(identifier: str, body: ChannelInput, database: DatabaseSession, admin: 
     return list_relays(database, admin)
 
 
-def offerings(database):
+def offerings(database, owner=None):
     book = price_book(database)
+    at_cost = uses_purchase_price(database, owner)
     for code, channel in catalog(database).items():
         if channel["enabled"] and channel.get("encrypted_key"):
             for item in channel["models"]:
@@ -369,7 +370,10 @@ def offerings(database):
                     allowed = specs(item["unit"])
                     if item["unit"] in ("second", "video_call") and item.get("resolutions"):
                         allowed = item["resolutions"]
-                    yield code, channel, {**item, "prices": {k: prices[k] for k in allowed if k in prices}}
+                    prices = {k: prices[k] for k in allowed if k in prices}
+                    if at_cost:
+                        prices = {k: cost for k in prices if (cost := purchase_cost(item, k)) is not None}
+                    yield code, channel, {**item, "prices": prices}
 
 
 @router.get("/relays")
@@ -378,7 +382,7 @@ def published(database: DatabaseSession, user: CurrentUser):
     return [{"group": opaque_id(code) if DEVELOPMENT else "platform", "channel": channel_label(code) if DEVELOPMENT else "平台",
              "studio": studio_role(code, channel, item, route),
              "model": item["public_id"], "capability": item["capability"],
-             "prices": item["prices"], "unit": item["unit"], "revision": item["revision"]} for code, channel, item in offerings(database) if item["prices"]]
+             "prices": item["prices"], "unit": item["unit"], "revision": item["revision"]} for code, channel, item in offerings(database, user.id) if item["prices"]]
 
 
 class Routing(BaseModel):

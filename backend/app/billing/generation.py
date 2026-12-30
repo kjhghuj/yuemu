@@ -10,7 +10,7 @@ from app.api.errors import ApiError
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import Asset, DirectorPreview, Order, Project, Quote, QuoteAsset, VideoJob, Wallet
 from app.editing.timeline import TimelineError, VideoMode, required_segment_count
-from app.billing.prices import unit_price
+from app.billing.prices import unit_price, uses_purchase_price
 from app.billing.memberships import member_price
 from app.jobs.policy import generation_snapshot, lock_catalog, missing_model_keys
 from app.jobs.segments import attach_plan
@@ -45,8 +45,11 @@ def quote_routing(config):
     return {key: config.get(key) for key in ("selection", "routes", "wan_channel", "director_channel", "sale", "instruction")}
 
 
-def video_price(database, config, resolution):
-    return unit_price(database, config["display"], config["sale"]["unit"], resolution)
+def video_price(database, owner, config, resolution):
+    price = unit_price(database, config["display"], config["sale"]["unit"], resolution)
+    if price is not None and uses_purchase_price(database, owner):
+        return config["purchase_fen"]
+    return price
 
 
 def video_pricing(database, owner, config, resolution, price, duration_ms):
@@ -62,7 +65,7 @@ def create_quote(
     config, assets = generation_inputs(database, owner_id, project_id, asset_ids, resolution, market, language, selection)
     duration_ms = assets[0].duration_ms
     model = config["display"]
-    price = video_price(database, config, resolution)
+    price = video_price(database, owner_id, config, resolution)
     if price is None:
         raise ApiError(422, "VIDEO_PRICE_UNAVAILABLE", f"{model} 的 {resolution} 尚未定价，可预览提示词，暂不能下单。")
     wallet = database.get(Wallet, owner_id)
@@ -133,7 +136,7 @@ def queue_generation(
     if (quote.routing != quote_routing(config)
             or (quote.model_id, quote.video_mode) != (config["display"], config["video_mode"])):
         raise ApiError(409, "VIDEO_MODEL_CHANGED", "视频模型已切换，请重新预览并获取报价。")
-    price = video_price(database, config, quote.resolution)
+    price = video_price(database, owner_id, config, quote.resolution)
     if price is None:
         raise ApiError(422, "VIDEO_PRICE_UNAVAILABLE", "该规格已停止定价。")
     pricing = video_pricing(database, owner_id, config, quote.resolution, price, quote.duration_ms)

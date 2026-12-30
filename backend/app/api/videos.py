@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import and_, func, select
 
@@ -45,8 +45,8 @@ class ModelChoice(VideoOption):
     ratios: list[str]
 
 
-def available_models(database):
-    for group, channel, item in offerings(database):
+def available_models(database, owner=None):
+    for group, channel, item in offerings(database, owner):
         if item["capability"] == "video" and item.get("video_mode"):
             role = "wan"
         elif item["capability"] == "text" and (DEVELOPMENT or item["director_verified"]):
@@ -201,12 +201,13 @@ class VideoExportResponse(BaseModel):
 
 
 @router.get("/options", operation_id="getVideoOptions")
-def get_video_options(database: DatabaseSession) -> VideoOptions:
+def get_video_options(database: DatabaseSession, request: Request) -> VideoOptions:
     director, resolutions, models = generation_options(database)
     mode = models["wan"].get("video_mode") or "happywan"
     model = model_label(models["wan"].get("public_id", ""))
     span = duration_range(models["wan"]) if mode == "happywan" else None
-    choices = list(available_models(database))
+    # 首页也会匿名读取选项，只有本机开发环境绑定固定账号。
+    choices = list(available_models(database, request.app.state.developer if DEVELOPMENT else None))
     defaults = read_setting(database, "relay-routing")
     selected = {role: choice.value for role, route, choice in choices if defaults.get(role) == route}
     default = next((c for role, route, c in choices if role == "wan" and route == defaults.get(role)), None)
@@ -237,10 +238,10 @@ class EstimateInput(BaseModel):
 @router.post("/estimate")
 def estimate_video(body: EstimateInput, database: DatabaseSession, user: CurrentUser):
     from app.billing.memberships import member_price
-    for role, _, model in available_models(database):
+    for role, _, model in available_models(database, user.id):
         if role == "wan" and model.value == body.choice:
             price = model.prices.get("call" if model.unit == "call" else body.resolution)
-            if price:
+            if price is not None:
                 return member_price(database, user.id, model.model_id, model.unit, body.resolution, price,
                                     body.seconds if model.unit == "second" else 1)
     raise ApiError(422, "PRICE_MISSING", "所选模型或规格尚未定价。")
