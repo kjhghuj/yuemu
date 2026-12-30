@@ -87,7 +87,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const [draft, setDraft] = useState<DirectorSession>(() => data.director?.context === context
         ? data.director : { context, messages: [], brief: request.brief });
     const analysis = useAnalysis(ctx, ctx.node.id);
-    const creativeBrief = inline && !draft.messages.length && !(quick && draft.preview)
+    const creativeBrief = inline && !draft.messages.length && !draft.preview
         ? read<GeneratorData>(ctx.getUpstream().find(node => node.type === TYPES.generator)).brief?.trim() ?? ""
         : draft.brief;
     const applied = useRef(data.appliedAnalysisId);
@@ -465,7 +465,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
             <p>预览编号 {preview.preview_id}</p>
             <p>参考视频 {request.video_asset_id}</p>
             {request.image_asset_ids.map((id, i) => <p key={id}>{i ? "辅图 " + i : "主图"} · {id}</p>)}
-            <p>{request.market || "未指定市场"} · {request.language} · {request.resolution} · {request.ratio}</p>
+            <p>{request.market || "未指定市场"} · 默认语言 {request.language} · {request.resolution} · {request.ratio}</p>
             <p>导演 {request.director_choice || model || "平台默认"} · 视频 {preview.segments[0]?.parameters.model ?? target}</p>
             {quick && replan}
         </details>}

@@ -2,9 +2,15 @@
 import re
 from decimal import Decimal
 
+from app.jobs.policy import LANGUAGES
+
 
 _CAPTION_CLOCK = r'\d+(?::\d{1,2}){0,2}(?:[.,]\d{1,3})?'
 _CAPTION_LABEL = re.compile(r'字幕|subtitles|captions', re.I)
+_VOICE = r'(?:AI\s*)?(?:口播|配音|女声|男声|画外音|旁白|voice[- ]?over|narration)'
+_LANGUAGE_CODES = {label: code for code, label in LANGUAGES.items()}
+_LANGUAGE_CODES.update(英文="en", 普通话="zh", english="en")
+_LANGUAGE = "(?:" + "|".join(_LANGUAGE_CODES) + ")"
 _SECTION_HEADING = re.compile(r'^\s*(?:【([^】]+)】|#{1,6}\s+(.+?)|([^\d：:。！？!?\n]{1,70})[：:]|[一二三四五]、(.+?))\s*$')
 _TIMED_CAPTION = re.compile(
     rf'(?<![\d.])(?P<start>{_CAPTION_CLOCK})[ \t]*(?P<start_unit>毫秒|ms|秒|s)?[ \t]*'
@@ -67,12 +73,31 @@ def _subtitles_pending(cues, reviews, operator, previous):
     return False
 
 
+def requested_language(*texts: str, subtitle: bool = False) -> str | None:
+    """按来源优先级取同一项的最后一次明确指定，字幕和口播互不覆盖。"""
+    term = r'(?:字幕|subtitles|captions)' if subtitle else _VOICE
+    pattern = re.compile(
+        r'(?P<ignore>(?:不要|无需|取消|禁止|不生成|去除|删除|原片的?|原有的?)\s*)?'
+        rf'(?:(?P<before>{_LANGUAGE})\s*(?:的|进行)?\s*{term}|'
+        rf'{term}(?:语言)?\s*(?:改成|改为|换成|使用|采用|用|为|[：:])\s*(?P<after>{_LANGUAGE}))', re.I,
+    )
+    for text in texts:
+        matches = [m for m in pattern.finditer(text) if not m["ignore"]]
+        if matches:
+            match = matches[-1]
+            return _LANGUAGE_CODES[(match["before"] or match["after"]).lower()]
+    return None
+
+
 def _explicit_subtitle_mode(*texts):
     for value in filter(None, texts):
         if re.search(r'(?:不要|无需|不需要|禁止|不添加|不加|不生成|取消)(?:任何|新的?|生成|英文|画面){0,3}'
                      r'(?:(?:口播|配音|旁白|画外音)\s*[和与或、及]\s*)?字幕|no (?:new )?(?:subtitles|captions)', value, re.I):
             return 'none'
-        if re.search(r'(?:英文|英语|新)字幕|字幕[^。！？\n]{0,45}(?:译|翻|润色|改为)|(?:替换|添加|叠加|烧录)字幕|(?:translate|replace|add|burn)[^.!?\n]{0,30}(?:subtitles|captions)', value, re.I):
+        if requested_language(value, subtitle=True) or re.search(
+            r'新字幕|字幕[^。！？\n]{0,45}(?:译|翻|润色|改为)|(?:替换|添加|叠加|烧录)字幕|'
+            r'(?:translate|replace|add|burn)[^.!?\n]{0,30}(?:subtitles|captions)', value, re.I,
+        ):
             return 'replace'
     return None
 
@@ -102,14 +127,14 @@ def unambiguous_no_subtitles(brief: str, instruction: str) -> bool:
 def _explicit_voice(value):
     if not value:
         return None
-    term = r'(?:AI\s*)?(?:口播|配音|女声|男声|画外音|旁白|voice[- ]?over|narration)'
+    term = _VOICE
     old_voice = (r'(?:去除|移除|删除|清除|不要|不保留|消除)\s*(?:视频中?的?|全片的?)?\s*'
                  r'(?:原片的?|原来的?|原有的?|原|旧)\s*(?:全部|所有)?\s*(?:人声|口播|配音|画外音|旁白)')
     value = re.sub(old_voice, '', value, flags=re.I)
     value = re.sub(r'(?:原片的?|原有的?|原|旧)\s*(?:口播|配音|画外音|旁白)', '', value, flags=re.I)
     negative = (r'全片静音|整段静音|无' + term + r'(?!素材|文件|参考)|'
-                r'(?:不要|无需|不需要|不加|不添加|不生成|不启用|不开启?|不使用|不做|禁止|关闭|取消|去掉|去除|否定|不)'
-                r'\s*(?:任何|新增|新的?|英文|英语|生成|添加|开启|启用|使用){0,3}\s*(?:字幕\s*[和与或、及]\s*)?'
+                r'(?:不要|无需|不需要|不加|不添加|不生成|不启用|不开启?|不使用|不出现|不做|禁止|关闭|取消|去掉|去除|否定|不)'
+                rf'\s*(?:任何|新增|新的?|{_LANGUAGE}|生成|添加|开启|启用|使用|出现){{0,3}}\s*(?:字幕\s*[和与或、及]\s*)?'
                 + term + rf'(?:\s*(?:和|与|及|或|、)?\s*{term})*' +
                 r'|\b(?:no|without) (?:new )?(?:voice[- ]?over|narration)\b')
     matched = list(re.finditer(rf'(?P<off>{negative})|{term}', value, re.I))
@@ -136,6 +161,9 @@ def preserve_voice_request(brief: str, message: str, previous_brief: str) -> str
     requested = _explicit_voice(message)
     if requested is None:
         requested = _explicit_voice(previous_brief)
+    language = requested_language(message, previous_brief)
     if requested is False and _explicit_voice(brief) is not False:
-        return brief.rstrip() + "\n不生成口播。"
+        brief = brief.rstrip() + "\n不生成口播。"
+    elif requested is True and language and (requested_language(brief) != language or _explicit_voice(brief) is not True):
+        brief = brief.rstrip() + f"\n使用{LANGUAGES[language]}口播。"
     return brief

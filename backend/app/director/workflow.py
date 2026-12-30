@@ -103,7 +103,7 @@ def prepare_video_plan(
             client, api_key, duration_ms=info.duration_ms, evidence=evidence,
             utterances=transcript.cues, clips=clips, product_image_urls=product_image_urls,
             market=settings.market, language=settings.language, video_mode=settings.video_mode,
-            brief="\n".join(filter(None, (settings.instruction, settings.brief))),
+            brief=settings.brief, preset=settings.instruction,
         )
 
         references = Path(mkdtemp(prefix="wan-references-", dir=workdir))

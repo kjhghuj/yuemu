@@ -37,6 +37,32 @@ class WanDraftProtocolTest(unittest.TestCase):
         self.assertTrue(spoken.edit_spec["voice_required"])
         self.assertEqual(spoken.voiceover, row["voiceover"])
 
+    def test_user_brief_overrides_voice_preset_and_default_language(self):
+        row = {**self.draft_row(), "voiceover": "Look at the label.", "audio_direction": "添加马来语旁白。"}
+        calls = []
+
+        def handle(request):
+            instruction = json.loads(request.content)["messages"][1]["content"][-1]["text"]
+            calls.append(json.loads(instruction.splitlines()[-2]))
+            return self.reply({"segments": [row]})
+
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            quiet = DirectorSettings("MY", "ms", "720p", "9:16", "不要口播", instruction="添加马来语旁白")
+            prompt = build_wan_prompt(self.request(client, quiet), quiet)
+            self.assertTrue(calls[-1]["voice_suppressed"])
+            self.assertIn("不生成口播", prompt)
+            self.assertNotIn("马来语旁白", prompt)
+            self.assertNotIn(row["voiceover"], prompt)
+            brief = preserve_voice_request("展示包装。", "口播改成英语", "不生成口播。")
+            brief = preserve_voice_request("换成蓝色。", "换成蓝色", brief)
+            spoken = DirectorSettings("MY", "ms", "720p", "9:16", brief, instruction="不要口播", video_mode="happywan")
+            prompt = build_wan_prompt(self.request(client, spoken), spoken)
+            self.assertTrue(calls[-1]["voice_required"])
+            self.assertEqual(calls[-1]["project"]["language"], "en")
+            self.assertIn("使用英语画外音", prompt)
+            self.assertNotIn("马来语", prompt)
+            self.assertEqual(len(calls), 2)
+
     def test_happywan_negative_voice_list_needs_no_voice_repair(self):
         settings = DirectorSettings("PH", "en", "720p", "9:16",
                                     "声音层不开启任何口播（用户明确否定口播）。不启用口播或 AI 配音，保留原片音轨与BGM。",
@@ -55,6 +81,26 @@ class WanDraftProtocolTest(unittest.TestCase):
         self.assertFalse(draft.voiceover)
         self.assertIsNone(draft.edit_spec["voice_window"])
         self.assertIn("不生成口播", build_wan_prompt(draft, settings))
+
+    def test_voice_repair_uses_explicit_language_independently_of_captions(self):
+        row = {**self.draft_row(), "voiceover": "看这里。", "subtitle": {
+            "mode": "replace", "style": "下方居中", "cues": [{"start_ms": 300, "end_ms": 3000, "text": "Tali ungu."}],
+        }}
+        calls = []
+
+        def handle(request):
+            instruction = json.loads(request.content)["messages"][1]["content"][-1]["text"]
+            project = json.loads(instruction.splitlines()[-2])["project"]
+            self.assertEqual((project["language"], project["subtitle_language"]), ("en", "ms"))
+            calls.append(instruction)
+            return self.reply({"segments": [row]} if len(calls) == 1 else {"voiceover": "Purple strap."})
+
+        settings = DirectorSettings("MY", "zh", "720p", "9:16", "生成马来语字幕，英语口播。", instruction="不要字幕。")
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            prompt = build_wan_prompt(self.request(client, settings), settings)
+        self.assertIn("英语口播", calls[1])
+        self.assertIn('只逐字朗读："Purple strap."', prompt)
+        self.assertIn('"Tali ungu."', prompt)
 
     def test_invalid_narration_can_use_requested_checked_captions_without_another_call(self):
         row = self.draft_row()

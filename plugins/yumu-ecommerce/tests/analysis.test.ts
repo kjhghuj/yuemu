@@ -3,7 +3,7 @@ import { mock, test } from "node:test";
 import type { CanvasDocumentOp, CanvasNodeContext, CanvasNodeData } from "@infinite-canvas/plugin-sdk";
 import { ApiError, initializeYumu, type DirectorTask, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
 import { matches, startAnalysis } from "../src/lib/analysis";
-import { directorContext, generationInput, requestedLanguage } from "../src/lib/generation";
+import { directorContext, generationInput } from "../src/lib/generation";
 import { read, type GeneratorData, type ProductImagesData } from "../src/lib/node-data";
 import { restoreAnalysis } from "../src/lib/restore-analysis";
 import { TYPES } from "../src/lib/types";
@@ -21,21 +21,6 @@ initializeYumu({ api: {
         id, status: "ready", url: "temporary", expires_at: new Date(Date.now() + 60000).toISOString(),
     })),
 } as unknown as YumuApi, admin: {} as YumuAdminApi, mock: true });
-
-test("审核不追加静音指令，语言冲突在请求前提示", async () => {
-    const { ctx, nodes } = canvas();
-    const brief = "生成对应视频内容的马来语字幕，叠加马来语画外音，朗读字幕";
-    const settings = read<GeneratorData>(nodes[2]);
-    settings.brief = brief;
-    settings.language = "en";
-    assert.equal(requestedLanguage(brief), "ms");
-    assert.equal(requestedLanguage("不要英文字幕"), undefined);
-    assert.equal(requestedLanguage("英文字幕，马来语口播"), undefined);
-    assert.equal(generationInput(ctx, "r").brief, brief);
-    assert.throws(() => startAnalysis(ctx, "r", brief, true), /语言不一致/);
-    settings.language = "ms";
-    assert.deepEqual(generationInput(ctx, "r"), generationInput(ctx, "g"));
-});
 
 function canvas() {
     const nodes = [
@@ -81,6 +66,21 @@ test("重复点击只创建一次，先展开审核并保存编号，迟到的�
     assert.equal(matches(ctx, task), false);
 });
 
+test("审核允许提示词覆盖默认语言，原样提交口播和字幕要求", async () => {
+    const { ctx, nodes } = canvas();
+    const settings = read<GeneratorData>(nodes[2]);
+    settings.language = "ms";
+    for (const brief of ["英语口播", "马来语字幕，英语口播", "不要口播，保留原片背景音"]) {
+        settings.brief = brief;
+        await startAnalysis(ctx, "r", brief, true);
+        const { request, source } = start.mock.calls.at(-1)!.arguments[0];
+        assert.equal(source.brief, brief);
+        assert.equal(request.brief, brief + "\n辅助图用途：<图片2> 仅参考纹理。");
+        assert.equal(request.language, "ms");
+        assert.deepEqual(generationInput(ctx, "r"), generationInput(ctx, "g"));
+    }
+});
+
 test("校验失败的分镜只恢复为新组创作要求，不携带定稿或自动禁用口播", async t => {
     const { ctx, nodes } = canvas();
     await startAnalysis(ctx, "r", "慢推", true);
@@ -95,7 +95,8 @@ test("校验失败的分镜只恢复为新组创作要求，不携带定稿或�
     t.after(() => Reflect.deleteProperty(globalThis, "document"));
     await restoreAnalysis(ctx, task);
     const input = generationInput(ctx, nodes[7].id);
-    assert.equal(input.language, "ms");
+    assert.equal(input.language, task.request.language);
+    assert.match(input.brief, /马来语字幕/);
     assert.match(input.brief, /紫色挂绳/);
     assert.doesNotMatch(input.brief, /不生成口播/);
     assert.equal(read<GeneratorData>(nodes[7]).director, undefined);

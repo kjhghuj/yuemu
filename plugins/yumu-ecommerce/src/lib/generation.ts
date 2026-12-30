@@ -62,19 +62,6 @@ export function generationInput(ctx: CanvasNodeContext, generatorId = ctx.node.i
     };
 }
 
-const languages: Record<string, string> = { 马来语: "ms", 英文: "en", 英语: "en", 中文: "zh", 泰语: "th", 越南语: "vi" };
-
-export function requestedLanguage(brief: string) {
-    const codes = new Set<string>();
-    for (const clause of brief.split(/[，。；！？\n]/)) {
-        if (/不要|禁止|取消|无需|不需要|不生成|去除|删除|原片的?|原有/.test(clause)) continue;
-        for (const match of clause.matchAll(/(马来语|英文|英语|中文|泰语|越南语)的?(?:字幕|口播|旁白|画外音|配音)/g)) {
-            codes.add(languages[match[1]]);
-        }
-    }
-    return codes.size === 1 ? [...codes][0] : undefined;
-}
-
 export function generationSettings(settings: Partial<GeneratorData>) {
     return {
         director_choice: settings.directorChoice ?? "",

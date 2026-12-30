@@ -8,7 +8,7 @@ import { api, mockMode, DEFAULT_VIDEO_OPTIONS, formatFen, useAuthStore, type Vid
 import { PromptPresets } from "../components/prompt-presets";
 import { openReview, startAnalysis, useAnalysis } from "../lib/analysis";
 import { AnalysisProgress } from "../components/analysis-progress";
-import { directorContext, generationInput, requestedLanguage } from "../lib/generation";
+import { directorContext, generationInput } from "../lib/generation";
 import { errorMessage, optionsOf, read, save, type GeneratorData, type ReferenceVideoData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { NodeEditor, NodeFrame, primaryAction, QuickView } from "../components/node-frame";
@@ -24,10 +24,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const patch = (values: Partial<GeneratorData>) => void save<GeneratorData>(ctx, values).catch(e => setError(errorMessage(e)));
-    function changeBrief(brief: string) {
-        const target = requestedLanguage(brief);
-        patch(target && target !== requestedLanguage(data.brief ?? "") ? { brief, language: target } : { brief });
-    }
+    const changeBrief = (brief: string) => patch({ brief });
     useEffect(() => {
         let current = true;
         const refresh = () => void api.getVideoOptions().then(value => {
@@ -107,7 +104,7 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
         <fieldset disabled={busy} className={quick ? "grid min-w-0 gap-3" : "thin-scrollbar flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain text-xs"} data-canvas-no-zoom data-canvas-shortcuts-ignore>
             <div className={quick ? "grid grid-cols-2 gap-3 [&>label]:grid [&>label]:grid-cols-1 [&_select]:w-full [&_select]:max-w-full [&_select]:border [&_select]:py-2" : "contents"}>
             {dropdown("目标市场", market, options?.markets ?? [], market => patch({ market }))}
-            {dropdown("语言", language, options?.languages ?? [], language => patch({ language }))}
+            {dropdown("默认语言", language, options?.languages ?? [], language => patch({ language }))}
             </div>
             {quick ? <details>
                 <summary className="cursor-pointer py-1">更多设置 · {ratio} · {resolution.toUpperCase()}</summary>

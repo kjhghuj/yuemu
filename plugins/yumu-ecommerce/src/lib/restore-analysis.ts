@@ -1,7 +1,7 @@
 import type { CanvasNodeContext, CanvasNodeData } from "@infinite-canvas/plugin-sdk";
 import type { DirectorTask, OutputDraft, Asset } from "@infinite-canvas/yumu-client";
 import { listAssets } from "./assets";
-import { directorContext, generationSettings, imageNotes, requestedLanguage } from "./generation";
+import { directorContext, generationSettings, imageNotes } from "./generation";
 import { write, type GeneratorData, type ProductImagesData, type ReferenceVideoData } from "./node-data";
 
 export function failedShots(task: DirectorTask) {
@@ -40,8 +40,7 @@ export function fillWorkflow([reference, products, generator, review]: CanvasNod
     const original = source.generator_brief.trim();
     const brief = source.brief === original + "\n不生成口播，保留环境音。" ? original : source.brief;
     const settings = {
-        market, resolution, ratio,
-        language: shots.length ? requestedLanguage(brief) ?? language : language,
+        market, language, resolution, ratio,
         brief: shots.length ? [brief, "以下为待复核的分镜草稿，以创作要求和实际素材为准。", ...shots].join("\n") : source.generator_brief,
         directorChoice: request.director_choice, videoChoice: request.video_choice,
     };
