@@ -12,7 +12,7 @@ _LANGUAGE_CODES = {label: code for code, label in LANGUAGES.items()}
 _LANGUAGE_CODES.update(英文="en", 普通话="zh", english="en")
 _LANGUAGE = "(?:" + "|".join(_LANGUAGE_CODES) + ")"
 _SOURCE_AUDIO = (
-    r'(?:(?:原片|原视频|原有|原来|原始|原)[中里]?的?\s*)?(?:背景音(?:乐)?|背景声|环境[音声]|BGM|音轨|原声)'
+    r'(?:(?:原片|原视频|原有|原来|原始|原)[中里]?的?\s*)?(?:背景音(?:乐)?|背景声|环境[音声]|BGM|(?:完整)?音轨|原声)'
     r'|(?:原片|原视频)的?(?:声音|音频)'
 )
 _KEEP = r'(?:(?:原样)?保留|沿用|保持|(?:不要?|禁止)(?:擅自)?(?:删除?|去掉|去除|移除|替换))'
@@ -20,6 +20,9 @@ _DROP = r'(?:(?:不要?|不需要|无需|禁止)保留|删除?|去掉|去除|移
 _AUDIO_REQUEST = re.compile(
     rf'(?P<keep>{_KEEP}\s*(?:{_SOURCE_AUDIO})|(?:{_SOURCE_AUDIO})\s*(?:{_KEEP}|不变))'
     rf'|全片静音|整段静音|{_DROP}\s*(?:{_SOURCE_AUDIO})|(?:{_SOURCE_AUDIO})\s*{_DROP}', re.I,
+)
+_MUSIC = re.compile(
+    r'BGM|背景音|配乐|音乐(?!盒)|原声|音轨|静音|无声|不要(?:任何)?声音|只(?:保留|留|要)(?:人声|口播)|\b(?:music|mute)\b', re.I,
 )
 _SECTION_HEADING = re.compile(r'^\s*(?:【([^】]+)】|#{1,6}\s+(.+?)|([^\d：:。！？!?\n]{1,70})[：:]|[一二三四五]、(.+?))\s*$')
 _TIMED_CAPTION = re.compile(
@@ -160,6 +163,22 @@ def source_audio_request(*texts: str) -> bool | None:
     return None
 
 
+def default_bgm(*texts: str) -> bool:
+    """口播、字幕等要求不改变默认配乐，明确的原声和音乐要求沿用用户方案。"""
+    return not any(_MUSIC.search(text) or _AUDIO_REQUEST.search(text) for text in texts)
+
+
+def without_music_instructions(text: str) -> str:
+    kept = []
+    for clause, end in re.findall(r"([^。；，,;\n]+)([。；，,;\n]*)", text):
+        if not default_bgm(clause):
+            # 「替换商品并保留 BGM」仍须留下画面要求。
+            clause = "并".join(part for part in re.split(r"并且?|同时", clause) if default_bgm(part))
+        if clause.strip():
+            kept.append(clause + end)
+    return "".join(kept).strip("，；,; \n")
+
+
 def is_text_edit(message: str) -> bool:
     # 每一项都必须是可独立执行的文字修改。保留含视觉问题、题干或冲突声音要求的完整输入。
     parts = re.split(r"[，,、；;。\n]|以及|并且", message.strip().rstrip("。！!"))
@@ -177,12 +196,17 @@ def is_text_edit(message: str) -> bool:
 
 def preserve_voice_request(brief: str, message: str, previous_brief: str) -> str:
     # 导演改写时可能在禁用要求后又提及「旁白」等词。以本轮明确要求为准，未提及时沿用当前草稿。
-    keep = source_audio_request(message, previous_brief)
-    if keep is not None and source_audio_request(brief) is not keep:
+    audio_source = previous_brief if default_bgm(message) else message
+    keep = source_audio_request(audio_source)
+    if default_bgm(audio_source) and not default_bgm(brief):
+        # 不把导演自行补写的「保留 BGM」当成用户要求合回整轨。
+        brief = without_music_instructions(brief) or "\n".join(filter(None, (previous_brief, message)))
+    elif keep is not None and source_audio_request(brief) is not keep:
+        requested_audio = list(_AUDIO_REQUEST.finditer(audio_source))[-1][0]
         if _AUDIO_REQUEST.search(brief):
-            brief = _AUDIO_REQUEST.sub("保留原片背景音" if keep else "不保留原片背景音", brief)
-        elif keep:
-            brief = brief.rstrip() + "\n保留原片背景音。"
+            brief = _AUDIO_REQUEST.sub(requested_audio, brief)
+        else:
+            brief = brief.rstrip() + f"\n{requested_audio}。"
     requested = _explicit_voice(message)
     if requested is None:
         requested = _explicit_voice(previous_brief)

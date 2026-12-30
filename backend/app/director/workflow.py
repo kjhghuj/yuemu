@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.director.drafts import DirectorSettings, SegmentDraft, build_wan_prompt, draft_wan_segment
+from app.director.instructions import default_bgm
 from app.director.timing import DirectorTiming
 from app.director.outline import DirectorOutline, ReviewClip, plan_director_outline, review_spans
 from app.jobs import heavy
@@ -67,6 +68,7 @@ def prepare_video_plan(
     if timing:
         timing.mark("validated", single_pass=single_pass)
     warnings: list[str] = []
+    include_audio = settings.audio and not settings.imported_voice and default_bgm(settings.brief)
     if settings.keep_source_audio:
         if not info.has_audio:
             raise MediaValidationError("原片没有音轨，无法保留背景音。请更换视频或修改创作要求。")
@@ -116,7 +118,9 @@ def prepare_video_plan(
         speech_crossings = set(outline.timeline.speech_crossings_ms)
         for ordinal, segment in enumerate(outline.timeline.segments, 1):
             with heavy.slot(heavy.PRIORITY_PAID):
-                reference = prepare_wan_reference(source, info, segment, references / f"segment-{ordinal}.mp4")
+                reference = prepare_wan_reference(
+                    source, info, segment, references / f"segment-{ordinal}.mp4", include_audio=include_audio,
+                )
             clip_url = _publish_proxy(
                 publish_review_video, reference.path, reference.video_info, 0, reference.duration_ms,
                 proxies / f"draft-{ordinal}.mp4",
@@ -131,6 +135,7 @@ def prepare_video_plan(
                     draft = draft_wan_segment(
                         client, api_key, outline=outline, ordinal=ordinal, settings=settings,
                         silent_clip_url=clip_url, product_image_urls=product_image_urls,
+                        reference_has_audio=reference.video_info.has_audio,
                         utterances=transcript.cues, previous=previous, attempt=attempt,
                     )
                     message = None

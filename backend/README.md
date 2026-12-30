@@ -51,11 +51,13 @@ OpenAPI 由实际注册的路由生成，包含健康检查、账号会话、项
 
 在已安装 FFmpeg、FFprobe 的环境中，`app.media.intake` 可校验本地素材文件并读取原片实际时长。输入大小、商品图张数和图像尺寸按后端计划校验。视频按原版规则读取容器和音视频流的完整时间轴。
 
-全片模式允许上传 2～45 秒的素材，预览、报价与提交另按渠道核对计费秒数。赏心 HappyWan 支持 10～45 秒，生成一条无声参考视频，编码后最多 30 MB。导演可分窗口复核，最终输出一份全片提示词。渠道能否接受 45 秒输入仍需实测，明确拒绝时停止并保留方案。
+全片模式允许上传 2～45 秒的素材，预览、报价与提交另按渠道核对计费秒数。赏心 HappyWan 支持 10～45 秒，生成一条完整参考视频，编码后最多 30 MB。导演可分窗口复核，最终输出一份全片提示词。渠道能否接受 45 秒输入仍需实测，明确拒绝时停止并保留方案。
 
 Wan3 模式接收 2 秒至不足 45 秒的原片，每段参考视频最多 10 MB。`app.media.analysis.analyze_source` 使用原版逐帧镜头检测和 FFmpeg 声音停顿检测，在同一原片时间轴上提取候选剪点。`app.editing.timeline.plan_timeline` 接收这些候选点以及字幕或转写时间点。按原版优先级精确切成一到三段，优先留出编码余量，必要时放宽到每段仍不足 15 秒。不得不切过口播时，结果会列出需要复核的时间点。`app.editing.edit_spec` 校验商品、字幕和口播方案。
 
-`app.media.reference.prepare_wan_reference` 从已校验的原片和当前时间轴制作 无声参考片。它会实测输出时长、视频轨、编码、帧数和文件大小，校验通过后才发布到任务目录，并返回 SHA-256。
+`app.media.reference.prepare_wan_reference` 按原片时间轴制作参考片，校验音视频轨、时长、编码、帧数和文件大小后发布到任务目录，并返回 SHA-256。
+
+未指定配乐时，视频模型收到的参考片会带上同一时段的原片音轨，其中可能包含人声。提示词要求模型沿用已有 BGM，不带入原有说话声。没有音轨的原片不补音轨。用户明确要求「保留 BGM」或「保留原声」时，提交静音参考片，合片时使用原片完整音轨，包括原有人声，并按需混入核准的口播。
 
 原声时间码可通过 `app.media.transcript.read_srt` 读取人工字幕，或由 `transcribe_source` 在独立进程内用本地模型转写。ASR 沿用原片时钟对齐选中的音轨，提取句尾和停顿，并标记低置信度条目。选用 ASR 时安装 `.[asr]`，并传入已准备好的多语种 CTranslate2 模型目录。也可以传入单独准备的 ASR 环境的 Python 路径。 [Faster Whisper 本地模型说明](https://github.com/SYSTRAN/faster-whisper#model-download)
 
@@ -85,7 +87,7 @@ Wan3 模式接收 2 秒至不足 45 秒的原片，每段参考视频最多 10 M
 - 登录后向 `POST /api/v1/videos/director/chat` 提交与报价相同的字段及 `messages`，每条含 `role`（user 或 assistant）和 `text`，导演历史消息可带 `questions`。对话请求启用上游流式输出，若渠道直接返回普通 JSON 则一次显示完整回复。
 - 对话响应为 `application/x-ndjson`，按行读取 JSON。`type` 为 `status` 时展示 `text` 进度，为 `delta` 时追加 `text` 正文。仅 `done` 可保存完整的 `reply`、`questions`（每项含 `question` 和 `options`）和 `brief`。收到 `error` 时显示 `message`，中途断流不得采用未完成的方案。
 - 向 `POST /api/v1/videos/director/tasks` 提交任务 `id`、`node_id`、含创作要求的 `request` 和画布来源 `source`。用同一路径加 `/{task_id}/events` 订阅进度。完成快照的 `result` 包含模式、预计费用、起止毫秒、提示词、核对事项和警告。HappyWan 返回一份六部分全片方案，Wan3 逐段返回五层方案。原动作与替换指令共用段内时间码。各段的 `parameters` 只含当前渠道的 `model`、`seconds`、`resolution`、`aspect_ratio`，不含素材地址。只有所有分段都通过校验时才返回可采用的 `preview_id`。
-- 用相同参数重新报价，创建任务时附上 `preview_id`。服务端核对项目、素材顺序、参数、创作要求和导演指令，直接复用预览的无声参考片与提示词。任一项不匹配时拒绝接单。必须提供预览编号，修改提示词后用 `POST /api/v1/videos/director/preview/{preview_id}/revision` 取得新编号。
+- 用相同参数重新报价，创建任务时附上 `preview_id`。服务端核对项目、素材顺序、参数、创作要求和导演指令，直接复用预览的参考片与提示词。任一项不匹配时拒绝接单。必须提供预览编号，修改提示词后用 `POST /api/v1/videos/director/preview/{preview_id}/revision` 取得新编号。
 
 `app.media.delivery.review_generated_clip` 检查模型输出能否解码、音轨能否覆盖核准口播时段以及画面是否覆盖原片区间。`assemble_delivery` 对原片时间轴的累计剪点做 30fps 帧舍入，按容器时钟对齐画面和声音，自动裁去多余尾部并输出 H.264、AAC MP4。成片尺寸按选定画幅和短边分辨率计算。
 
@@ -157,7 +159,7 @@ python -m unittest discover -s tests -p 'test_*protocol*.py'
 - `STEP_ATTEMPTS` 限定每段导演草案的尝试次数和处理步骤连续失败次数。`WAN_ATTEMPTS` 限定每段视频的生成次数。两者均包含首次执行。草案不可用时不下单。未交付且无待核查提交的失败订单全额解冻，渠道回执未知或部分交付时保留冻结并转人工核账。
 - 可选的 `YUMU_WORKER_ASR_MODEL_DIR` 指向 Worker 可读的本地多语种模型目录。启用时需安装 `pip install -e ".[asr]"` 的可选依赖，默认容器未包含该依赖和模型。需要口播却缺少有效转写时进入核查。
 
-导演任务先保存方案和无声参考片，视频 Worker 按已确认的快照整片提交或向 Wan3 分段提交。已有任务号时继续查询，提交结果未知时转核查。通过媒体校验后直接保存分段并合成交付，无需导演复审和人工确认剪点。处理中间对象存放在私有 OSS 的 `job-work/` 前缀下。
+导演任务先保存方案和参考片，视频 Worker 按已确认的快照整片提交或向 Wan3 分段提交。已有任务号时继续查询，提交结果未知时转核查。通过媒体校验后直接保存分段并合成交付，无需导演复审和人工确认剪点。处理中间对象存放在私有 OSS 的 `job-work/` 前缀下。
 
 API 与 Worker 的本地重处理共用同一个 PostgreSQL 会话级咨询锁：Worker 内按优先级和入队顺序派发，付费视频及其素材校验、导演分析先于服务器去重导出，已开始的工作正常收尾。下载、解码校验、逐帧分析、转码、合成、封面和导出才会占用名额；等待渠道结果和重试间隔不占名额，多个视频任务可在等待模型时各自续查。协调连接丢失会停止已启动的 FFmpeg/FFprobe 子进程，旧执行者不能写入结果。普通画布下载改为分块流式转发并在正常、断开和异常路径关闭 OSS 响应流；Worker 和 API 启动时只清理属于 `yumu-*` 且已无有效任务租约或已超过任务存活期的临时目录。
 

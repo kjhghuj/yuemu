@@ -6,8 +6,8 @@ from dataclasses import asdict, dataclass
 import httpx
 
 from app.director.instructions import (
-    _explicit_subtitle_mode, _explicit_voice, _operator_subtitles, _subtitles_pending, original_captions,
-    requested_language, source_audio_request,
+    _explicit_subtitle_mode, _explicit_voice, _operator_subtitles, _subtitles_pending, default_bgm,
+    original_captions, requested_language, source_audio_request, without_music_instructions,
 )
 from app.director.claims import unsupported_claim
 from app.director.outline import SYSTEM_PROMPT, VISUAL_RULES, DirectorOutline, DirectorUsage
@@ -28,14 +28,14 @@ PRODUCT_DIRECTION = VISUAL_RULES + (
     "图1确定款式、轮廓、配色和标识位置，辅图按指定用途补充同款可见细节。"
     "区分主体运动与相机运动。只替换指定区域，保留其他主体和背景，遮挡前后保持比例、标识方向与光影连续。"
     "看不清的字样和材质不猜测，不新增镜头、演示动作、价格或未经证实的功效。"
-    "区分商品与包装、道具、背景。供观察的参考片无声，不声称听到原声。"
-    "用户要求保留原片背景音时，在创作要求中明确保留，合片会使用原片完整音轨，无法单独分离原有人声。"
+    "区分商品与包装、道具、背景。你看到的是静音复核副本，不声称听到原声，也不据此断言原片无声。"
+    "仅当用户明确要求保留 BGM 或原声时，在创作要求中明确保留，合片会使用原片完整音轨，包括原有人声。"
 )
 
 DRAFT_RULES = PRODUCT_DIRECTION + (
     '先执行用户的 segment.instruction 和 project.brief，project.preset 仅供缺省参考。'
     '角色、镜头和画面约束只写视觉内容，声音要求只写在声音字段。'
-    '仅编辑随附的已实裁无声原片，保留原来的分镜、视角、机位、焦段、动作次序、光线和节奏。'
+    '按随附的实裁画面编辑，保留原来的分镜、视角、机位、焦段、动作次序、光线和节奏。'
     'role 概括本段编辑目标。product_lock 写图1可见的商品结构和跨镜外观基准，明确不能带入的非商品元素。'
     '有辅助图用途标注时，在 product_lock 中逐一写明对应的 <图片N> 与参考范围，N 按实际上传次序填写。'
     '多部件商品从可见连接点依次写明部件顺序、相对大小和表面反光。'
@@ -45,7 +45,9 @@ DRAFT_RULES = PRODUCT_DIRECTION + (
     '若创作要求中对原片的描述与实裁片不符，按实裁片保留动作过程，不将推测写成必须生成的姿势。'
     'text_cleanup 区分待移除的叠字、旧字幕及应保留的环境字，描述位置和恢复纹理，未经要求不删除标识。'
     '替换字幕时 subtitle.mode 为 "replace"，style 写位置、对齐、字体、相对字号、颜色、描边和避让区域。'
-    'audio_direction 只写需生成的环境声和音乐，尊重静音要求。voice_style 只写音色、情绪、语速和发音。'
+    'audio_direction 只写用户指定的环境声、音效和音乐，尊重静音要求。voice_style 只写音色、情绪、语速和发音。'
+    'reference_has_audio 表示视频生成模型收到的参考片带有音轨。未指定音乐时由系统处理原片 BGM，'
+    '不要自行设计、替换或删除音乐，也不要把复核副本的静音状态写入提示词。'
     'keep_source_audio 为 true 时，audio_direction 留空，不删除或重建背景音，仅按用户要求增加口播。'
     'visual_constraints 只列当前素材易出错处，如部件错序、接触穿帮、旧商品残留。描述正文不要包含字段名、层级标题或参数表。'
     '保持已锁定的商品外观。镜头、字幕、口播时间均使用段内毫秒。shots 必须连续覆盖本段全部有效时长。'
@@ -112,6 +114,7 @@ def draft_wan_segment(
     ordinal: int,
     settings: DirectorSettings,
     silent_clip_url: str,
+    reference_has_audio: bool,
     product_image_urls: Sequence[str],
     utterances: Sequence[SpeechCue] = (),
     previous: SegmentDraft | None = None,
@@ -173,6 +176,7 @@ def draft_wan_segment(
         "voice_required": require_voice,
         "voice_suppressed": suppress_voice,
         "keep_source_audio": keep_source_audio,
+        "reference_has_audio": reference_has_audio,
         "subtitle_mode": mode,
         "approved_subtitles": captions["cues"],
         "visible_subtitles": visible,
@@ -220,6 +224,10 @@ def draft_wan_segment(
               for name, label in zip(SEGMENT_SECTIONS, section_labels)}
     if keep_source_audio:
         fields["audio_direction"] = "合片时保留原片背景音，使用原片完整音轨。不要生成背景音乐、环境声或音效。"
+    elif default_bgm(*user):
+        bgm = ("保留参考视频中已有的背景音乐（BGM），与画面节奏对齐，不带入原有说话声。没有背景音乐时不另配乐。"
+               if reference_has_audio else "参考视频没有音轨，不添加背景音乐。")
+        fields["audio_direction"] = bgm + without_music_instructions(fields["audio_direction"])
     warnings: list[str] = []
     if unsupported_claim("", "", row.get("facts_used", []), settings.facts):
         warnings.append("导演引用了未核准的商品事实，请核对宣称来源。")
@@ -359,11 +367,10 @@ def build_wan_prompt(draft: SegmentDraft, settings: DirectorSettings) -> str:
         )
         shots = re.sub(r"<图片(\d+)>", r"@图\1", shots).replace("<视频1>", "@视频1")
         sections = (
-            ("一、参考素材", f"@视频1 为完整无声底片。商品图按顺序为{images}。以 @图1 锁定款式，辅助图仅补充标注细节。"),
+            ("一、参考素材", f"@视频1 为完整底片。商品图按顺序为{images}。以 @图1 锁定款式，辅助图仅补充标注细节。"),
             ("二、全片一致性", f"{draft.role}。{lock}\n保持人物、场景、光影、机位与剪辑节奏，除指定替换外保留原片。"),
             ("三、全片分镜与商品替换", shots),
-            ("四、声音设计", audio + ("\n已有声音保持统一音色与声场，按原片节奏自然衔接。"
-                                  if settings.audio and not spec["keep_source_audio"] else "")),
+            ("四、声音设计", audio + ("\n口播保持统一音色与声场，按原片节奏自然衔接。" if window else "")),
             ("五、字幕与画面文字", "\n".join([cleanup, *captions])),
             ("六、生成约束", "\n".join(filter(None, constraints))),
         )

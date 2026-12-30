@@ -691,7 +691,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                                 根据原片整理商品替换、文字清除、字幕、声音和画面约束。
                             </p>}
                             {preview && <p className="text-xs leading-relaxed" style={{ color: theme.node.muted }}>
-                                {whole ? "全片一次生成，@视频1 为完整无声参考视频，@图1 为商品主图。" : "每段单独使用。视频 1 为对应的无声片段，图片 1 为商品主图，段内时间从零开始。"}
+                                {whole ? "全片一次生成，@视频1 为完整参考视频，@图1 为商品主图。" : "每段单独使用。视频 1 为对应片段，图片 1 为商品主图，段内时间从零开始。"}
                                 {draft.restored ? "历史方案需重新预览并核对最新报价。" : preview.estimated_fen == null ? "预览时未定价，可在后台「价格管理」设置后获取报价。" : `${preview.pricing?.saving ? "原价 " + formatFen(preview.pricing.base) + "，会员优惠 " + formatFen(preview.pricing.saving) + "，" : ""}预计费用 ${formatFen(preview.estimated_fen)}，以提交前报价为准。`}
                             </p>}
                             </>}

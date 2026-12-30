@@ -107,7 +107,7 @@ class Wan3Client:
             raise ValueError("请按商品主图、辅助图的顺序提供 1 到 6 张商品图。")
         reference = urlsplit(silent_video_url)
         if reference.scheme != "https" or not reference.hostname or reference.username or reference.password:
-            raise ValueError("请提供已校验无声参考片的 HTTPS 地址。")
+            raise ValueError("请提供已校验参考片的 HTTPS 地址。")
 
         payload = {
             **asdict(WanParameters(self.model, seconds, resolution, ratio)),

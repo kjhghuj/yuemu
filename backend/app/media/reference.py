@@ -31,8 +31,10 @@ class WanReference:
     video_info: VideoInfo
 
 
-def prepare_wan_reference(source: Path, source_info: VideoInfo, segment: Segment, destination: Path) -> WanReference:
-    """生成按当前模式校验的无声参考片。"""
+def prepare_wan_reference(
+    source: Path, source_info: VideoInfo, segment: Segment, destination: Path, *, include_audio: bool = True,
+) -> WanReference:
+    """按同一原片时间轴裁出视频模型使用的画面和可选音轨。"""
     start, end = segment.start_ms, segment.end_ms
     whole = segment.video_mode == "happywan"
     maximum = MAX_SOURCE_MS if whole else SEGMENT_LIMIT_MS - 1
@@ -55,16 +57,19 @@ def prepare_wan_reference(source: Path, source_info: VideoInfo, segment: Segment
     )
     with TemporaryDirectory(prefix="yumu-wan-reference-", dir=destination.parent) as directory:
         stage = Path(directory) / "reference.mp4"
-        encoded = _encode_silent_clip(source, source_info, start, end, stage, REFERENCE_FPS, frame_filter, encoder)
+        encoded = _encode_clip(
+            source, source_info, start, end, stage, REFERENCE_FPS, frame_filter, encoder,
+            with_audio=include_audio and source_info.has_audio,
+        )
         size = stage.stat().st_size
         if size > max_bytes:
-            raise MediaValidationError(f"无声参考片超过 {max_bytes // 1_000_000} MB，未提交生成。")
+            raise MediaValidationError(f"参考片超过 {max_bytes // 1_000_000} MB，未提交生成。")
         if (
             not size or not MIN_REFERENCE_SIDE <= min(encoded.width, encoded.height)
             or max(encoded.width, encoded.height) > MAX_REFERENCE_SIDE
             or not MIN_SEGMENT_MS <= encoded.duration_ms <= maximum
         ):
-            raise MediaValidationError("无声参考片未通过时长、尺寸或文件大小校验。")
+            raise MediaValidationError("参考片未通过时长、尺寸或文件大小校验。")
 
         with stage.open("rb") as file:
             digest = hashlib.file_digest(file, "sha256").hexdigest()
@@ -80,8 +85,9 @@ def prepare_director_proxy(
     encoder = ("-preset", "veryfast", "-crf", "30", "-maxrate", "550k", "-bufsize", "550k")
     with TemporaryDirectory(prefix="yumu-director-proxy-", dir=destination.parent) as directory:
         stage = Path(directory) / "proxy.mp4"
-        encoded = _encode_silent_clip(
+        encoded = _encode_clip(
             source, source_info, start_ms, end_ms, stage, PROXY_FPS, _contain_picture(MAX_PROXY_SIDE), encoder,
+            with_audio=False,
         )
         if not 0 < stage.stat().st_size <= MAX_PROXY_BYTES or max(encoded.width, encoded.height) > MAX_PROXY_SIDE:
             raise MediaValidationError("导演无声复核片未通过尺寸或文件大小校验。")
@@ -96,9 +102,9 @@ def _contain_picture(limit: int) -> str:
     )
 
 
-def _encode_silent_clip(
+def _encode_clip(
     source: Path, info: VideoInfo, start_ms: int, end_ms: int, stage: Path, fps: int,
-    frame_filter: str, encoder: tuple[str, ...],
+    frame_filter: str, encoder: tuple[str, ...], *, with_audio: bool,
 ) -> VideoInfo:
     if (
         type(start_ms) is not int or type(end_ms) is not int
@@ -121,12 +127,20 @@ def _encode_silent_clip(
     )
     if hold_ms > 0:
         video_filter += f",drawbox=x=0:y=0:w=iw:h=ih:t=fill:color=black:enable='lt(t,{hold_ms / 1000:.6f})'"
+    audio = ("-an",)
+    if with_audio:
+        # 先按原片时钟补齐音轨延迟，再取对应的半开区间，避免分段后提前起声。
+        audio_filter = (
+            f"asetpts=PTS-({float(info.origin_seconds):.9f})/TB,aresample=48000:async=1:first_pts=0,"
+            f"apad,atrim=start={start_ms}ms:end={end_ms}ms,asetpts=PTS-STARTPTS"
+        )
+        audio = ("-map", f"0:{info.audio_index}", "-af", audio_filter, "-ac", "2", "-c:a", "aac", "-b:a", "128k")
     try:
         heavy.run(
             [
                 "ffmpeg", "-v", "error", "-nostdin", "-xerror", "-copyts", *MOV_INPUT,
                 "-i", str(source.resolve(strict=True)), "-map", f"0:{info.video_index}", "-map_metadata", "-1",
-                "-map_chapters", "-1", "-an", "-sn", "-dn", "-vf", video_filter,
+                "-map_chapters", "-1", *audio, "-sn", "-dn", "-vf", video_filter,
                 "-c:v", "libx264", *encoder, "-pix_fmt", "yuv420p", "-r", grid,
                 "-video_track_timescale", str(math.lcm(rate.numerator, 1_000)),
                 "-movie_timescale", "48000", "-movflags", "+faststart", "-f", "mp4", str(stage),
@@ -135,13 +149,17 @@ def _encode_silent_clip(
             check=True,
         )
     except subprocess.CalledProcessError as error:
-        raise MediaValidationError("无法从原片编码无声视频。") from error
+        raise MediaValidationError("无法从原片编码参考视频。") from error
 
     encoded = validate_encoded_video(stage)
     if (
-        encoded.video_codec != "h264" or encoded.video_pixel_format != "yuv420p" or encoded.has_audio
+        encoded.video_codec != "h264" or encoded.video_pixel_format != "yuv420p" or encoded.has_audio != with_audio
+        or with_audio and (
+            encoded.audio_codec != "aac" or encoded.audio_start_ms != 0 or encoded.audio_end_ms is None
+            or abs(encoded.audio_end_ms - duration_ms) > TRACK_TOLERANCE_MS
+        )
         or encoded.video_frames != frames or abs(encoded.duration_ms - duration_ms) > TRACK_TOLERANCE_MS
         or encoded.video_end_ms is None or abs(encoded.video_end_ms - duration_ms) > TRACK_TOLERANCE_MS
     ):
-        raise MediaValidationError("无声视频未通过时间轴、编码或声道校验。")
+        raise MediaValidationError("参考视频未通过时间轴、编码或音轨校验。")
     return encoded

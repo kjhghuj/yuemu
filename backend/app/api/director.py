@@ -22,7 +22,7 @@ from app.database.models import DirectorCall, DirectorPlan, DirectorPreview, Ord
 from app.jobs.publication import output_details
 from app.database.session import DatabaseSession
 from app.director.drafts import PRODUCT_DIRECTION
-from app.director.instructions import is_text_edit, preserve_voice_request, source_audio_request
+from app.director.instructions import default_bgm, is_text_edit, preserve_voice_request, source_audio_request
 from app.director.limits import DIRECTOR_BODY_BYTES, chat_slot, check_text, reserve_call, reserve_request
 from app.director.timing import DirectorTiming
 from app.director.outline import SYSTEM_PROMPT
@@ -224,6 +224,8 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database, timing):
             system_prompt=SYSTEM_PROMPT + (
                 "按最新用户消息更新 brief，brief 优先于 preset 和 language。保留明确的口播、字幕语言及原声要求。"
                 "例如默认马来语而用户指定英语口播，就用英语口播。不要口播时不加旁白、配音或朗读，也不等于整片静音。"
+                "用户未指定音乐时，视频模型默认沿用原片已有的 BGM。不要追问配乐，不在 brief 补写音乐要求，"
+                "也不要把 prior_prompts 中的默认配乐说明写回 brief。用户明确要求保留 BGM 时才写入保留原片音轨。"
                 "仅在用户明确取消全部字幕时，把「不要字幕。」作为 brief 独立一句保留。"
                 "只禁用口播或去除原字不代表取消字幕。以最新要求为准，不保留冲突旧指令。"
             ) + (
@@ -270,9 +272,9 @@ def chat_events(body: ChatInput, storage: OssStorage, inputs, database, timing):
             call.request_id, call.tokens = result.request_id, result.usage
             try:
                 answer = Reply.model_validate(result.document)
+                answer.brief = preserve_voice_request(answer.brief, body.messages[-1].text, body.brief)
                 if any(s in answer.model_dump_json().lower() for s in ("https://", "http://", "data:", "\\u0000")):
                     raise DirectorResponseError("导演回复包含无法保存的链接或内容。")
-                answer.brief = preserve_voice_request(answer.brief, body.messages[-1].text, body.brief)
                 call.chat_context = chat_context(body, config, answer.brief, answer.reply)
             except ValidationError:
                 raise DirectorResponseError("导演没有返回完整回复和创作要求。") from None
@@ -329,7 +331,7 @@ def restore_references(storage, body, video, segments, mode):
         for part in missing:
             span = Segment(part["start_ms"], part["end_ms"], mode)
             name = f"ref-{part['ordinal']}.mp4"
-            clip = prepare_wan_reference(source, info, span, Path(temp) / name)
+            clip = prepare_wan_reference(source, info, span, Path(temp) / name, include_audio=default_bgm(body.brief))
             part["reference_key"] = f"{prefix}/{name}"
             storage.store_verified(part["reference_key"], clip.path, "video/mp4")
 

@@ -4,7 +4,7 @@ import unittest
 import httpx
 
 from app.director.drafts import DirectorSettings, DraftNeedsReview, build_wan_prompt, draft_wan_segment
-from app.director.instructions import preserve_voice_request
+from app.director.instructions import default_bgm, preserve_voice_request, source_audio_request
 from app.director.outline import DirectorOutline
 from app.editing.timeline import Segment, TimelinePlan
 from app.providers.glm import DirectorResponseError
@@ -87,6 +87,53 @@ class WanDraftProtocolTest(unittest.TestCase):
         self.assertIn("保留原片背景音", prompt)
         self.assertNotIn("删除原片背景音", prompt)
         self.assertNotIn("生成新音乐", prompt)
+
+    def test_video_model_uses_reference_bgm_without_mixing_the_original_voice(self):
+        def handle(request):
+            instruction = json.loads(request.content)["messages"][1]["content"][-1]["text"]
+            packet = json.loads(instruction.splitlines()[-2])
+            self.assertTrue(packet["reference_has_audio"])
+            self.assertFalse(packet["keep_source_audio"])
+            row = {**self.draft_row(), "audio_direction": "删除原声，改用轻快配乐。保留开盒音效。"}
+            return self.reply({"segments": [row]})
+
+        brief = preserve_voice_request("保留开盒音效，保留原片音轨与 BGM，不要口播。", "保留开盒音效，不要口播", "")
+        self.assertEqual(brief, "保留开盒音效，不要口播。")
+        self.assertEqual(preserve_voice_request("瓶盖改蓝并保留 BGM。不要口播。", "瓶盖改蓝", brief), "瓶盖改蓝。不要口播。")
+        self.assertTrue(default_bgm(brief))
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            for mode in ("happywan", "wan3"):
+                settings = DirectorSettings("PH", "en", "720p", "9:16", brief, video_mode=mode)
+                draft = self.request(client, settings, reference_has_audio=True)
+                prompt = build_wan_prompt(draft, settings)
+                self.assertFalse(draft.edit_spec["keep_source_audio"])
+                self.assertIsNone(source_audio_request(prompt))
+                self.assertIn("已有的背景音乐（BGM）", prompt)
+                self.assertIn("保留开盒音效", prompt)
+                self.assertIn("不生成口播", prompt)
+                self.assertNotIn("无声底片", prompt)
+                self.assertNotIn("轻快配乐", prompt)
+
+    def test_bgm_default_yields_to_user_direction_and_missing_audio(self):
+        changed = preserve_voice_request("仅替换商品。", "不要 BGM", "保留 BGM")
+        followup = preserve_voice_request("瓶盖改为蓝色。", "换成蓝色", changed)
+        self.assertFalse(default_bgm(followup))
+        self.assertIn("不要 BGM", followup)
+        row = self.draft_row()
+        with httpx.Client(transport=httpx.MockTransport(lambda _: self.reply({"segments": [row]}))) as client:
+            silent = self.settings("仅替换商品")
+            self.assertIn("没有音轨", build_wan_prompt(self.request(client, silent), silent))
+            for brief in ("保留 BGM", "保留原片背景音乐", "保留原片完整音轨"):
+                self.assertFalse(default_bgm(brief))
+                self.assertTrue(self.request(client, self.settings(brief)).edit_spec["keep_source_audio"])
+            for brief in ("全片静音", "不要 BGM", "配乐改成轻快的钢琴曲"):
+                self.assertFalse(default_bgm(brief))
+                row["audio_direction"] = brief
+                settings = DirectorSettings("PH", "en", "720p", "9:16", brief, video_mode="happywan")
+                draft = self.request(client, settings)
+                self.assertFalse(draft.edit_spec["keep_source_audio"])
+                self.assertEqual(draft.edit_spec["audio_direction"], brief)
+                self.assertNotIn("已有声音", build_wan_prompt(draft, settings))
 
     def test_background_audio_and_voice_follow_separate_user_edits(self):
         brief = preserve_voice_request("删除原片背景音。", "不要有口播，保留原片中的背景音乐。", "")
@@ -283,7 +330,7 @@ class WanDraftProtocolTest(unittest.TestCase):
         with httpx.Client(transport=httpx.MockTransport(lambda _: self.reply({"segments": [row]}))) as client:
             draft = draft_wan_segment(
                 client, "test-key", outline=outline, ordinal=2, settings=settings,
-                silent_clip_url="https://fixture.example/clip.mp4",
+                silent_clip_url="https://fixture.example/clip.mp4", reference_has_audio=True,
                 product_image_urls=("https://fixture.example/1.jpg", "https://fixture.example/2.jpg"),
             )
         prompt = build_wan_prompt(draft, settings)
@@ -324,9 +371,10 @@ class WanDraftProtocolTest(unittest.TestCase):
         return DirectorSettings("PH", "en", "720p", "9:16", brief)
 
     @staticmethod
-    def request(client, settings):
+    def request(client, settings, *, reference_has_audio=False):
         outline = DirectorOutline(TimelinePlan((Segment(0, 9_999),)), (), (), (), (), "local_fallback")
         return draft_wan_segment(
             client, "test-key", outline=outline, ordinal=1, settings=settings,
-            silent_clip_url="https://fixture.example/clip.mp4", product_image_urls=("https://fixture.example/p.jpg",),
+            silent_clip_url="https://fixture.example/clip.mp4", reference_has_audio=reference_has_audio,
+            product_image_urls=("https://fixture.example/p.jpg",),
         )
