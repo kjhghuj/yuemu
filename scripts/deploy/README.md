@@ -9,15 +9,17 @@
 
 推送到 `kjhghuj/yuemu` 的 `main` 后，[生产部署工作流](../../.github/workflows/yuemu.yml) 在 GitHub 构建 API 和前后台镜像并发布到 GHCR。可在 Actions 里选 `main` 手动重跑。只在本地提交不会触发部署。
 
-当前站点沿用独立 HTTP 端口，只更新 API 和 Web。脚本检查分支最新提交、镜像摘要和版本标签，备份数据库后切换服务。API 负责迁移。生产标记、健康接口或前后台路由检查失败时恢复上一版镜像，不自动还原数据库。迁移须允许旧版应用继续工作。Worker 运行时脚本停止发布，须先安排订单服务一起升级。
+当前站点沿用独立 HTTP 端口，只更新 API 和 Web。脚本检查分支最新提交、镜像摘要和版本标签，备份数据库后切换服务。新版 API 启动时执行迁移。发布检查失败后，脚本恢复上一版镜像，跳过旧版无法识别的新迁移，复查生产标记、健康接口和前后台路由。回退成功后发布仍报失败。数据库保留最新数据，因此迁移必须允许旧版应用继续工作。Worker 运行时脚本停止发布，须先安排订单服务一起升级。
 
-服务器首次配置或更新部署脚本时，由管理员核对并安装以下文件。工作流不覆盖宿主机配置。
+服务器首次配置或更新部署脚本时，由管理员同时核对并安装生产 Compose 和发布脚本。工作流不覆盖宿主机配置。
 
 - 在 `/opt/yuemu` 放置 `backend/compose.production.yaml`、[独立端口配置](compose.direct.yaml)，分别命名为 `compose.yaml`、`compose.override.yaml`。在已有 `.env.production` 中保留全部凭据和两行镜像引用，设置 `YUMU_HTTP_PORT`。核实项目为 `yuemu`，原数据库已运行。独立 HTTP 入口不接收外部代理声明的客户端地址，正式登录前需部署 HTTPS 并调整入口。
 - 服务器需有 jq、curl、flock 和支持 `!override` 的 Docker Compose，能访问 GitHub API 与 GHCR。将 [发布脚本](activate.sh) 安装为仅 root 可写的 `/usr/local/sbin/yuemu-deploy`。独立账号 `yuemu-deploy` 的公钥限定 `restrict,command="sudo -n /usr/local/sbin/yuemu-deploy"`，sudoers 仅放行该命令且禁止参数，不加入 Docker 组。
 - GitHub 环境 `yuemu-production` 只允许分支 `main`，配置 `YUEMU_HOST`、核实过的 `YUEMU_KNOWN_HOSTS` 和专用 `YUEMU_SSH_KEY`。拉取镜像使用本次工作流的只读令牌。不要上传管理员登录密钥或生产配置。
 
-在服务器查看 `/opt/yuemu/REVISION` 和 `docker compose --env-file .env.production --profile web ps`。每次切换前的配置与数据库备份位于 `releases/<完整提交>.<随机串>/`，仅管理员可读。定期核对磁盘余量、备份和旧镜像。需要手动回退时，核实数据库兼容性和本地镜像，再将该次 `previous.env` 中两行镜像引用写回 `.env.production`，执行 `docker compose --env-file .env.production --profile web up --wait --no-deps --pull never api web` 并复查接口。不要覆盖新增的订单或账号。
+在服务器查看 `/opt/yuemu/REVISION` 和 `docker compose --env-file .env.production --profile web ps`。每次切换前的配置与数据库备份位于 `releases/<完整提交>.<随机串>/`，仅管理员可读。定期核对磁盘余量、备份和旧镜像。
+
+手动回退前先核实数据库兼容性和本地镜像。将该次 `previous.env` 中两行镜像引用写回 `.env.production`，设置 `YUMU_SKIP_MIGRATIONS=1`，执行 `docker compose --env-file .env.production --profile web up --wait --no-deps --pull never api web` 并复查接口。不要覆盖新增的订单或账号。回退期间保留这一行，重建旧版 API 时也会跳过迁移。下次自动发布会清除它，手动升级时须在启动新版前删除它。
 
 ## 文件
 

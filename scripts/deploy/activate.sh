@@ -42,7 +42,8 @@ release=$(mktemp -d "releases/$revision.XXXXXXXX")
 cp -p .env.production "$release/previous.env"
 "${compose[@]}" exec -T db pg_dump -Fc -U yumu yumu > "$release/yumu.dump"
 "${compose[@]}" exec -T db pg_restore --list < "$release/yumu.dump" > /dev/null
-sed -e "s|^YUMU_API_IMAGE=.*|YUMU_API_IMAGE=$api|" \
+sed -e '/^YUMU_SKIP_MIGRATIONS=/d' \
+    -e "s|^YUMU_API_IMAGE=.*|YUMU_API_IMAGE=$api|" \
     -e "s|^YUMU_WEB_IMAGE=.*|YUMU_WEB_IMAGE=$web|" .env.production > "$release/next.env"
 grep -Fxq "YUMU_API_IMAGE=$api" "$release/next.env"
 grep -Fxq "YUMU_WEB_IMAGE=$web" "$release/next.env"
@@ -54,7 +55,8 @@ verify() {
   local port
   port=$("${compose[@]}" port web 3000) || return 1
   local site="http://127.0.0.1:${port##*:}"
-  curl -fsS "$site/api/v1/environment" | jq -e '.environment == "production" and .managed_models == true' >/dev/null &&
+  curl -fsS "$site/api/v1/environment" | jq -e --arg mode "$1" \
+    '.environment == "production" and ($mode == "rollback" or .managed_models == true)' >/dev/null &&
     curl -fsS "$site/api/v1/health" -o /dev/null &&
     curl -fsS "$site/canvas" | grep -q '<title>悦目助手</title>' &&
     curl -fsS "$site/admin/jobs" | grep -q '<title>悦目助手管理后台</title>'
@@ -64,13 +66,20 @@ verify() {
 rollback() {
   trap - HUP INT TERM
   echo "发布检查失败，恢复上一版镜像" >&2
-  cp -p "$release/previous.env" .env.production
-  start
+  # 旧镜像不认识已提交的新迁移。重建旧版容器时也要跳过，下一次发布再清除此标记。
+  sed '/^YUMU_SKIP_MIGRATIONS=/d' "$release/previous.env" > "$release/rollback.env"
+  printf '\nYUMU_SKIP_MIGRATIONS=1\n' >> "$release/rollback.env"
+  mv "$release/rollback.env" .env.production
+  if ! start || ! verify rollback; then
+    echo "上一版应用未通过检查，请人工核对服务和数据库兼容性" >&2
+    exit 1
+  fi
+  echo "已恢复上一版应用，数据库保留当前版本" >&2
   exit 1
 }
 trap rollback HUP INT TERM
 mv "$release/next.env" .env.production
-start && verify || rollback
+start && verify deploy || rollback
 trap - HUP INT TERM
 printf '%s\n' "$revision" > REVISION
 echo "已部署 $revision"

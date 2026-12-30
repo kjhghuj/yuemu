@@ -38,7 +38,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --proxy-headers"]
+    command:
+      - sh
+      - -ec
+      - |
+        if [ "$${YUMU_SKIP_MIGRATIONS:-}" != "1" ]; then
+          alembic upgrade head
+        fi
+        exec uvicorn app.main:app --host 0.0.0.0 --proxy-headers
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
