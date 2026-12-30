@@ -187,6 +187,10 @@ class Wan3Client:
             # 同一个 400 也可能是模型暂停服务，不向页面透传模型名、链接或错误原文。
             error = body.get("error")
             message = error.get("message") if isinstance(error, dict) else body.get("message")
+            if isinstance(error, dict) and error.get("code") == "VIDEO_BILLING_MODE_UNSUPPORTED":
+                reason = "当前视频模型不支持所选计费方式，请联系管理员核对按次或按秒设置。"
+            if isinstance(error, dict) and error.get("code") == "VIDEO_RESOLUTION_UNSUPPORTED":
+                reason = "当前视频模型不支持所选分辨率，请更换分辨率。"
             if isinstance(message, str) and message.startswith(f"当前模型 {self.model} 暂时不可用"):
                 reason = "当前视频模型暂时不可用，请更换模型或稍后重试。"
             raise VideoRejected(f"{reason}未取得视频任务号（HTTP {response.status_code}）。")

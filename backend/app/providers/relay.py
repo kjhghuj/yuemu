@@ -38,6 +38,7 @@ class Relay(Wan3Client):
     def __init__(self, client, key, config):
         super().__init__(client, key, endpoint=config["endpoint"], model=config["model"])
         self.provider = config["provider"]
+        self.unit = config.get("unit")
 
     def request(self, path, payload=None, **kwargs):
         method = "POST" if payload is not None or kwargs else "GET"
@@ -107,6 +108,7 @@ class Relay(Wan3Client):
             headers = {}
             if self.provider == "g7zy":
                 payload.update(ratio=ratio, files=[{"file_id": value} for _, value in references])
+                payload["billing_mode"] = "per_video" if self.unit in ("video_call", "call") else "per_second"
                 headers["Idempotency-Key"] = str(ref)
             else:
                 if self.provider == "savorheart":

@@ -65,7 +65,7 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
         if current is not None:
             services = replace(
                 services,
-                wan_channel={**config["wan_channel"], "video_mode": quote.video_mode},
+                wan_channel={**config["wan_channel"], "video_mode": quote.video_mode, "unit": config["sale"]["unit"]},
             )
             progress = 35 + (current.ordinal - 1) * 50 // len(segments)
             save_checkpoint(database, lease, stage="video_generation", progress=progress,

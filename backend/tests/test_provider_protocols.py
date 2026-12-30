@@ -353,9 +353,9 @@ class RelayProtocolTest(unittest.TestCase):
         client_type = type(self.client)
         self.options = {"seconds": "6", "resolution": "720p", "ratio": "16:9"}
 
-    def relay(self, provider):
+    def relay(self, provider, unit=None):
         return Relay(self.client, "test-key", {
-            "provider": provider, "endpoint": "https://relay.example/v1", "model": "video",
+            "provider": provider, "endpoint": "https://relay.example/v1", "model": "video", "unit": unit,
         })
 
     def test_unavailable_video_model_is_identified_without_echoing_the_response(self):
@@ -438,7 +438,7 @@ class RelayProtocolTest(unittest.TestCase):
             relay.poll(ref)
 
     def test_g7_upload_and_submit_file_id(self):
-        relay = self.relay("g7zy")
+        relay = self.relay("g7zy", "video_call")
         self.responses.extend([
             httpx.Response(200, json={"files": [{"upload_url": "https://upload.example/file"}]}),
             httpx.Response(200, json={"file_id": "product"}),
@@ -450,6 +450,13 @@ class RelayProtocolTest(unittest.TestCase):
         self.assertEqual(self.requests[1].content, b"sample")
         self.assertEqual(self.requests[2].headers["Idempotency-Key"], "order_1")
         self.assertEqual(json.loads(self.requests[2].content)["files"], [{"file_id": "product"}])
+        self.assertEqual(json.loads(self.requests[2].content)["billing_mode"], "per_video")
+
+    def test_g7_second_billing_and_rejection(self):
+        self.responses.append(httpx.Response(400, json={"error": {"code": "VIDEO_BILLING_MODE_UNSUPPORTED"}}))
+        with self.assertRaisesRegex(VideoRejected, "计费方式"):
+            self.relay("g7zy", "second").video(uuid4(), "测试", [], self.options)
+        self.assertEqual(json.loads(self.requests[-1].content)["billing_mode"], "per_second")
 
     def test_savorheart_redirect_never_forwards_key(self):
         self.responses.extend([
