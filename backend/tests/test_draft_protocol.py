@@ -123,10 +123,10 @@ class WanDraftProtocolTest(unittest.TestCase):
         with httpx.Client(transport=httpx.MockTransport(lambda _: self.reply({"segments": [row]}))) as client:
             silent = self.settings("仅替换商品")
             self.assertIn("没有音轨", build_wan_prompt(self.request(client, silent), silent))
-            for brief in ("保留 BGM", "保留原片背景音乐", "保留原片完整音轨"):
+            for brief in ("保留 BGM", "保留原片背景音乐", "保留原片完整音轨", "其他不要改变，保留视频原声。", "保留视频的原声"):
                 self.assertFalse(default_bgm(brief))
                 self.assertTrue(self.request(client, self.settings(brief)).edit_spec["keep_source_audio"])
-            for brief in ("全片静音", "不要 BGM", "配乐改成轻快的钢琴曲"):
+            for brief in ("全片静音", "不要 BGM", "不保留视频原声", "配乐改成轻快的钢琴曲"):
                 self.assertFalse(default_bgm(brief))
                 row["audio_direction"] = brief
                 settings = DirectorSettings("PH", "en", "720p", "9:16", brief, video_mode="happywan")
