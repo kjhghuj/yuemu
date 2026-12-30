@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import random
@@ -44,6 +45,29 @@ class DeliveredVideo:
     boundaries_ms: tuple[int, ...]
 
 
+def _aac_tail_overlaps_video(path: Path, info: VideoInfo) -> bool:
+    if info.audio_codec != "aac" or info.video_end_ms is None:
+        return False
+    # 只在音轨超长时核对末包。它必须在画面结束前开始，并覆盖到音轨末尾。
+    try:
+        result = heavy.run(
+            [
+                "ffprobe", "-v", "error", *MOV_INPUT, "-select_streams", str(info.audio_index),
+                "-read_intervals", f"{float(info.origin_seconds) + info.video_end_ms / 1000:.6f}%",
+                "-show_entries", "stream=time_base:packet=pts,duration", "-of", "json", "-i", str(path),
+            ],
+            capture_output=True, check=True,
+        )
+        data = json.loads(result.stdout)
+        packet = data["packets"][-1]
+        tick = Fraction(data["streams"][0]["time_base"])
+        start = packet["pts"] * tick - info.origin_seconds
+        end = start + packet["duration"] * tick
+        return math.ceil(start * 1000) < info.video_end_ms and math.ceil(end * 1000) == info.audio_end_ms
+    except (subprocess.CalledProcessError, KeyError, IndexError, TypeError, ValueError, ZeroDivisionError):
+        return False
+
+
 def review_generated_clip(clip: GeneratedClip, *, ratio: str, resolution: str) -> ClipReview:
     canvas = _output_canvas(ratio, resolution)
     info = validate_encoded_video(clip.path)
@@ -52,7 +76,6 @@ def review_generated_clip(clip: GeneratedClip, *, ratio: str, resolution: str) -
     frames = _frame_at(segment.end_ms) - _frame_at(segment.start_ms)
     duration = Fraction(frames * 1_000, FPS)
     tolerance = math.ceil(Fraction(1_000, FPS))
-    av_end = max(info.video_end_ms or 0, info.audio_end_ms or 0)
     blockers = []
     if info.video_end_ms is None or info.video_end_ms + tolerance < duration or info.video_start_ms > tolerance:
         blockers.append("候选画面未覆盖原片有效时段，请重新生成本段。")
@@ -64,7 +87,10 @@ def review_generated_clip(clip: GeneratedClip, *, ratio: str, resolution: str) -
     end_tolerance = tolerance
     if source_fps >= 24:
         end_tolerance = max(tolerance, math.ceil(1_000 / source_fps))
-    if av_end > wanted + end_tolerance:
+    limit = wanted + end_tolerance
+    if (info.video_end_ms or 0) > limit or (
+        (info.audio_end_ms or 0) > limit and not _aac_tail_overlaps_video(clip.path, info)
+    ):
         blockers.append("候选长于已确认的生成时长，请核对本段时间参数。")
     if not info.has_audio and (not clip.keep_source_audio or clip.voice_window is not None):
         blockers.append("候选缺少音轨，请重新生成本段。")
