@@ -140,8 +140,13 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
             if (response.status === 413 && path.startsWith("/videos/director/")) {
                 throw new ApiError(413, "导演请求超过 1 MiB，请精简内容后重试。", "DIRECTOR_BODY_LIMIT");
             }
-            const error = await toApiError(response);
-            if (token && token === getToken()) onError?.(error);
+            const projectTooLarge = response.status === 413 && (
+                (method === "POST" && path === "/projects") || (method === "PUT" && path.startsWith("/projects/"))
+            );
+            const error = projectTooLarge
+                ? new ApiError(413, "画布内容超过 4 MiB，未能保存。请精简画布后重试。", "PROJECT_BODY_LIMIT")
+                : await toApiError(response);
+            if ((token || projectTooLarge) && token === getToken()) onError?.(error);
             throw error;
         }
         return response;

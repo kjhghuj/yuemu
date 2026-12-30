@@ -1,5 +1,6 @@
 // 悦目助手启动：项目保存在云端，模型由后端管理，关闭第三方插件，只随应用打包官方电商视频插件。
 import ecommerce from "canvas-plugin-yumu-ecommerce/package.json";
+import { toast } from "sonner";
 import { readPluginPackage } from "@infinite-canvas/shared/plugins";
 import { initializeModels } from "@infinite-canvas/workbench/services/api/models/runtime";
 import { initializeChannels } from "@infinite-canvas/workbench/services/channels/runtime";
@@ -35,6 +36,7 @@ export async function startYumuWeb() {
     await loadEnvironment(base);
     const http = createHttpApi(base, getToken, (error) => {
         if (error.status === 401 && error.code === "AUTH_REQUIRED") useAuthStore.getState().expire();
+        if (error.code === "PROJECT_BODY_LIMIT") toast.error(error.message, { id: error.code });
     });
     initializeYumu(base === "mock" ? { ...createMockApi(getToken), mock: true } : { ...http, mock: false });
 

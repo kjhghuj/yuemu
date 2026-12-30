@@ -10,9 +10,10 @@ import { useAuthStore } from "../stores/auth";
 
 /** 云端保存失败的提示不涉及本地程序与目录。 */
 class CloudStorageError extends StorageError {
-    constructor() {
-        super("STORAGE_UNAVAILABLE");
-        this.message = "网络异常，暂时无法保存或读取，请检查网络后重试。";
+    constructor(error?: unknown) {
+        const tooLarge = error instanceof ApiError && error.code === "PROJECT_BODY_LIMIT";
+        super(tooLarge ? "STORAGE_INVALID" : "STORAGE_UNAVAILABLE");
+        this.message = tooLarge ? error.message : "网络异常，暂时无法保存或读取，请检查网络后重试。";
     }
 }
 
@@ -53,7 +54,7 @@ export function createYumuStorage(): StorageAdapter {
         try {
             return await run();
         } catch (error) {
-            throw error instanceof StorageError ? error : new CloudStorageError();
+            throw error instanceof StorageError ? error : new CloudStorageError(error);
         }
     }
     // 未登录时不读取项目，画布按空列表处理。
