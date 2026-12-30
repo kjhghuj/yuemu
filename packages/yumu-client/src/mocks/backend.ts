@@ -67,7 +67,7 @@ function seed(): MockState {
     return {
         users: [], codes: {}, tokens: {}, projects: {}, assets: {}, quotes: {}, jobs: {}, outputs: {}, wallets: {}, transactions: [], logs: [],
         site: {
-            logo_url: null, home_background: "video", support_contact: "kefu@example.com",
+            logo_url: null, support_contact: "kefu@example.com",
             products: [1000, 5000, 10000].map((price) => ({ id: `product-${price}`, name: `${price / 100} 元兑换码`, price_fen: price, purchase_url: `https://example.com/yumu/buy/${price / 100}` })),
         },
         redeemCodes: [1000, 5000, 10000].flatMap((price) => [0, 1, 2].map(() => newCode(price, batch))),
@@ -452,7 +452,7 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
         },
         async getSiteSettings() {
             await ready;
-            return (await db.getItem<MockState>("state"))?.site ?? state.site;
+            return state.site;
         },
     };
     const publicUser = ({ disabled: _disabled, created_at: _created, ...user }: MockUser): User => user;

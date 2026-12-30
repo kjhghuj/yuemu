@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { Label } from "@infinite-canvas/plugin-sdk/ui/label";
-import { RadioGroup, RadioGroupItem } from "@infinite-canvas/plugin-sdk/ui/radio-group";
 import { Link } from "react-router-dom";
 import { admin, formatFen, type AdminSiteSettings } from "@infinite-canvas/yumu-client";
 import { AdminPage, Field, ListState, Panel, useAdminAction, useAdminList } from "../../components/admin-ui";
@@ -16,19 +14,12 @@ export default function SitePage() {
     }, [data]);
     const dirty = JSON.stringify(form) !== JSON.stringify(data);
     return (
-        <AdminPage title="网站设置" description="管理首页背景、Logo、公告、客服联系方式和充值商品购买链接。"
+        <AdminPage title="网站设置" description="前台展示的 Logo、公告、客服联系方式，以及各充值商品的购买链接。"
             actions={<Button disabled={busy || !form || !dirty} onClick={() => form && void run(() => admin.saveSite(form), "网站设置已保存", reload)}>保存设置</Button>}>
             <Panel>
                 <ListState data={form} failed={failed} onRetry={reload}>
                     {form ? (
                         <div className="grid grid-cols-1 gap-6 px-3 py-5 wrap-anywhere sm:px-5">
-                            <Field label="首页背景" hint="保存后对所有访客生效。开启系统「减少动态效果」时只显示静态画面。">
-                                <RadioGroup aria-label="首页背景" className="flex flex-wrap gap-x-6 py-1" value={form.home_background}
-                                    onValueChange={(value) => setForm({ ...form, home_background: value as AdminSiteSettings["home_background"] })}>
-                                    <Label className="cursor-pointer"><RadioGroupItem value="video" />星空视频</Label>
-                                    <Label className="cursor-pointer"><RadioGroupItem value="animation" />星空动画</Label>
-                                </RadioGroup>
-                            </Field>
                             <Field label="Logo 地址" htmlFor="site-logo" hint="留空时前台显示品牌图标，建议使用正方形图片。">
                                 <Input id="site-logo" type="url" placeholder="https://example.com/logo.png" value={form.logo_url ?? ""} onChange={(event) => setForm({ ...form, logo_url: event.target.value || null })} />
                             </Field>

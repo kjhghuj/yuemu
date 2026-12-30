@@ -195,11 +195,7 @@ export type RechargeProduct = { id: string; name: string; price_fen: number; pur
 /** 兑换码：active 未使用，used 已兑换，disabled 已停用。 */
 export type RedeemCode = { id: string; code: string; price_fen: number; batch_id: string; status: "active" | "used" | "disabled"; used_by: string | null; used_at: string | null; created_at: string };
 
-export type SiteSettings = {
-    logo_url: string | null;
-    home_background: "video" | "animation";
-    support_contact: string | null;
-};
+export type SiteSettings = { logo_url: string | null; support_contact: string | null };
 
 export type MemberRule = { model: string; spec: string; unit: string; discount: number; price: number | null; exclusive: boolean };
 export type MemberTerms = { name: string; badge: "皇冠" | "星标" | "钻石"; color: string; rank: number;

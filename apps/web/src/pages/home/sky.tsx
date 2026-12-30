@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useSiteStore } from "@infinite-canvas/yumu-client";
-import { useCompactLayout } from "../../hooks/use-compact-layout";
-import poster from "./dawn.webp";
-import compactPoster from "./dawn-compact.webp";
 
 type Context = CanvasRenderingContext2D;
 const tau = Math.PI * 2;
 const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-const dawn = new URL("./dawn.mp4", import.meta.url).href;
-const compactDawn = new URL("./dawn-compact.mp4", import.meta.url).href;
 
 function glow(ctx: Context, x: number, y: number, radius: number, color: string) {
     const light = ctx.createRadialGradient(x, y, 0, x, y, radius);
@@ -232,12 +226,14 @@ function paintLight(ctx: Context, w: number, h: number, time: number, sprite: HT
     ctx.globalAlpha = 1;
 }
 
-function SkyAnimation({ playing }: { playing: boolean }) {
+export function Sky() {
+    const container = useRef<HTMLDivElement>(null);
     const scene = useRef<HTMLDivElement>(null);
     const backdrop = useRef<HTMLCanvasElement>(null);
     const light = useRef<HTMLCanvasElement>(null);
     const star = useRef<HTMLCanvasElement>(null);
     const elapsed = useRef(0);
+    const [playing, setPlaying] = useState(false);
     useEffect(() => {
         const sky = backdrop.current!;
         const layer = light.current!;
@@ -257,8 +253,22 @@ function SkyAnimation({ playing }: { playing: boolean }) {
             paintSky(base, width, height, nebula);
             paintLight(stars, width, height, elapsed.current, sprite);
         });
+        let inView = false;
+        const syncPlayback = () => setPlaying(inView && !document.hidden && !motion.matches);
+        const observer = new IntersectionObserver(([entry]) => {
+            inView = entry.isIntersecting;
+            syncPlayback();
+        });
         resize.observe(sky);
-        return () => resize.disconnect();
+        observer.observe(container.current!);
+        document.addEventListener("visibilitychange", syncPlayback);
+        motion.addEventListener("change", syncPlayback);
+        return () => {
+            resize.disconnect();
+            observer.disconnect();
+            document.removeEventListener("visibilitychange", syncPlayback);
+            motion.removeEventListener("change", syncPlayback);
+        };
     }, []);
     useEffect(() => {
         const sky = backdrop.current!;
@@ -286,58 +296,11 @@ function SkyAnimation({ playing }: { playing: boolean }) {
             cancelAnimationFrame(animation);
         };
     }, [playing]);
-    return <div ref={scene} className="absolute -inset-2.5 motion-safe:transition-transform motion-safe:duration-700 motion-safe:ease-out">
-        <canvas ref={backdrop} className="absolute inset-0 size-full" />
-        <canvas ref={light} className="absolute inset-x-0 top-0 h-[68%] w-full" />
-    </div>;
-}
-
-export function Sky() {
-    const settings = useSiteStore(state => state.settings);
-    const compact = useCompactLayout();
-    const container = useRef<HTMLDivElement>(null);
-    const player = useRef<HTMLVideoElement>(null);
-    const [visible, setVisible] = useState(false);
-    const [reduced, setReduced] = useState(motion.matches);
-    const [failed, setFailed] = useState<string>();
-    const animated = settings?.home_background === "animation";
-    const cover = compact ? compactPoster : poster;
-    const movie = compact ? compactDawn : dawn;
-    const src = settings && !animated && !reduced && failed !== movie ? movie : undefined;
-    const framing = "size-full object-cover object-[55%_35%] lg:object-[55%_22%]";
-
-    useEffect(() => {
-        let inView = false;
-        const syncVisibility = () => setVisible(inView && !document.hidden);
-        const syncMotion = () => setReduced(motion.matches);
-        const observer = new IntersectionObserver(([entry]) => {
-            inView = entry.isIntersecting;
-            syncVisibility();
-        });
-        observer.observe(container.current!);
-        document.addEventListener("visibilitychange", syncVisibility);
-        motion.addEventListener("change", syncMotion);
-        return () => {
-            observer.disconnect();
-            document.removeEventListener("visibilitychange", syncVisibility);
-            motion.removeEventListener("change", syncMotion);
-        };
-    }, []);
-
-    useEffect(() => {
-        const video = player.current;
-        if (!video || !visible) return;
-        void video.play().catch(error => {
-            if (video === player.current && error.name !== "AbortError") setFailed(src);
-        });
-        return () => video.pause();
-    }, [src, visible]);
-
     return <div ref={container} aria-hidden className="pointer-events-none absolute inset-0 bottom-28 -z-10 overflow-hidden bg-[#10112b] lg:bottom-0">
-        {animated ? <SkyAnimation playing={visible && !reduced} />
-            : src ? <video key={src} ref={player} src={src} poster={cover} className={framing} muted loop playsInline
-                preload="none" disablePictureInPicture onError={() => setFailed(src)} />
-            : <img src={cover} className={framing} alt="" />}
+        <div ref={scene} className="absolute -inset-2.5 motion-safe:transition-transform motion-safe:duration-700 motion-safe:ease-out">
+            <canvas ref={backdrop} className="absolute inset-0 size-full" />
+            <canvas ref={light} className="absolute inset-x-0 top-0 h-[68%] w-full" />
+        </div>
         <div className="absolute inset-0 bg-linear-to-t from-background via-transparent via-40% to-transparent" />
     </div>;
 }
