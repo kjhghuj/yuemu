@@ -22,7 +22,7 @@ from app.database.models import DirectorCall, DirectorPlan, DirectorPreview, Ord
 from app.jobs.publication import output_details
 from app.database.session import DatabaseSession
 from app.director.drafts import PRODUCT_DIRECTION
-from app.director.instructions import is_text_edit, preserve_voice_request
+from app.director.instructions import is_text_edit, preserve_voice_request, source_audio_request
 from app.director.limits import DIRECTOR_BODY_BYTES, chat_slot, check_text, reserve_call, reserve_request
 from app.director.timing import DirectorTiming
 from app.director.outline import SYSTEM_PROMPT
@@ -434,5 +434,7 @@ def revise_preview(preview_id: UUID, body: Revision, database: DatabaseSession, 
         voice = re.search(r'只逐字朗读："(.+?)"', prompt)
         if bool(segment["voiceover"]) != bool(voice):
             raise ApiError(422, "PREVIEW_VOICE", "请保留口播标记，如需切换口播，请在导演对话中说明并重新分镜。")
+        if bool(source_audio_request(segment["prompt"])) != bool(source_audio_request(prompt)):
+            raise ApiError(422, "PREVIEW_AUDIO", "如需更改原片背景音的保留方式，请在导演对话中说明并重新分镜。")
         revised.append({**segment, "prompt": prompt, "voiceover": voice[1] if voice else None})
     return save_preview(database, user.id, body, config, {**original.plan, "segments": revised}, assets[0].duration_ms)

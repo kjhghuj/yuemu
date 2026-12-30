@@ -11,6 +11,16 @@ _VOICE = r'(?:AI\s*)?(?:口播|配音|女声|男声|画外音|旁白|voice[- ]?o
 _LANGUAGE_CODES = {label: code for code, label in LANGUAGES.items()}
 _LANGUAGE_CODES.update(英文="en", 普通话="zh", english="en")
 _LANGUAGE = "(?:" + "|".join(_LANGUAGE_CODES) + ")"
+_SOURCE_AUDIO = (
+    r'(?:(?:原片|原视频|原有|原来|原始|原)[中里]?的?\s*)?(?:背景音(?:乐)?|背景声|环境[音声]|BGM|音轨|原声)'
+    r'|(?:原片|原视频)的?(?:声音|音频)'
+)
+_KEEP = r'(?:(?:原样)?保留|沿用|保持|(?:不要?|禁止)(?:擅自)?(?:删除?|去掉|去除|移除|替换))'
+_DROP = r'(?:(?:不要?|不需要|无需|禁止)保留|删除?|去掉|去除|移除|替换|取消|不要)'
+_AUDIO_REQUEST = re.compile(
+    rf'(?P<keep>{_KEEP}\s*(?:{_SOURCE_AUDIO})|(?:{_SOURCE_AUDIO})\s*(?:{_KEEP}|不变))'
+    rf'|全片静音|整段静音|{_DROP}\s*(?:{_SOURCE_AUDIO})|(?:{_SOURCE_AUDIO})\s*{_DROP}', re.I,
+)
 _SECTION_HEADING = re.compile(r'^\s*(?:【([^】]+)】|#{1,6}\s+(.+?)|([^\d：:。！？!?\n]{1,70})[：:]|[一二三四五]、(.+?))\s*$')
 _TIMED_CAPTION = re.compile(
     rf'(?<![\d.])(?P<start>{_CAPTION_CLOCK})[ \t]*(?P<start_unit>毫秒|ms|秒|s)?[ \t]*'
@@ -132,13 +142,22 @@ def _explicit_voice(value):
                  r'(?:原片的?|原来的?|原有的?|原|旧)\s*(?:全部|所有)?\s*(?:人声|口播|配音|画外音|旁白)')
     value = re.sub(old_voice, '', value, flags=re.I)
     value = re.sub(r'(?:原片的?|原有的?|原|旧)\s*(?:口播|配音|画外音|旁白)', '', value, flags=re.I)
-    negative = (r'全片静音|整段静音|无' + term + r'(?!素材|文件|参考)|'
-                r'(?:不要|无需|不需要|不加|不添加|不生成|不启用|不开启?|不使用|不出现|不做|禁止|关闭|取消|去掉|去除|否定|不)'
-                rf'\s*(?:任何|新增|新的?|{_LANGUAGE}|生成|添加|开启|启用|使用|出现){{0,3}}\s*(?:字幕\s*[和与或、及]\s*)?'
+    negative = (rf'全片静音|整段静音|(?:无|没有){term}(?!素材|文件|参考)|'
+                rf'{term}\s*(?:不要|不需要|关闭|取消)(?=$|[。；，、！\s,;.!])|'
+                r'(?:不要|无需|不需要|不加|不添加|不生成|不启用|不开启?|不用|不使用|不出现|不做|禁止|关闭|取消|去掉|去除|否定|不)'
+                rf'\s*(?:有|任何(?:形式的)?|新增|新的?|{_LANGUAGE}|生成|添加|开启|启用|使用|出现){{0,3}}\s*(?:字幕\s*[和与或、及]\s*)?'
                 + term + rf'(?:\s*(?:和|与|及|或|、)?\s*{term})*' +
                 r'|\b(?:no|without) (?:new )?(?:voice[- ]?over|narration)\b')
     matched = list(re.finditer(rf'(?P<off>{negative})|{term}', value, re.I))
     return matched[-1].lastgroup != 'off' if matched else None
+
+
+def source_audio_request(*texts: str) -> bool | None:
+    for text in texts:
+        matches = list(_AUDIO_REQUEST.finditer(text))
+        if matches:
+            return matches[-1]["keep"] is not None
+    return None
 
 
 def is_text_edit(message: str) -> bool:
@@ -158,6 +177,12 @@ def is_text_edit(message: str) -> bool:
 
 def preserve_voice_request(brief: str, message: str, previous_brief: str) -> str:
     # 导演改写时可能在禁用要求后又提及「旁白」等词。以本轮明确要求为准，未提及时沿用当前草稿。
+    keep = source_audio_request(message, previous_brief)
+    if keep is not None and source_audio_request(brief) is not keep:
+        if _AUDIO_REQUEST.search(brief):
+            brief = _AUDIO_REQUEST.sub("保留原片背景音" if keep else "不保留原片背景音", brief)
+        elif keep:
+            brief = brief.rstrip() + "\n保留原片背景音。"
     requested = _explicit_voice(message)
     if requested is None:
         requested = _explicit_voice(previous_brief)

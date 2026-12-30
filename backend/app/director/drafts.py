@@ -6,7 +6,8 @@ from dataclasses import asdict, dataclass
 import httpx
 
 from app.director.instructions import (
-    _explicit_subtitle_mode, _explicit_voice, _operator_subtitles, _subtitles_pending, original_captions, requested_language,
+    _explicit_subtitle_mode, _explicit_voice, _operator_subtitles, _subtitles_pending, original_captions,
+    requested_language, source_audio_request,
 )
 from app.director.claims import unsupported_claim
 from app.director.outline import SYSTEM_PROMPT, VISUAL_RULES, DirectorOutline, DirectorUsage
@@ -27,7 +28,8 @@ PRODUCT_DIRECTION = VISUAL_RULES + (
     "图1确定款式、轮廓、配色和标识位置，辅图按指定用途补充同款可见细节。"
     "区分主体运动与相机运动。只替换指定区域，保留其他主体和背景，遮挡前后保持比例、标识方向与光影连续。"
     "看不清的字样和材质不猜测，不新增镜头、演示动作、价格或未经证实的功效。"
-    "区分商品与包装、道具、背景。参考片无声，不声称听到或能直接保留原声。"
+    "区分商品与包装、道具、背景。供观察的参考片无声，不声称听到原声。"
+    "用户要求保留原片背景音时，在创作要求中明确保留，合片会使用原片完整音轨，无法单独分离原有人声。"
 )
 
 DRAFT_RULES = PRODUCT_DIRECTION + (
@@ -44,6 +46,7 @@ DRAFT_RULES = PRODUCT_DIRECTION + (
     'text_cleanup 区分待移除的叠字、旧字幕及应保留的环境字，描述位置和恢复纹理，未经要求不删除标识。'
     '替换字幕时 subtitle.mode 为 "replace"，style 写位置、对齐、字体、相对字号、颜色、描边和避让区域。'
     'audio_direction 只写需生成的环境声和音乐，尊重静音要求。voice_style 只写音色、情绪、语速和发音。'
+    'keep_source_audio 为 true 时，audio_direction 留空，不删除或重建背景音，仅按用户要求增加口播。'
     'visual_constraints 只列当前素材易出错处，如部件错序、接触穿帮、旧商品残留。描述正文不要包含字段名、层级标题或参数表。'
     '保持已锁定的商品外观。镜头、字幕、口播时间均使用段内毫秒。shots 必须连续覆盖本段全部有效时长。'
     'ordinal 必须等于输入 segment.ordinal，第一镜从 0 开始，最后一镜 end_ms 必须等于 segment.duration_ms，'
@@ -81,6 +84,10 @@ class DirectorSettings:
     audio: bool = True
     imported_voice: bool = False
     video_mode: VideoMode = "wan3"
+
+    @property
+    def keep_source_audio(self) -> bool:
+        return self.audio and not self.imported_voice and source_audio_request(self.brief) is True
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,8 +139,9 @@ def draft_wan_segment(
 
     requested_voice = next((value for text in user if (value := _explicit_voice(text)) is not None), None)
     read_aloud = (original or captions["timed_by_user"]) and _read_captions(settings.brief)
+    keep_source_audio = settings.keep_source_audio
     if requested_voice is None and not read_aloud:
-        requested_voice = _explicit_voice(settings.instruction)
+        requested_voice = False if keep_source_audio else _explicit_voice(settings.instruction)
     suppress_voice = not settings.audio or settings.imported_voice or requested_voice is False
     read_aloud = read_aloud and not suppress_voice
     require_voice = (requested_voice is True or read_aloud) and not suppress_voice
@@ -164,6 +172,7 @@ def draft_wan_segment(
         },
         "voice_required": require_voice,
         "voice_suppressed": suppress_voice,
+        "keep_source_audio": keep_source_audio,
         "subtitle_mode": mode,
         "approved_subtitles": captions["cues"],
         "visible_subtitles": visible,
@@ -185,7 +194,7 @@ def draft_wan_segment(
         packet["review_windows"] = [w for w in outline.review_windows if w["readable"]]
         rules = (
             "一次生成全片。只返回一条全片草案，段内时间就是全片时间。复核窗有重叠，按时间去重。"
-            "保持人物身份、场景、商品、光影和口播音色连续。按原片顺序精炼为最多 24 个连续镜头组，"
+            "保持人物身份、场景、商品和光影连续。如有口播，统一音色。按原片顺序精炼为最多 24 个连续镜头组，"
             "相邻短镜头可合写但不遗漏动作和替换范围。"
         ) + rules.replace("不使用原片绝对时间或向上取整后的时间", "不使用向上取整后的时间")
         if not outline.review_windows and mode == "none":
@@ -209,6 +218,8 @@ def draft_wan_segment(
     section_labels = ("画面文字清除", "声音层", "画面约束")
     fields = {name: edit_text(row.get(name, ""), 1000, label).strip()
               for name, label in zip(SEGMENT_SECTIONS, section_labels)}
+    if keep_source_audio:
+        fields["audio_direction"] = "合片时保留原片背景音，使用原片完整音轨。不要生成背景音乐、环境声或音效。"
     warnings: list[str] = []
     if unsupported_claim("", "", row.get("facts_used", []), settings.facts):
         warnings.append("导演引用了未核准的商品事实，请核对宣称来源。")
@@ -261,11 +272,14 @@ def draft_wan_segment(
     if _explicit_voice(sound) is not None or "朗读" in sound:
         fields["audio_direction"] = "。".join(
             part for part in re.split(r"[。；，\n]", sound)
-            if part and _explicit_voice(part) is None and "朗读" not in part
+            if part and "朗读" not in part and (
+                _explicit_voice(part) is None or (not window and part.strip() in ("全片静音", "整段静音"))
+            )
         )
     spec = validate_edit_spec({
         **fields, "product_lock": lock, "subtitle": subtitle, "voice_style": voice_style,
-        "voice_window": window, "voice_required": require_voice, "draft_pending": bool(warnings),
+        "voice_window": window, "voice_required": require_voice, "keep_source_audio": keep_source_audio,
+        "draft_pending": bool(warnings),
     }, duration_ms, segment=True)
     if subtitle["pending"]:
         warnings.append("原创字幕缺少有效的文案、样式或段内时间，请核对。" if original else "字幕文字或时间缺少依据，请核对后再生成。")
@@ -323,7 +337,7 @@ def build_wan_prompt(draft: SegmentDraft, settings: DirectorSettings) -> str:
             f'只逐字朗读："{draft.voiceover}"'
         )
     else:
-        audio = sound + "\n本段不生成口播。"
+        audio = sound + "\n本段不生成口播。不要新增旁白、配音或朗读字幕。"
 
     constraints = [
         spec["visual_constraints"],
@@ -348,7 +362,8 @@ def build_wan_prompt(draft: SegmentDraft, settings: DirectorSettings) -> str:
             ("一、参考素材", f"@视频1 为完整无声底片。商品图按顺序为{images}。以 @图1 锁定款式，辅助图仅补充标注细节。"),
             ("二、全片一致性", f"{draft.role}。{lock}\n保持人物、场景、光影、机位与剪辑节奏，除指定替换外保留原片。"),
             ("三、全片分镜与商品替换", shots),
-            ("四、声音设计", audio + ("\n已有声音保持统一音色与声场，按原片节奏自然衔接。" if settings.audio else "")),
+            ("四、声音设计", audio + ("\n已有声音保持统一音色与声场，按原片节奏自然衔接。"
+                                  if settings.audio and not spec["keep_source_audio"] else "")),
             ("五、字幕与画面文字", "\n".join([cleanup, *captions])),
             ("六、生成约束", "\n".join(filter(None, constraints))),
         )

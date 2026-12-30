@@ -73,14 +73,36 @@ class WanDraftProtocolTest(unittest.TestCase):
             packet = json.loads(instruction.splitlines()[-2])
             self.assertFalse(packet["voice_required"])
             self.assertTrue(packet["voice_suppressed"])
-            return self.reply({"segments": [{**self.draft_row(), "voiceover": "Unwanted voice."}]})
+            self.assertTrue(packet["keep_source_audio"])
+            return self.reply({"segments": [{**self.draft_row(), "voiceover": "Unwanted voice.",
+                                              "audio_direction": "删除原片背景音，生成新音乐。"}]})
 
         with httpx.Client(transport=httpx.MockTransport(handle)) as client:
             draft = self.request(client, settings)
         self.assertEqual(len(draft.usage), 1)
         self.assertFalse(draft.voiceover)
         self.assertIsNone(draft.edit_spec["voice_window"])
-        self.assertIn("不生成口播", build_wan_prompt(draft, settings))
+        prompt = build_wan_prompt(draft, settings)
+        self.assertIn("不生成口播", prompt)
+        self.assertIn("保留原片背景音", prompt)
+        self.assertNotIn("删除原片背景音", prompt)
+        self.assertNotIn("生成新音乐", prompt)
+
+    def test_background_audio_and_voice_follow_separate_user_edits(self):
+        brief = preserve_voice_request("删除原片背景音。", "不要有口播，保留原片中的背景音乐。", "")
+        self.assertNotIn("删除原片背景音", brief)
+        row = {**self.draft_row(), "voiceover": "Look at the label."}
+        with httpx.Client(transport=httpx.MockTransport(lambda _: self.reply({"segments": [row]}))) as client:
+            quiet = self.request(client, self.settings(brief))
+            self.assertTrue(quiet.edit_spec["keep_source_audio"])
+            self.assertFalse(quiet.voiceover)
+            brief = preserve_voice_request("改用英语口播。", "改用英语口播。", brief)
+            spoken = DirectorSettings("MY", "ms", "720p", "9:16", brief, instruction="删除背景音，不要口播。")
+            draft = self.request(client, spoken)
+            self.assertTrue(draft.edit_spec["keep_source_audio"])
+            self.assertIn("使用英语画外音", build_wan_prompt(draft, spoken))
+            changed = preserve_voice_request(brief, "改为不保留原片背景音", brief)
+            self.assertFalse(self.request(client, self.settings(changed)).edit_spec["keep_source_audio"])
 
     def test_voice_repair_uses_explicit_language_independently_of_captions(self):
         row = {**self.draft_row(), "voiceover": "看这里。", "subtitle": {

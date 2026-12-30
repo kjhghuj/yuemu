@@ -67,6 +67,10 @@ def prepare_video_plan(
     if timing:
         timing.mark("validated", single_pass=single_pass)
     warnings: list[str] = []
+    if settings.keep_source_audio:
+        if not info.has_audio:
+            raise MediaValidationError("原片没有音轨，无法保留背景音。请更换视频或修改创作要求。")
+        warnings.append("合片将保留原片完整音轨，其中已有的人声、背景音乐和环境音会一并保留。")
     transcript = Transcript(())
     if subtitle_path is not None:
         transcript = read_srt(subtitle_path, info.duration_ms)

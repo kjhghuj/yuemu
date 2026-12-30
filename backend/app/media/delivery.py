@@ -12,7 +12,8 @@ from app.editing.edit_spec import validate_window
 from app.editing.timeline import Segment, TimelineError, build_timeline
 from app.jobs import heavy
 from app.media.intake import (
-    MOV_INPUT, TRACK_TOLERANCE_MS, MediaValidationError, VideoInfo, validate_encoded_video, video_artifact_path,
+    MOV_INPUT, TRACK_TOLERANCE_MS, MediaValidationError, VideoInfo, validate_encoded_video, validate_source_video,
+    video_artifact_path,
 )
 from app.providers.wan3 import RATIOS, RESOLUTIONS
 
@@ -25,6 +26,7 @@ class GeneratedClip:
     path: Path
     segment: Segment
     voice_window: dict[str, int] | None = None
+    keep_source_audio: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +66,7 @@ def review_generated_clip(clip: GeneratedClip, *, ratio: str, resolution: str) -
         end_tolerance = max(tolerance, math.ceil(1_000 / source_fps))
     if av_end > wanted + end_tolerance:
         blockers.append("候选长于已确认的生成时长，请核对本段时间参数。")
-    if not info.has_audio:
+    if not info.has_audio and (not clip.keep_source_audio or clip.voice_window is not None):
         blockers.append("候选缺少音轨，请重新生成本段。")
     elif clip.voice_window is not None:
         window = validate_window(clip.voice_window, segment.end_ms - segment.start_ms, "口播")
@@ -82,6 +84,7 @@ def review_generated_clip(clip: GeneratedClip, *, ratio: str, resolution: str) -
 
 def assemble_delivery(
     clips: Sequence[GeneratedClip], destination: Path, *, ratio: str, resolution: str,
+    source: Path | None = None,
 ) -> DeliveredVideo:
     if not clips:
         raise MediaValidationError("合片需要已生成的分段。")
@@ -92,25 +95,49 @@ def assemble_delivery(
         raise MediaValidationError(str(error)) from error
     if timeline != segments:
         raise MediaValidationError("候选片段必须依序覆盖原片时间轴。")
+    if any(clip.keep_source_audio != (source is not None) for clip in clips):
+        raise MediaValidationError("原片音轨与核准的声音方案不符。")
 
     canvas = _output_canvas(ratio, resolution)
     destination = video_artifact_path(destination)
     inputs = []
     filters = []
+    tracks = []
     for index, clip in enumerate(clips):
         review = review_generated_clip(clip, ratio=ratio, resolution=resolution)
         if review.blockers:
             raise MediaValidationError(f"第 {index + 1} 段，{review.blockers[0]}")
         inputs.extend((*MOV_INPUT, "-i", str(clip.path.resolve(strict=True))))
-        filters.extend(_clip_filters(index, review, canvas))
+        filters.append(_video_filter(index, review, canvas))
+        if source is not None and clip.voice_window is None:
+            continue
+        sound = _audio_filter(index, review.info, review.frames)
+        if source is not None:
+            # 只混入核准的口播时段，按合片累计帧数定位，避免分段取整造成漂移。
+            start, end = clip.voice_window["start_ms"], clip.voice_window["end_ms"]
+            delay = _frame_at(clip.segment.start_ms) * SAMPLE_RATE // FPS + start * SAMPLE_RATE // 1000
+            sound += (f",atrim=start={start / 1000}:end={end / 1000},asetpts=PTS-STARTPTS,"
+                      f"adelay={delay}S:all=1")
+        tracks.append(f"[a{index}]")
+        filters.append(sound + tracks[-1])
 
     count = len(clips)
     video = "".join(f"[v{i}]" for i in range(count))
-    audio = "".join(f"[a{i}]" for i in range(count))
-    filters.extend((
-        f"{video}concat=n={count}:v=1:a=0,setpts=N/({FPS}*TB)[v]",
-        f"{audio}concat=n={count}:v=0:a=1,asetpts=N/SR/TB[a]",
-    ))
+    filters.append(f"{video}concat=n={count}:v=1:a=0,setpts=N/({FPS}*TB)[v]")
+    audio = "".join(tracks)
+    if source is None:
+        filters.append(f"{audio}concat=n={count}:v=0:a=1,asetpts=N/SR/TB[a]")
+    else:
+        info = validate_source_video(source, segments[0].video_mode)
+        if not info.has_audio or info.duration_ms != segments[-1].end_ms:
+            raise MediaValidationError("原片音轨缺失或原片时长与分镜不符。")
+        inputs.extend((*MOV_INPUT, "-i", str(source.resolve(strict=True))))
+        original = _audio_filter(count, info, _frame_at(info.duration_ms))
+        if tracks:
+            filters.append(original + "[original]")
+            filters.append(f"[original]{audio}amix=inputs={len(tracks) + 1}:duration=first:normalize=0,alimiter=latency=1[a]")
+        else:
+            filters.append(original + "[a]")
     boundaries = (0, *(math.ceil(Fraction(_frame_at(segment.end_ms) * 1_000, FPS)) for segment in segments))
     with TemporaryDirectory(prefix="yumu-delivery-", dir=destination.parent) as temporary:
         stage = Path(temporary) / "delivery.mp4"
@@ -165,22 +192,27 @@ def _output_canvas(ratio: str, resolution: str) -> tuple[int, int]:
     return width, height
 
 
-def _clip_filters(index: int, review: ClipReview, canvas: tuple[int, int]) -> tuple[str, str]:
+def _video_filter(index: int, review: ClipReview, canvas: tuple[int, int]) -> str:
     info, frames = review.info, review.frames
     width, height = canvas
     origin = float(info.origin_seconds)
-    samples = frames * SAMPLE_RATE // FPS
-    # 使用同一个容器时钟处理两条轨道，保留原有的声音延迟。
     return (
         f"[{index}:{info.video_index}]settb=AVTB,setpts=PTS-({origin:.9f})/TB,"
         f"tpad=stop_mode=clone:stop=-1,fps=fps={FPS}:start_time=0:round=up,"
         f"trim=end_frame={frames},setpts=PTS-STARTPTS,"
         f"scale=w='max(2,2*round(min({width},dar*{height})/2))':"
         f"h='max(2,2*round(min({height},{width}/dar)/2))',setsar=1,"
-        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p[v{index}]",
-        f"[{index}:{info.audio_index}]asetpts=PTS-({origin:.9f})/TB,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p[v{index}]"
+    )
+
+
+def _audio_filter(index: int, info: VideoInfo, frames: int) -> str:
+    # 使用容器时钟保留原有的声音延迟。
+    samples = frames * SAMPLE_RATE // FPS
+    return (
+        f"[{index}:{info.audio_index}]asetpts=PTS-({float(info.origin_seconds):.9f})/TB,"
         f"aresample={SAMPLE_RATE}:async=1:first_pts=0,aformat=channel_layouts=stereo,apad,"
-        f"atrim=end_sample={samples},asetpts=PTS-STARTPTS[a{index}]",
+        f"atrim=end_sample={samples},asetpts=PTS-STARTPTS"
     )
 
 

@@ -80,7 +80,9 @@ def process_generation(database: Session, lease: JobLease, services: GenerationS
                 path = folder / f"segment-{segment.ordinal}.mp4"
                 services.storage.download_object(segment.result_key, path, segment.result_size)
                 clips.append(_clip(segment, path, quote))
-            output = assemble_delivery(clips, folder / "output.mp4", ratio=quote.ratio, resolution=quote.resolution)
+            source = _download_assets(services.storage, assets[:1], folder)[0] if clips[0].keep_source_audio else None
+            output = assemble_delivery(clips, folder / "output.mp4", ratio=quote.ratio,
+                                       resolution=quote.resolution, source=source)
         publish_delivery(database, lease, services.storage, output.path)
 
 
@@ -243,8 +245,10 @@ def _download_candidate(wan: Wan3Client, task_id: str, path: Path) -> None:
 
 
 def _clip(segment: VideoSegment, path: Path, quote: Quote) -> GeneratedClip:
+    spec = segment.edit_spec or {}
     return GeneratedClip(
-        path, Segment(segment.start_ms, segment.end_ms, quote.video_mode), (segment.edit_spec or {}).get("voice_window"),
+        path, Segment(segment.start_ms, segment.end_ms, quote.video_mode),
+        spec.get("voice_window"), spec.get("keep_source_audio", False),
     )
 
 

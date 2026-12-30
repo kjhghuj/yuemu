@@ -77,7 +77,7 @@ def validate_subtitle(value, duration_ms, *, segment):
 def validate_edit_spec(value, duration_ms, *, segment=False):
     allowed = {'product_lock', 'subtitle', 'voice_style'}
     if segment:
-        allowed.update(('voice_window', 'draft_pending', 'voice_required', *SEGMENT_SECTIONS))
+        allowed.update(('voice_window', 'draft_pending', 'voice_required', 'keep_source_audio', *SEGMENT_SECTIONS))
     else:
         allowed.update(('voice_required', 'voice_suppressed'))
     if not isinstance(value, dict) or value.keys() - allowed:
@@ -94,6 +94,10 @@ def validate_edit_spec(value, duration_ms, *, segment=False):
         window = value.get('voice_window')
         spec['voice_window'] = None if window is None else validate_window(window, duration_ms, '口播')
         spec['draft_pending'] = pending
+        keep = value.get('keep_source_audio', False)
+        if type(keep) is not bool:
+            raise ValueError('保留原片音轨标记格式无效。')
+        spec['keep_source_audio'] = keep
         if 'voice_required' in value:
             if type(value['voice_required']) is not bool:
                 raise ValueError('分段口播要求标记格式无效。')
@@ -133,7 +137,7 @@ def voice_issues(voice, window, language):
     length = window['end_ms'] - window['start_ms']
     if (language.casefold() in ('en', 'english', '英文', '英语') and (cjk or not latin)) or (
             language.casefold() in ('zh', 'zh-cn', '简体中文', '中文', '普通话', 'mandarin') and not cjk):
-        return ['口播台词与所选语言不符。']
+        return ['口播台词与要求的语言不符。']
     if cjk * 200 + latin * 400 > length:
         return ['以每秒约 2.5 个英文词或 5 个汉字计算，台词超出核准的口播时间窗。']
     return []
