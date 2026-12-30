@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import httpx
 
-from app.api.relays import discover
+from app.api.relays import discover, video_rates
 from cryptography.fernet import Fernet
 from app.providers.director_channel import DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint, public_address
@@ -168,13 +168,23 @@ class Wan3ProtocolTest(unittest.TestCase):
 
 
 class GlmProtocolTest(unittest.TestCase):
+    def test_video_prices_keep_resolution_and_billing_mode(self):
+        prices = {
+            "480p": {"currency": "CNY", "per_video": 2, "per_second": None},
+            "720p": {"currency": "CNY", "per_video": 2.5, "per_second": None},
+            "1080p": {"currency": "CNY", "per_video": 3, "per_second": None},
+        }
+        self.assertEqual(video_rates(prices), {"video_call": {"480p": 200, "720p": 250, "1080p": 300}})
+        prices["720p"]["per_second"] = 0.12
+        self.assertEqual(video_rates(prices)["second"], {"720p": 12})
+
     def test_custom_model_discovery_does_not_require_worker_credentials(self):
         key = Fernet.generate_key()
         saved = {"endpoint": "https://models.example/v1", "encrypted_key": Fernet(key).encrypt(b"test-key").decode()}
         with patch.dict("os.environ", {"YUMU_WORKER_REQUEST_TIMEOUT_SECONDS": "30", "YUMU_MODEL_ENCRYPTION_KEY": key.decode()}, clear=True), patch.object(
-            DirectorChannel, "list_models", return_value=["vision-pro", "models.example", "test-key", "https://models.example/v1"],
+            DirectorChannel, "list_models", return_value=dict.fromkeys(["vision-pro", "models.example", "test-key", "https://models.example/v1"], {}),
         ) as fetch_models:
-            self.assertEqual(discover(saved), ["vision-pro"])
+            self.assertEqual(discover(saved), {"vision-pro": {}})
         self.assertEqual(fetch_models.call_args.args[0].connect, 30)
 
     def test_custom_channel_lists_models_and_posts_to_the_same_secure_endpoint(self):
@@ -198,7 +208,7 @@ class GlmProtocolTest(unittest.TestCase):
             "app.providers.endpoint.httpx.Client",
             side_effect=lambda **kwargs: factory(transport=httpx.MockTransport(handle), **kwargs),
         ):
-            self.assertEqual(channel.list_models(client.timeout), ["vision-pro"])
+            self.assertEqual(channel.list_models(client.timeout), {"vision-pro": {}})
             request_director_json(client, channel, system_prompt="导演", instruction="分镜", video_url=None, image_urls=[])
             # 兼容端点忽略 stream 而返回普通 JSON 时，直接读取同一次请求的结果。
             result, = director_events(client, channel, system_prompt="导演", instruction="对话", video_url=None, image_urls=[])

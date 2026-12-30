@@ -25,7 +25,7 @@ class DirectorChannel:
             response.read()
             return response
 
-    def list_models(self, timeout: httpx.Timeout) -> list[str]:
+    def list_models(self, timeout: httpx.Timeout) -> dict[str, dict]:
         try:
             response = self.request(timeout)
             response.raise_for_status()
@@ -38,7 +38,7 @@ class DirectorChannel:
             raise ChannelError(f"获取模型失败，HTTP {status}。{hint}") from None
         except (httpx.RequestError, ValueError, KeyError, TypeError):
             raise ChannelError("无法读取模型列表，请检查端点或手动填写模型 ID。") from None
-        return sorted({
-            row["id"].strip() for row in rows if isinstance(row, dict)
+        return {
+            row["id"].strip(): row.get("prices", {}) for row in rows if isinstance(row, dict)
             and isinstance(row.get("id"), str) and row["id"].strip() and self.api_key not in row["id"]
-        })
+        }

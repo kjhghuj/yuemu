@@ -1,4 +1,5 @@
 """后台按匿名编号管理模型与价格，连接配置只能由服务端维护。"""
+from decimal import Decimal
 from typing import Literal
 from uuid import uuid4
 
@@ -94,7 +95,7 @@ def listing(item):
 @router.get("/admin/relays")
 def list_relays(database: DatabaseSession, admin: Admin):
     return [{"id": opaque_id(code), "name": channel_label(code), "enabled": row["enabled"],
-             "configured": bool(row.get("encrypted_key")), "has_pricing": bool(pricing_url(row)),
+             "configured": bool(row.get("encrypted_key")), "has_pricing": row["provider"] == "g7zy" or bool(pricing_url(row)),
              "can_upload": row["provider"] != "zhipu", "audio_options": row["provider"] == "beeftv",
              "cost_version": row.get("cost_version"), "models": [listing(item) for item in row["models"]]}
             for code, row in catalog(database).items()]
@@ -149,10 +150,30 @@ def discover(saved):
     try:
         channel = DirectorChannel(saved["endpoint"], model_cipher().decrypt(token).decode(), "")
         markers = private_markers(channel.api_key, channel.endpoint)
-        return [model for model in channel.list_models(httpx.Timeout(ModelRequestSettings().request_timeout_seconds))
-                if not exposes_channel(model, markers) and model.isprintable() and not any(c.isspace() for c in model)]
+        models = channel.list_models(httpx.Timeout(ModelRequestSettings().request_timeout_seconds))
+        return {model: models[model] for model in sorted(models)
+                if not exposes_channel(model, markers) and model.isprintable() and not any(c.isspace() for c in model)}
     except ChannelError:
         raise ApiError(502, "RELAY_LIST", "无法更新模型，请核对服务端配置和访问权限。") from None
+
+
+def video_rates(prices):
+    rates = {}
+    if not isinstance(prices, dict):
+        return rates
+    for size in specs("second"):
+        price = prices.get(size)
+        if not isinstance(price, dict) or price.get("currency") != "CNY":
+            continue
+        for unit, key in (("video_call", "per_video"), ("second", "per_second")):
+            value = price.get(key)
+            if type(value) not in (int, float) or value <= 0:
+                continue
+            fen = Decimal(str(value)) * 100
+            if not fen.is_finite() or fen != int(fen):
+                return {}
+            rates.setdefault(unit, {})[size] = int(fen)
+    return rates
 
 
 def apply_model_defaults(row, official, price):
@@ -197,7 +218,9 @@ def update_models(identifier: str, body: ChannelInput, database: DatabaseSession
     available = discover(channel)
     official = channel["provider"] == "savorheart" and channel["endpoint"] == BASE_URL
     prices, price_error = {}, ""
-    if url := pricing_url(channel):
+    url = pricing_url(channel)
+    inline_prices = channel["provider"] == "g7zy" and not url
+    if url:
         try:
             prices = {p["model"]: p for p in fetch_prices(url)}
         except ApiError:
@@ -212,21 +235,31 @@ def update_models(identifier: str, body: ChannelInput, database: DatabaseSession
             row = Listing(model=model, name=model, capability="other")
             added.append(row)
         price = prices.get(model)
+        rates = video_rates(available[model]) if inline_prices else {}
         if row.capability == "other":
-            apply_model_defaults(row, official, price)
+            if len(rates) == 1 and row.cost is None and not row.costs:
+                row.capability, row.video_mode = "video", "happywan"
+                row.unit = next(iter(rates))
+                row.resolutions = list(rates[row.unit])
+            else:
+                apply_model_defaults(row, official, price)
             classified += row.capability != "other"
         if not row.public_id:
             row.public_id = model
             linked += 1
-        if not prices:
+        if not prices and not inline_prices:
             continue
         tiered = row.unit in ("second", "video_call")
         costs = row.costs if tiered else {row.unit: row.cost}
         required = row.resolutions if tiered and row.resolutions else specs(row.unit)
+        if inline_prices and not set(required).issubset(rates.get(row.unit, {})):
+            if available[model] or row.capability == "video":
+                missing.append(model)
+            continue
         automatic = [key for key in required if costs.get(key) is None or key in row.auto_costs]
         if not automatic:
             continue
-        choice = match_price(price, row.model_dump(), allow_unclassified=True)
+        choice = {"costs": rates[row.unit]} if inline_prices else match_price(price, row.model_dump(), allow_unclassified=True)
         if not choice:
             missing.append(model)
             continue
