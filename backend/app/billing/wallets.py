@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.database.models import Wallet, WalletTransaction
+from app.database.models import DirectVideoOutput, Wallet, WalletTransaction
 
 
 def lock_wallet(database: Session, user_id: UUID) -> Wallet:
@@ -30,13 +30,17 @@ def record_movement(
 
 def canvas_movement(database, run, kind):
     image = run.target["page"] == "image"
-    service = "电商作图" if image else "画布生成"
+    video = run.config.get("yumu")
+    service = "电商作图" if image else "视频生成" if video else "画布生成"
     name = run.payload["options"]["scene"] if image else run.config["display"]
+    if video and kind == "unfreeze" and run.upstream_id:
+        # 发布中断后终止，按原任务号清理可能已写入的成片和封面。核查和恢复阶段保留文件。
+        database.add(DirectVideoOutput(id=run.id, expires_at=datetime.now(UTC)))
     if kind in ("consume", "unfreeze"):
         from app.database.messages import notify
         title = service + ("完成" if kind == "consume" else "任务结束，已解冻")
-        notify(database, run.owner_id, f"canvas:{run.id}:{kind}", "作品", title,
-               f"{name} · {run.id}", f"/product-images?taskId={run.id}" if image else "/canvas")
+        link = f"/product-images?taskId={run.id}" if image else "/history" if video else "/canvas"
+        notify(database, run.owner_id, f"canvas:{run.id}:{kind}", "作品", title, f"{name} · {run.id}", link)
     if DEVELOPMENT:
         return
     wallet = lock_wallet(database, run.owner_id)

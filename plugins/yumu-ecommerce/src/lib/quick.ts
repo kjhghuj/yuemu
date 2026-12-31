@@ -1,5 +1,7 @@
 import type { ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
 import { TYPES } from "./types";
+import { read, type GeneratorData, type ResultData } from "./node-data";
+import type { RecordItem } from "./video-history";
 
 type Connections = readonly { fromNodeId: string; toNodeId: string }[];
 const inputTypes = new Set<string>([TYPES.referenceVideo, TYPES.productImages, TYPES.generator]);
@@ -30,4 +32,17 @@ export function quickFlows<T extends ReadonlyCanvasNode>(nodes: readonly T[], co
 export function quickFlow<T extends ReadonlyCanvasNode>(nodes: readonly T[], connections: Connections) {
     const flows = quickFlows(nodes, connections);
     return flows.length === 1 ? flows[0] : null;
+}
+
+/** 导演订单按审核、历史和结果的实际绑定归组，直接生成按创作设置节点归组。 */
+export function inQuickGroup(flow: { settings: ReadonlyCanvasNode; review: ReadonlyCanvasNode }, results: readonly ReadonlyCanvasNode[]) {
+    const review = read<GeneratorData>(flow.review);
+    const jobs = new Set([review.jobId, ...(review.history ?? []).map(version => version.jobId)]);
+    for (const result of results) {
+        if (result.type !== TYPES.result) continue;
+        const data = read<ResultData>(result);
+        jobs.add(data.directJobId ?? data.jobId);
+    }
+    return (item: RecordItem) => "taskId" in item ? item.node_id === flow.settings.id :
+        jobs.has(item.job_id) || (!!review.pendingQuoteId && "quote_id" in item && review.pendingQuoteId === item.quote_id);
 }

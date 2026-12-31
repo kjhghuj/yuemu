@@ -13,7 +13,8 @@ import { setPluginCanvas } from "@workbench/lib/plugins/runtime";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
-import { quickFlows } from "canvas-plugin-yumu-ecommerce/lib/quick";
+import { inQuickGroup, quickFlows } from "canvas-plugin-yumu-ecommerce/lib/quick";
+import { recordId, type RecordItem } from "canvas-plugin-yumu-ecommerce/lib/video-history";
 import { read, usesDirector, type GeneratorData } from "canvas-plugin-yumu-ecommerce/lib/node-data";
 import { DirectPreview } from "canvas-plugin-yumu-ecommerce/components/direct-preview";
 import { QuickView } from "canvas-plugin-yumu-ecommerce/components/node-frame";
@@ -21,7 +22,7 @@ import { referenceVideo, productImages, generator, review } from "canvas-plugin-
 import { useReuseOutput } from "../../hooks/use-reuse-output";
 import { useCompactLayout } from "../../hooks/use-compact-layout";
 import { useVideoProjects } from "../../hooks/use-video-projects";
-import { HistoryPreview, HistoryRail, type RecordItem } from "./history";
+import { HistoryPreview, HistoryRail } from "./history";
 import { ErrorView, LoadingView, StateView } from "../../components/state-views";
 
 export function NewQuickProject() {
@@ -58,6 +59,7 @@ function Studio({ session }: { session: CanvasSession }) {
     const [params, setParams] = useSearchParams();
     const { reuse, copying } = useReuseOutput();
     const [selected, select] = useState<RecordItem>();
+    const selectedId = selected && recordId(selected);
     const [section, setSection] = useState<typeof sections[number]>("创作设置");
     const compact = useCompactLayout();
     const studio = useRef<HTMLDivElement>(null);
@@ -66,7 +68,7 @@ function Studio({ session }: { session: CanvasSession }) {
         studio.current?.querySelectorAll<HTMLMediaElement>("video, audio").forEach(media => {
             if (!media.getClientRects().length) media.pause();
         });
-    }, [compact, section, selected?.job_id]);
+    }, [compact, section, selectedId]);
     const [actions, setActions] = useState<HTMLDivElement | null>(null);
     const { nodes, connections } = useSyncExternalStore(session.subscribe, session.getSnapshot);
     const theme = canvasThemes[useThemeStore(s => s.theme)];
@@ -164,14 +166,15 @@ function Studio({ session }: { session: CanvasSession }) {
                         ? !selected && (!compact || section === "AI 导演") && <DirectPreview key={runId} run={{ projectId: session.projectId, nodeId: flow.settings.id, taskId: runId }} />
                         : <Director key={groupId} ctx={context(flow.review)} />}
                 </div>
-                {selected && <HistoryPreview reuse={reuse} copying={copying} key={selected.job_id} item={selected} back={() => {
+                {selected && <HistoryPreview reuse={reuse} copying={copying} key={selectedId} item={selected} back={() => {
                     setSection("历史成片");
                     select(undefined);
                 }} />}
             </div>
             {compact && footer}
             <div className={selected || section !== "历史成片" ? "hidden lg:contents" : "contents"}>
-                <HistoryRail project={session.projectId} selected={selected?.job_id} select={select} />
+                <HistoryRail key={groupId} project={session.projectId} selected={selectedId} select={select}
+                    inGroup={groups.length > 1 ? inQuickGroup(flow, host.getDownstream(groupId)) : undefined} />
             </div>
         </div>
     </QuickView.Provider>;

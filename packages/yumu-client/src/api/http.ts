@@ -2,7 +2,7 @@
 import type { YumuAdminApi } from "./admin";
 import type { OutputDraft, DirectorInput, DirectorTask, DirectorPreview, DirectorReply, DirectorTurn } from "./types";
 import type {
-    Asset, Project, RechargeProduct, SiteSettings, Transaction, User, VideoExport, VideoJob, VideoOptions, VideoOutput, VideoQuote, VideoQuoteRequest, Wallet,
+    Asset, Project, RechargeProduct, SiteSettings, Transaction, User, VideoExport, VideoJob, VideoOptions, VideoOutput, VideoQuote, VideoQuoteRequest, VideoRunSummary, Wallet,
 } from "./types";
 
 /** 后端返回的业务错误；message 是可直接展示的说明。 */
@@ -14,6 +14,13 @@ export class ApiError extends Error {
 }
 
 type ChatUpdate = { type: "status" | "delta"; text: string };
+
+function videoQuery(project?: string, activeOnly?: boolean) {
+    const query = new URLSearchParams();
+    if (project) query.set("project_id", project);
+    if (activeOnly) query.set("active_only", "true");
+    return query.size ? "?" + query : "";
+}
 type ChatEvent = ChatUpdate | ({ type: "done" } & DirectorReply) | { type: "error"; status: number; code: string; message: string };
 
 async function readStream<T>(response: Response, receive: (event: T) => boolean, message: string) {
@@ -78,6 +85,8 @@ export type YumuApi = {
     getJob(id: string): Promise<VideoJob>;
     reuseOutput(id: string, project: string): Promise<OutputDraft>;
     listOpenJobs(projectId?: string, activeOnly?: boolean): Promise<VideoJob[]>;
+    listVideoRuns(projectId?: string, activeOnly?: boolean): Promise<VideoRunSummary[]>;
+    videoRunDownloadUrl(taskId: string): Promise<string>;
     listOutputs(project?: string): Promise<VideoOutput[]>;
     startOutputVariant(id: string, resolution?: string): Promise<VideoExport>;
     getOutputVariant(taskId: string): Promise<VideoExport>;
@@ -213,13 +222,10 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null, on
         }),
         getJob: (id) => request("GET", `/videos/jobs/${param(id)}`),
         reuseOutput: (id, project) => request("POST", "/videos/director/reuse/" + param(id) + "?project_id=" + param(project)),
-        listOpenJobs: (project, activeOnly) => {
-            const query = new URLSearchParams();
-            if (project) query.set("project_id", project);
-            if (activeOnly) query.set("active_only", "true");
-            return request("GET", "/videos/jobs" + (query.size ? "?" + query : ""));
-        },
-        listOutputs: project => request("GET", "/videos/outputs" + (project ? "?project_id=" + param(project) : "")),
+        listOpenJobs: (project, activeOnly) => request("GET", "/videos/jobs" + videoQuery(project, activeOnly)),
+        listVideoRuns: (project, activeOnly) => request("GET", "/videos/runs" + videoQuery(project, activeOnly)),
+        videoRunDownloadUrl: async id => (await request<{ url: string }>("GET", "/videos/runs/" + param(id) + "/download")).url,
+        listOutputs: project => request("GET", "/videos/outputs" + videoQuery(project)),
         startOutputVariant: (id, resolution) => request("POST", `/videos/outputs/${param(id)}/variant` + (resolution ? "?resolution=" + param(resolution) : "")),
         getOutputVariant: (taskId) => request("GET", `/videos/exports/${param(taskId)}`),
         outputExportDownloadUrl: async (taskId) => (await request<{ url: string }>("GET", `/videos/exports/${param(taskId)}/download`)).url,

@@ -560,6 +560,24 @@ class CanvasRun(Base):
     available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class DirectVideoOutput(Base):
+    __tablename__ = "direct_video_outputs"
+
+    id: Mapped[UUID] = mapped_column(ForeignKey("canvas_runs.id"), primary_key=True)
+    # 终止时仅登记可能已上传的文件，未交付的记录没有成片时长。
+    duration_ms: Mapped[int | None] = mapped_column(BigInteger)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    cleaned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def video_key(self) -> str:
+        return f"outputs/direct/{self.id}/video"
+
+    @property
+    def cover_key(self) -> str:
+        return f"outputs/direct/{self.id}/cover.jpg"
+
+
 class DirectorQuota(Base):
     __tablename__ = "director_quotas"
 

@@ -1,5 +1,8 @@
+import json
+import math
 import subprocess
 from datetime import timedelta
+from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
@@ -10,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.config import DEVELOPMENT
 from app.billing.wallets import lock_wallet, record_movement
-from app.database.models import Order, Quote, VideoJob, VideoOutput
+from app.database.models import DirectVideoOutput, Order, Quote, VideoJob, VideoOutput
 from app.jobs import heavy
 from app.jobs.queue import JobLease, clear_lease, lock_leased_job
 from app.media.delivery import validate_delivery
@@ -75,11 +78,32 @@ def output_details():
     )
 
 
-def _make_cover(source: Path, target: Path, video_index: int) -> None:
+def store_direct_video(storage: OssStorage, task_id: UUID, path: Path) -> DirectVideoOutput:
+    # 直接生成保留渠道原片，不套用分段复刻的时长和音轨要求。
+    inputs = ("-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm")
+    probe = heavy.run([
+        "ffprobe", "-v", "error", *inputs, "-select_streams", "V:0",
+        "-show_entries", "stream=index,duration:format=format_name,duration", "-of", "json", "-i", str(path),
+    ], capture_output=True, check=True)
+    info = json.loads(probe.stdout)
+    video = info["streams"][0]
+    duration = math.ceil(Fraction(video.get("duration") or info["format"]["duration"]) * 1000)
+    if duration <= 0:
+        raise MediaValidationError("无法读取成片时长。")
+    mime = "video/mp4" if "mov" in info["format"]["format_name"].split(",") else "video/webm"
+    output = DirectVideoOutput(id=task_id, duration_ms=duration)
+    cover = path.with_name("cover.jpg")
+    _make_cover(path, cover, video["index"], inputs)
+    storage.store_verified(output.video_key, path, mime)
+    storage.store_verified(output.cover_key, cover, "image/jpeg")
+    return output
+
+
+def _make_cover(source: Path, target: Path, video_index: int, inputs=MOV_INPUT) -> None:
     try:
         heavy.run(
             [
-                "ffmpeg", "-nostdin", "-v", "error", "-xerror", *MOV_INPUT, "-i", str(source.resolve(strict=True)),
+                "ffmpeg", "-nostdin", "-v", "error", "-xerror", *inputs, "-i", str(source.resolve(strict=True)),
                 "-map", f"0:{video_index}", "-frames:v", "1", "-f", "image2", "-update", "1", str(target),
             ],
             capture_output=True,

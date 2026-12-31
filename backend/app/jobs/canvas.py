@@ -2,6 +2,7 @@ import base64
 import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -11,7 +12,9 @@ from app.database.models import CanvasRun
 from app.api.errors import ApiError
 from app.jobs import heavy
 from app.jobs.policy import canvas_routes_active, channel_token, lock_catalog, model_cipher
+from app.jobs.publication import OUTPUT_RETENTION, store_direct_video
 from app.jobs.queue import video_capacity
+from app.media.intake import MIB
 from app.api.canvas_media import object_key, save_output
 from app.providers.relay import Relay
 from app.providers.privacy import private_markers
@@ -153,6 +156,13 @@ def execute(run, services, token, confirm_submission):
 
     if not outputs or kind == "image" and len(outputs) != params["count"]:
         raise ValueError("渠道产物数量与请求不符。")
+    if cfg.get("yumu"):
+        with heavy.slot(heavy.PRIORITY_PAID), TemporaryDirectory(prefix="yumu-canvas-video-") as folder:
+            path = Path(folder) / "result"
+            with relay.download(outputs[0]) as response, path.open("wb") as file:
+                for chunk in response.iter_bytes(chunk_size=MIB):
+                    file.write(chunk)
+            return store_direct_video(storage, run.id, path)
     results = []
     for item in outputs:
         with heavy.slot(heavy.PRIORITY_PAID):
@@ -163,8 +173,9 @@ def execute(run, services, token, confirm_submission):
 def review_notice(db, run):
     from app.database.messages import notify
     image = run.target["page"] == "image"
+    link = f"/product-images?taskId={run.id}" if image else "/history" if run.config.get("yumu") else "/canvas"
     notify(db, run.owner_id, f"canvas:{run.id}:review", "作品", "电商作图待核账" if image else "画布任务待核账",
-           f"任务 {run.id} 正在人工核对，请勿重复提交。", f"/product-images?taskId={run.id}" if image else "/canvas")
+           f"任务 {run.id} 正在人工核对，请勿重复提交。", link)
 
 
 def run_canvas(engine, services):
@@ -239,6 +250,12 @@ def run_canvas(engine, services):
             status, result = "queued", None
         elif analysis and status in ("review", "failed"):
             status, message = "failed", "导演分析未完成，未提交画图，已全额解冻。"
+        elif row.config.get("yumu") and status == "completed":
+            # 发布、结算和任务终态共用事务，普通画布媒体不受成片有效期影响。
+            row.updated_at = datetime.now(UTC)
+            result.expires_at = row.updated_at + OUTPUT_RETENTION
+            db.add(result)
+            result = None
         row.status, row.message, row.result, row.upstream_id = status, message, result, upstream
         if status == "review":
             review_notice(db, row)

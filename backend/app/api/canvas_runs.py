@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -18,8 +18,9 @@ from app.billing.prices import purchase_cost
 from app.billing.wallets import canvas_movement, lock_wallet
 from app.jobs.policy import GenerationLimits, lock_catalog, read_setting, video_resolutions
 from app.config import DEVELOPMENT
-from app.database.models import CanvasRun, ProductSubmission, ProductUpload, Project, ProjectVersion
+from app.database.models import CanvasRun, DirectVideoOutput, ProductSubmission, ProductUpload, Project, ProjectVersion
 from app.database.session import DatabaseSession
+from app.jobs.publication import OUTPUT_RETENTION
 from app.jobs.settings import WorkerSettings
 from app.providers.wan3 import RATIOS, TASK_ID
 from app.providers.relay import check_duration
@@ -92,12 +93,13 @@ def task_status(status):
 def snapshot(run):
     state = task_status(run.status)
     product = run.target["page"] == "image"
+    expired = run.config.get("yumu") and state == "completed" and run.updated_at + OUTPUT_RETENTION <= datetime.now(UTC)
     return {"taskId": run.id, "action": run.config["capability"], "model": model_label(run.config["public_id"]),
             "target": run.target, "revision": run.updated_at.isoformat(), "status": state,
             "createdAt": int(run.created_at.timestamp() * 1000), "updatedAt": int(run.updated_at.timestamp() * 1000),
             "stage": ("generation" if "design" in run.config else "analysis") if product and state == "running" else None,
             "result": None if product and isinstance(run.result, str) else run.result,
-            "message": public_message(run.message), "poll": WorkerSettings().poll_seconds,
+            "message": "成片已过期。" if expired else public_message(run.message), "poll": WorkerSettings().poll_seconds,
             "code": "MODEL_TASK_PAUSED" if state == "paused" else "MODEL_TASK_FAILED"}
 
 
@@ -364,6 +366,52 @@ def product_images(database: DatabaseSession, user: CurrentUser):
 @router.post("/product-images/status")
 def product_status(ids: list[UUID], database: DatabaseSession, user: CurrentUser):
     return product_summaries(database, user.id, ids)
+
+
+@router.get("/videos/runs")
+def video_runs(database: DatabaseSession, user: CurrentUser, response: Response,
+               project_id: UUID | None = None, active_only: bool = False):
+    query = select(
+        CanvasRun.id, CanvasRun.target, CanvasRun.status, CanvasRun.created_at, CanvasRun.message, CanvasRun.amount,
+        CanvasRun.config["public_id"].astext.label("model"), CanvasRun.payload["options"].label("options"),
+        DirectVideoOutput,
+    ).outerjoin(DirectVideoOutput, DirectVideoOutput.id == CanvasRun.id).where(
+        CanvasRun.owner_id == user.id, CanvasRun.config["yumu"].as_boolean().is_(True),
+    )
+    if project_id:
+        query = query.where(CanvasRun.target["projectId"].astext == str(project_id))
+    if active_only:
+        query = query.where(CanvasRun.status.in_(("queued", "submitting", "waiting", "review")))
+    response.headers["Cache-Control"] = "no-store"
+    now = datetime.now(UTC)
+    rows = []
+    for run in database.execute(query.order_by(CanvasRun.created_at.desc(), CanvasRun.id.desc())):
+        output = run.DirectVideoOutput if run.status == "completed" else None
+        cover = None
+        if output and not output.cleaned_at and output.expires_at > now:
+            cover = get_oss_storage().sign_download(output.cover_key, output.expires_at)
+        rows.append({
+            "taskId": run.id, "project_id": run.target["projectId"], "node_id": run.target["nodeId"],
+            "model": model_label(run.model), "status": task_status(run.status), "message": public_message(run.message),
+            "created_at": run.created_at, "amount": run.amount, "charged_fen": run.amount if output and not DEVELOPMENT else 0,
+            "resolution": run.options["resolution"], "ratio": run.options["ratio"],
+            "duration_ms": output.duration_ms if output else int(run.options["seconds"]) * 1000,
+            "cover_url": cover, "expires_at": output.expires_at if output else None, "retention_days": OUTPUT_RETENTION.days,
+        })
+    return rows
+
+
+@router.get("/videos/runs/{task_id}/download")
+def download_video_run(task_id: UUID, database: DatabaseSession, user: CurrentUser, response: Response):
+    output = database.scalar(select(DirectVideoOutput).join(CanvasRun).where(
+        CanvasRun.id == task_id, CanvasRun.owner_id == user.id, CanvasRun.status == "completed",
+        CanvasRun.config["yumu"].as_boolean().is_(True), DirectVideoOutput.cleaned_at.is_(None),
+        DirectVideoOutput.expires_at > datetime.now(UTC),
+    ))
+    if not output:
+        raise ApiError(404, "VIDEO_OUTPUT_NOT_FOUND", "成片不存在或已过期。")
+    response.headers["Cache-Control"] = "no-store"
+    return {"url": get_oss_storage().sign_download(output.video_key, output.expires_at)}
 
 
 @router.get("/canvas-runs/{task_id}")

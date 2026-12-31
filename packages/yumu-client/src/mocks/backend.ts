@@ -391,6 +391,8 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             await db.setItem(previewKey(user.id, preview.preview_id), copy);
             return copy;
         },
+        async listVideoRuns() { return []; },
+        async videoRunDownloadUrl() { throw new ApiError(404, "演示模式没有直接生成的成片。"); },
         async listOpenJobs(projectId) {
             await ready;
             const user = await currentUser();

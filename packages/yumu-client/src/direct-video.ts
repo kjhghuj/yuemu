@@ -95,12 +95,3 @@ export async function waitDirectVideo(id: DirectVideoTarget, signal?: AbortSigna
     return waitSnapshot(id.taskId, { signal, target: target(id) });
 }
 
-export async function directVideoBlob(task: ModelTask): Promise<Blob> {
-    const asset = task.result;
-    if (task.status !== "completed" || task.action !== "video" || !asset || typeof asset === "string" ||
-        Array.isArray(asset) || asset.collection !== "media") throw new Error("成片尚未就绪。");
-    const { storage } = await import("@infinite-canvas/workbench/services/storage/runtime");
-    const blob = await storage.media.getItem<Blob>(asset.key);
-    if (!blob) throw new Error("未找到生成的成片。");
-    return blob;
-}

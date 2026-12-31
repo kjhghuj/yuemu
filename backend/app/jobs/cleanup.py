@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ApiError
 from app.config import Settings
 from app.database.models import (
-    Asset, DirectorPreview, DirectorProxy, DirectorTask, Order, ProductSubmission, ProductUpload,
+    Asset, DirectorPreview, DirectorProxy, DirectorTask, DirectVideoOutput, Order, ProductSubmission, ProductUpload,
     QuoteAsset, VideoExport, VideoJob, VideoOutput, VideoSegment,
 )
 from app.database.session import create_database_engine
@@ -24,7 +24,7 @@ def cleanup(
     database: Session, storage: OssStorage | None, *, apply: bool = True, details: list[str] | None = None,
 ) -> tuple[int, int]:
     count = failures = 0
-    for model in (Asset, VideoOutput, VideoExport, ProductUpload):
+    for model in (Asset, VideoOutput, DirectVideoOutput, VideoExport, ProductUpload):
         expired = select(model).where(model.expires_at <= func.now(), model.cleaned_at.is_(None))
         if model is ProductUpload:
             expired = expired.where(ProductUpload.ordered.is_(False))
@@ -67,7 +67,7 @@ def cleanup(
                         if database.scalar(select(pending.exists())):
                             continue
                         keys = (item.id,)
-                    elif isinstance(item, VideoOutput):
+                    elif isinstance(item, (VideoOutput, DirectVideoOutput)):
                         keys = item.video_key, item.cover_key
                     else:
                         keys = (item.object_key,)

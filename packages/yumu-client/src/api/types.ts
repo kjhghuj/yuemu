@@ -1,6 +1,7 @@
 // 悦目助手后端接口类型。
 // 接口文档只约定了各端点路径和视频报价、任务状态的字段；其余响应结构由前端先行约定，联调时统一在本文件对齐。
 import type { CanvasDocument } from "@infinite-canvas/shared/canvas/schema/canvas";
+import type { ModelTask } from "@infinite-canvas/shared/model-http";
 
 export type User = { id: string; email: string; nickname: string; avatar_url: string | null; is_admin: boolean };
 
@@ -151,6 +152,24 @@ export type VideoJob = {
     charged_fen: number | null;
     available_balance_fen: number | null;
     retention_days: number | null;
+};
+
+export type VideoRunSummary = {
+    taskId: string;
+    project_id: string;
+    node_id: string;
+    status: ModelTask["status"];
+    message: string | null;
+    model: string;
+    amount: number;
+    charged_fen: number;
+    created_at: string;
+    duration_ms: number;
+    resolution: string;
+    ratio: string;
+    cover_url: string | null;
+    expires_at: string | null;
+    retention_days: number;
 };
 
 export type VideoOutput = {
