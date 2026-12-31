@@ -153,6 +153,12 @@ function createPluginHttp(config: ModelExecutionConfig, host: ScriptHost, option
 function createPluginRequest(config: ModelExecutionConfig, host: ScriptHost, options?: RequestOptions) {
     return async (requestConfig: AxiosRequestConfig & { url: string }) => {
         const url = /^https?:/i.test(requestConfig.url) ? requestConfig.url : config.baseUrl.replace(/\/+$/, "") + "/" + requestConfig.url.replace(/^\//, "");
+        // 恢复中的视频任务沿用提交时的脚本，也不能把渠道密钥带到其他站点。
+        if (config.apiKey && new URL(url).origin !== new URL(config.baseUrl).origin &&
+            Object.entries(requestConfig.headers ?? {}).some(([name, value]) =>
+                secretName.test(name) && (value === config.apiKey || value === `Bearer ${config.apiKey}`))) {
+            throw new ModelExecutionError("MODEL_AUTH");
+        }
         const response = await traceRequest({ ...requestConfig, responseType: requestConfig.responseType === "blob" ? "arraybuffer" : requestConfig.responseType, url: host.mapUrl(url), signal: options?.signal }, options?.onUpstream);
         if (response.data?.error) throw new axios.AxiosError("Model request failed", undefined, response.config, response.request, response);
         return requestConfig.responseType === "blob" && !(response.data instanceof Blob) ? new Blob([response.data], { type: response.headers["content-type"] as string }) : response.data;

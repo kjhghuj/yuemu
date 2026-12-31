@@ -138,7 +138,7 @@ async function main(params) {
 | `utils.markdownLinks(text)` | 提取 Markdown 中的普通链接 |
 | `utils.runTextAgent(protocol, settings)` | 仅文本用途，画布聊天时使用，见下文 |
 
-自动鉴权要求协议、主机和端口一致。下载其他站点的素材时不要手动附加渠道密钥。模型列表、流式调用、带 `x-api-key` 或 `x-goog-api-key` 的请求以及对象存储上传均需使用直链。
+自动鉴权要求协议、主机和端口一致。`utils.request` 会拒绝在常见鉴权头中向其他站点发送当前渠道密钥。跨站下载成品可用 `utils.toBlob(url)`，不要手动附加密钥。模型列表、流式调用、带 `x-api-key` 或 `x-goog-api-key` 的请求以及对象存储上传均需使用直链。
 
 ## 返回值
 

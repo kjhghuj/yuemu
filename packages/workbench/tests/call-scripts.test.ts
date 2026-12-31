@@ -442,6 +442,7 @@ type VideoFixture = {
     invalid?: Input;
 };
 
+const geminiResult = (uri: string) => ({ done: true, response: { generateVideoResponse: { generatedSamples: [{ video: { uri } }] } } });
 const videoFixtures: VideoFixture[] = [
     {
         id: "grok2api-video",
@@ -506,8 +507,7 @@ const videoFixtures: VideoFixture[] = [
         query: { method: "get", url: root + "/v1beta/models/test-model/operations/task-1", headers: google },
         pending: [{ name: "models/test-model/operations/task-1", done: false }],
         failed: { done: true, error: { code: 3, message: "模拟服务错误" } },
-        completed: { done: true, response: { generateVideoResponse: { generatedSamples: [{ video: { uri: videoUrl } }] } } },
-        downloads: [{ method: "get", url: videoUrl, headers: google, responseType: "blob", response: videoBlob }],
+        completed: geminiResult(videoUrl),
         result: videoBlob,
     },
     {
@@ -709,6 +709,23 @@ for (const video of videoFixtures) {
         ],
     });
 }
+
+const gemini = videoFixtures.find(video => video.id === "gemini-video")!;
+const geminiDownload = root + "/download/video.mp4";
+fixtures.find(fixture => fixture.id === gemini.id)!.cases.push({
+    name: "仅同源成片下载携带 Google 密钥",
+    input: { taskId: gemini.taskId },
+    steps: [
+        { ...gemini.query, response: geminiResult(geminiDownload) },
+        { method: "get", url: geminiDownload, headers: google, responseType: "blob", response: videoBlob },
+    ],
+    result: { status: "completed", result: videoBlob },
+}, {
+    name: "成片地址使用非 HTTP 协议时停止下载",
+    input: { taskId: gemini.taskId },
+    steps: [{ ...gemini.query, response: geminiResult("file:///video.mp4") }],
+    result: { status: "failed" },
+});
 
 const wan = fixtures.find((fixture) => fixture.id === "wan-video")!;
 const wanModes = [

@@ -204,11 +204,24 @@ if (taskId) {
         return { status: "pending" };
     }
     const uri = state.response.generateVideoResponse.generatedSamples[0].video.uri;
+    if (typeof uri !== "string" || !uri.trim() || !URL.canParse(uri, baseUrl)) {
+        return { status: "failed" };
+    }
+    const download = new URL(uri, baseUrl);
+    if (!["https:", "http:"].includes(download.protocol) || download.username || download.password) {
+        return { status: "failed" };
+    }
+    if (download.origin !== new URL(baseUrl).origin) {
+        return {
+            status: "completed",
+            result: await utils.toBlob(download.href),
+        };
+    }
     return {
         status: "completed",
         result: await utils.request({
             method: "get",
-            url: uri,
+            url: download.href,
             headers,
             responseType: "blob",
         }),
