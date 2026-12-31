@@ -32,6 +32,11 @@ export type DirectorSession = {
     restored?: boolean;
 };
 export type GeneratorData = {
+    useDirector?: boolean;
+    directModel?: string;
+    seconds?: number;
+    pendingRunId?: string | null;
+    runId?: string;
     directorChoice?: string;
     videoChoice?: string;
     openReview?: string;
@@ -54,7 +59,14 @@ export type GeneratorData = {
     history: HistoryVersion[];
 };
 
-export type ResultData = { outputId?: string; jobId?: string | null; directJobId?: string };
+export type VideoRun = { taskId: string; nodeId: string; projectId: string };
+export type ResultData = { outputId?: string; jobId?: string | null; directJobId?: string; run?: VideoRun };
+
+export function usesDirector(settings: ReadonlyCanvasNode, review?: ReadonlyCanvasNode) {
+    const data = read<GeneratorData>(settings);
+    const plan = read<GeneratorData>(review);
+    return !!data.useDirector || [data, plan].some(item => item.director || item.pendingKey || item.analysisId || item.jobId);
+}
 
 export const read = <T extends object>(node: ReadonlyCanvasNode | null | undefined) => (node?.metadata?.yumu ?? {}) as Partial<T>;
 export const write = <T extends object>(node: ReadonlyCanvasNode | null | undefined, patch: Partial<T>) => ({ yumu: { ...read<T>(node), ...patch } }) as CanvasNodeMetadata;

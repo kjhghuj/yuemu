@@ -25,9 +25,9 @@ from app.jobs.settings import ModelRequestSettings
 from app.providers.director_channel import DirectorChannel
 from app.providers.endpoint import ChannelError
 from app.providers.privacy import channel_label, exposes_channel, opaque_id, private_markers
-from app.providers.wan3 import BASE_URL
+from app.providers.wan3 import BASE_URL, RESOLUTIONS
 from app.providers.savor_video import VIDEOS
-from app.providers.relay import SAVOR_IMAGE
+from app.providers.relay import SAVOR_IMAGE, duration_range
 
 router = APIRouter()
 CAPABILITIES = ("text", "image", "video", "audio")
@@ -376,13 +376,27 @@ def offerings(database, owner=None):
                     yield code, channel, {**item, "prices": prices}
 
 
+def video_specs(channel, item):
+    video = {"provider": channel["provider"], "model": item["model"]}
+    seconds = duration_range(video)
+    sizes = item.get("resolutions", [])
+    return {
+        "resolutions": sizes, "ratios": item.get("ratios", []), "seconds": seconds,
+        "seconds_by_resolution": {
+            size: span for size in (sizes or RESOLUTIONS) if (span := duration_range(video, size)) != seconds
+        },
+    }
+
+
 @router.get("/relays")
 def published(database: DatabaseSession, user: CurrentUser):
     route = read_setting(database, "relay-routing")
     return [{"group": opaque_id(code) if DEVELOPMENT else "platform", "channel": channel_label(code) if DEVELOPMENT else "平台",
              "studio": studio_role(code, channel, item, route),
              "model": item["public_id"], "capability": item["capability"],
-             "prices": item["prices"], "unit": item["unit"], "revision": item["revision"]} for code, channel, item in offerings(database, user.id) if item["prices"]]
+             "prices": item["prices"], "unit": item["unit"], "revision": item["revision"],
+             **(video_specs(channel, item) if item["capability"] == "video" else {})}
+            for code, channel, item in offerings(database, user.id) if item["prices"]]
 
 
 class Routing(BaseModel):

@@ -40,6 +40,7 @@ export function fillWorkflow([reference, products, generator, review]: CanvasNod
     const original = source.generator_brief.trim();
     const brief = source.brief === original + "\n不生成口播，保留环境音。" ? original : source.brief;
     const settings = {
+        useDirector: true,
         market, language, resolution, ratio,
         brief: shots.length ? [brief, "以下为待复核的分镜草稿，以创作要求和实际素材为准。", ...shots].join("\n") : source.generator_brief,
         directorChoice: request.director_choice, videoChoice: request.video_choice,

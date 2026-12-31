@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import and_, func, select
 
 from app.config import DEVELOPMENT
-from app.api.relays import model_label, offerings
+from app.api.relays import model_label, offerings, video_specs
 from app.providers.privacy import channel_label, opaque_id, public_message
 from app.api.errors import ApiError, ErrorResponse
 from app.auth.session import CurrentUser
@@ -55,22 +55,18 @@ def available_models(database, owner=None):
             continue
         route = group + "::" + item["model"]
         preset = VIDEOS.get(item["model"]) if role == "wan" and channel["provider"] == "savorheart" else None
-        limits = {}
-        if preset:
-            for size in preset.sizes:
-                span = duration_range({"provider": channel["provider"], "model": item["model"]}, size)
-                if span != preset.seconds:
-                    limits[size] = span
+        specs = video_specs(channel, item) if role == "wan" else {"resolutions": [], "ratios": []}
+        if item.get("video_mode") == "wan3":
+            # 分段复刻的总时长不受单次生成的时长范围限制。
+            specs["seconds"] = None
         yield role, route, ModelChoice(
             series=preset.series if preset else "", variant=preset.variant if preset else "",
-            seconds_by_resolution=limits,
             model_id=item["public_id"],
             value=opaque_id(route) if DEVELOPMENT else item["public_id"],
             video_mode=item.get("video_mode"),
-            seconds=duration_range({"provider": channel["provider"], "model": item["model"]}) if item.get("video_mode") == "happywan" else None,
             label=(channel_label(group) + " · " if DEVELOPMENT else "") + model_label(item["name"]),
             prices=item["prices"], unit=item["unit"],
-            resolutions=item.get("resolutions", []), ratios=item.get("ratios", []),
+            **specs,
         )
 
 

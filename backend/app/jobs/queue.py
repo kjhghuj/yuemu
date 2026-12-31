@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, object_session
 from app.database.messages import notify
 
@@ -59,12 +59,27 @@ def stop_pending(database: Session, group: str) -> None:
             run.status, run.message = "failed", "渠道已停用或模型已变更，未提交，已全额解冻。"
 
 
+def video_capacity(database: Session, owner_id):
+    # 同一事务锁下，导演订单与直接生成共用站点和用户配额。续查不重新排队。
+    database.execute(select(func.pg_advisory_xact_lock(SCHEDULER_LOCK)))
+    limits = GenerationLimits(**read_setting(database, "limits"))
+    active = select(Order.owner_id).join(VideoJob, VideoJob.order_id == Order.id).where(
+        VideoJob.status == "generating",
+    ).union_all(select(CanvasRun.owner_id).where(
+        CanvasRun.config["yumu"].as_boolean().is_(True), CanvasRun.status.in_(("submitting", "waiting")),
+    )).subquery()
+    full = select(active.c.owner_id).group_by(active.c.owner_id).having(func.count() >= limits.user_concurrency)
+    return and_(
+        select(func.count()).select_from(active).scalar_subquery() < limits.site_concurrency,
+        owner_id.not_in(full),
+    )
+
+
 def claim_job(database: Session, lease_duration: timedelta) -> JobLease | None:
     if lease_duration <= timedelta(0):
         raise ValueError("任务租约时长须大于零。")
     with database.begin():
         lock_catalog(database)
-        database.execute(select(func.pg_advisory_xact_lock(SCHEDULER_LOCK)))
         now = _clock(database)
         candidate = (
             select(VideoJob).join(Order, Order.id == VideoJob.order_id)
@@ -77,16 +92,8 @@ def claim_job(database: Session, lease_duration: timedelta) -> JobLease | None:
         )
         job = database.scalar(candidate.where(VideoJob.status == "generating"))
         if job is None:
-            active_owners = select(Order.owner_id).join(VideoJob, VideoJob.order_id == Order.id).where(
-                VideoJob.status == "generating",
-            )
-            active = database.scalar(select(func.count()).select_from(active_owners.subquery()))
-            limits = GenerationLimits(**read_setting(database, "limits"))
-            if active >= limits.site_concurrency:
-                return None
-            full = active_owners.group_by(Order.owner_id).having(func.count() >= limits.user_concurrency)
             job = database.scalar(candidate.where(
-                VideoJob.status == "queued", Order.owner_id.not_in(full),
+                VideoJob.status == "queued", video_capacity(database, Order.owner_id),
             ))
             if job is None:
                 return None

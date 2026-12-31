@@ -14,9 +14,18 @@ import { Spinner } from "../components/asset-picker";
 import { DedupDialog } from "../components/dedup-dialog";
 import { JobProgress, NodeFrame, primaryAction } from "../components/node-frame";
 import { VideoPreview } from "../components/video-preview";
+import { DirectPreview } from "../components/direct-preview";
 
 function ResultContent({ ctx }: CanvasNodeContentProps) {
     useSyncExternalStore(ctx.subscribe, ctx.getSnapshot);
+    const run = read<ResultData>(ctx.node).run;
+    if (run) return <NodeFrame ctx={ctx} icon={<Film className="size-3.5" />} label="视频生成">
+        <DirectPreview key={run.taskId} run={run} />
+    </NodeFrame>;
+    return <DirectorResult ctx={ctx} />;
+}
+
+function DirectorResult({ ctx }: CanvasNodeContentProps) {
     const data = read<ResultData>(ctx.node);
     let source = null;
     try {

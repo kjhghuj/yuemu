@@ -16,13 +16,24 @@ test("快速创作只自动打开唯一流程，多次生成的结果不影响�
     assert.equal(quickFlow(nodes, [...connections, { fromNodeId: "other", toNodeId: nodes[3].id }]), null);
 });
 
+test("纯文字创作无需素材节点，孤立节点、重复连线仍需在画布处理", () => {
+    const { nodes, connections } = buildWorkflow({ x: 0, y: 0 });
+    const bare = quickFlow(nodes.slice(2), connections.slice(2));
+    assert.equal(bare?.settings.id, nodes[2].id);
+    assert.equal(bare?.video, undefined);
+    assert.equal(bare?.images, undefined);
+    assert.equal(quickFlow(nodes.slice(1), connections.slice(1))?.images?.id, nodes[1].id);
+    assert.equal(quickFlow(nodes, connections.slice(2)), null);
+    assert.equal(quickFlow(nodes, [...connections, connections[0]]), null);
+});
+
 test("多组画布按连线配对素材和审核节点，必须显式选组且不能共用输入", () => {
     const first = buildWorkflow({ x: 0, y: 0 });
     const second = buildWorkflow({ x: 1800, y: 0 });
     const nodes = [...first.nodes, ...second.nodes];
     const connections = [...second.connections, ...first.connections];
     assert.equal(quickFlow(nodes, connections), null);
-    assert.deepEqual(quickFlows(nodes, connections).map(group => [group.video.id, group.images.id, group.settings.id, group.review.id]),
+    assert.deepEqual(quickFlows(nodes, connections).map(group => [group.video?.id, group.images?.id, group.settings.id, group.review.id]),
         [first, second].map(group => group.nodes.slice(0, 4).map(node => node.id)));
     const shared = connections.map(edge => edge.fromNodeId === second.nodes[0].id
         ? { ...edge, fromNodeId: first.nodes[0].id } : edge);

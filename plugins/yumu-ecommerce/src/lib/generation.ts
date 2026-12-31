@@ -83,6 +83,17 @@ export function withImageNotes({ imageNotes, assetIssue, durationMs: _duration, 
 
 const submissions = new Map<string, Promise<VideoJob>>();
 
+export function resultOps(ctx: CanvasNodeContext, source: ReadonlyCanvasNode, data: ResultData): CanvasDocumentOp[] {
+    const targets = new Set(ctx.getConnections().filter(c => c.fromNodeId === source.id).map(c => c.toNodeId));
+    const blank = !read<GeneratorData>(source).history?.length && ctx.getNodes().find(node => {
+        if (node.type !== TYPES.result || !targets.has(node.id)) return false;
+        const item = read<ResultData>(node);
+        return !item.jobId && !item.outputId && !item.directJobId && !item.run;
+    });
+    const metadata = { yumu: data };
+    return blank ? [{ type: "update_node", id: blank.id, metadata }] : addResult(ctx, source, metadata);
+}
+
 export function addResult(ctx: CanvasNodeContext, source: ReadonlyCanvasNode, metadata: { yumu: ResultData }): CanvasDocumentOp[] {
     const position = { x: source.position.x + source.width + 60, y: source.position.y + 40 };
     const { width, height } = result.defaultSize;
@@ -157,18 +168,11 @@ async function submit(ctx: CanvasNodeContext, nodeId: string, quote?: VideoQuote
     {
         const source = ctx.getNode(nodeId);
         if (!source) throw new Error("任务已提交，节点已移除，请在历史作品中查看。");
-        const targets = new Set(ctx.getConnections().filter((c) => c.fromNodeId === nodeId).map((c) => c.toNodeId));
-        const blank = ctx.getNodes().find((node) => {
-            if (node.type !== TYPES.result || !targets.has(node.id)) return false;
-            const data = read<ResultData>(node);
-            return !data.jobId && !data.outputId && !data.directJobId && !pending.history?.length;
-        });
-        const output = { yumu: { directJobId: job.job_id } };
         await ctx.transact([
             { type: "update_node", id: nodeId, metadata: write<GeneratorData>(source, {
                 ...clear, jobId: job.job_id, submittedPreviewId: previewId,
             }) },
-            ...(blank ? [{ type: "update_node" as const, id: blank.id, metadata: output }] : addResult(ctx, source, output)),
+            ...resultOps(ctx, source, { directJobId: job.job_id }),
         ]);
     }
     void useWalletStore.getState().refresh();

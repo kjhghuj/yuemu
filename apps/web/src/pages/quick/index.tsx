@@ -14,7 +14,8 @@ import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { quickFlows } from "canvas-plugin-yumu-ecommerce/lib/quick";
-import { read, type GeneratorData } from "canvas-plugin-yumu-ecommerce/lib/node-data";
+import { read, usesDirector, type GeneratorData } from "canvas-plugin-yumu-ecommerce/lib/node-data";
+import { DirectPreview } from "canvas-plugin-yumu-ecommerce/components/direct-preview";
 import { QuickView } from "canvas-plugin-yumu-ecommerce/components/node-frame";
 import { referenceVideo, productImages, generator, review } from "canvas-plugin-yumu-ecommerce/nodes/index";
 import { useReuseOutput } from "../../hooks/use-reuse-output";
@@ -83,7 +84,19 @@ function Studio({ session }: { session: CanvasSession }) {
     const canvas = "/canvas/" + encodeURIComponent(session.projectId);
     const groups = quickFlows(nodes, connections);
     const flow = groups.length === 1 ? groups[0] : groups.find(item => item.review.id === params.get("group"));
-    const chooseGroup = (group: string) => setParams({ group }, { replace: true });
+    const runId = read<GeneratorData>(flow?.settings).runId;
+    const lastRun = useRef({ group: flow?.review.id, runId });
+    useLayoutEffect(() => {
+        if (compact && runId && lastRun.current.group === flow?.review.id && lastRun.current.runId !== runId) {
+            setSection("AI 导演");
+            directorButton.current?.focus();
+        }
+        lastRun.current = { group: flow?.review.id, runId };
+    }, [compact, flow?.review.id, runId]);
+    const chooseGroup = (group: string) => {
+        select(undefined);
+        setParams({ group }, { replace: true });
+    };
     if (!flow) return <section className="mx-auto flex min-h-full max-w-md flex-col justify-center gap-3 p-6">
         {groups.length ? <>
             <h1 className="text-xl font-semibold">选择要编辑的创作组</h1>
@@ -97,6 +110,7 @@ function Studio({ session }: { session: CanvasSession }) {
         <Button asChild variant="ghost"><Link to={canvas}>返回专业画布</Link></Button>
     </section>;
     const groupId = flow.review.id;
+    const director = usesDirector(flow.settings, flow.review);
     async function openCanvas() {
         try {
             await session.flush();
@@ -108,7 +122,7 @@ function Studio({ session }: { session: CanvasSession }) {
     const Products = productImages.Content!;
     const Settings = generator.Content!;
     const Director = review.Content!;
-    const footer = <div hidden={!!selected || (compact && section !== "AI 导演")} ref={setActions}
+    const footer = <div hidden={!!selected || (compact && section !== (director ? "AI 导演" : "创作设置"))} ref={setActions}
         className="max-h-[40dvh] shrink-0 overflow-y-auto bg-background px-4 pb-3 empty:hidden lg:px-5 lg:pb-4 xl:px-6 [&_button]:h-11 [&_button]:w-full [&_button]:text-sm" />;
     return <QuickView.Provider value={buttons => actions ? createPortal(buttons, actions) : buttons}>
         <div ref={studio} inert={copying} aria-busy={copying} className="grid h-full grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] border-t max-lg:[&_textarea]:text-base lg:grid-cols-[clamp(320px,25vw,395px)_minmax(0,1fr)_clamp(240px,21vw,360px)] lg:grid-rows-[minmax(0,1fr)]">
@@ -116,7 +130,7 @@ function Studio({ session }: { session: CanvasSession }) {
                 {sections.map(name => <Button key={name} variant="ghost" ref={name === "AI 导演" ? directorButton : undefined}
                     aria-pressed={(selected ? "历史成片" : section) === name}
                     className="h-11 rounded-none border-b-2 border-transparent text-muted-foreground aria-pressed:border-brand aria-pressed:text-brand"
-                    onClick={() => { select(undefined); setSection(name); }}>{name}</Button>)}
+                    onClick={() => { select(undefined); setSection(name); }}>{name === "AI 导演" && !director && runId ? "成片预览" : name}</Button>)}
             </nav>
             <aside className="contents lg:flex lg:min-h-0 lg:flex-col lg:border-r">
                 <div className={`flex min-h-0 flex-1 flex-col ${selected || section !== "创作设置" ? "max-lg:hidden" : ""}`}>
@@ -129,12 +143,13 @@ function Studio({ session }: { session: CanvasSession }) {
                         <Button size="sm" variant="ghost" onClick={() => void openCanvas()}><PanelsTopLeft />专业画布</Button>
                     </div>
                     <div key={groupId} className="thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 lg:px-5 xl:px-6">
-                        <div className="h-56"><Video ctx={context(flow.video)} /></div>
-                        <div className="sm:[&_.grid-cols-3]:grid-cols-4"><Products ctx={context(flow.images)} /></div>
-                        <div><Settings ctx={context(flow.settings)} /></div>
+                        {!director && <div><Settings ctx={context(flow.settings)} /></div>}
+                        {flow.video && <div className="h-56"><Video ctx={context(flow.video)} /></div>}
+                        {flow.images && <div className="sm:[&_.grid-cols-3]:grid-cols-4"><Products ctx={context(flow.images)} /></div>}
+                        {director && <div><Settings ctx={context(flow.settings)} /></div>}
                     </div>
                 </div>
-                {!selected && section === "创作设置" && <Button className="mx-4 my-2 h-11 lg:hidden" onClick={() => {
+                {director && !selected && section === "创作设置" && <Button className="mx-4 my-2 h-11 lg:hidden" onClick={() => {
                     setSection("AI 导演");
                     directorButton.current?.focus();
                 }}>
@@ -144,8 +159,10 @@ function Studio({ session }: { session: CanvasSession }) {
                 {!compact && footer}
             </aside>
             <div className={`flex min-h-0 min-w-0 flex-col p-3 lg:p-5 xl:p-7 ${!selected && section !== "AI 导演" ? "max-lg:hidden" : ""}`} style={{ background: theme.canvas.background }}>
-                <div inert={!!selected} className={selected ? "hidden" : "min-h-0 flex-1"}>
-                    <Director key={groupId} ctx={context(flow.review)} />
+                <div inert={!!selected} className={selected ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+                    {!director && runId
+                        ? !selected && (!compact || section === "AI 导演") && <DirectPreview key={runId} run={{ projectId: session.projectId, nodeId: flow.settings.id, taskId: runId }} />
+                        : <Director key={groupId} ctx={context(flow.review)} />}
                 </div>
                 {selected && <HistoryPreview reuse={reuse} copying={copying} key={selected.job_id} item={selected} back={() => {
                     setSection("历史成片");

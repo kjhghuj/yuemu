@@ -9,12 +9,20 @@ import { PromptPresets } from "../components/prompt-presets";
 import { openReview, startAnalysis, useAnalysis } from "../lib/analysis";
 import { AnalysisProgress } from "../components/analysis-progress";
 import { directorContext, generationInput } from "../lib/generation";
-import { errorMessage, optionsOf, read, save, type GeneratorData, type ReferenceVideoData } from "../lib/node-data";
+import { errorMessage, optionsOf, read, save, usesDirector, write, type GeneratorData, type ReferenceVideoData } from "../lib/node-data";
+import { DirectSettings } from "../components/direct-settings";
 import { TYPES } from "../lib/types";
 import { NodeEditor, NodeFrame, primaryAction, QuickView } from "../components/node-frame";
 
-function GeneratorContent({ ctx }: CanvasNodeContentProps) {
+function GeneratorContent(props: CanvasNodeContentProps) {
+    const { ctx } = props;
     useSyncExternalStore(ctx.subscribe, ctx.getSnapshot);
+    const reviews = ctx.getDownstream().filter(node => node.type === TYPES.review);
+    return usesDirector(ctx.node, reviews[0]) || reviews.length > 1
+        ? <DirectorSettings {...props} /> : <DirectSettings ctx={ctx} />;
+}
+
+function DirectorSettings({ ctx }: CanvasNodeContentProps) {
     const quick = useContext(QuickView);
     const { theme, node } = ctx;
     const data = read<GeneratorData>(node);
@@ -65,7 +73,11 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     const fallback = [{ value: "", label: "平台默认" }];
     const plans = ctx.getDownstream().filter(n => n.type === TYPES.review);
     const analysis = useAnalysis(ctx, plans.length === 1 ? plans[0].id : "");
-    const draft = plans.length === 1 ? read<GeneratorData>(plans[0]).director : undefined;
+    const plan = read<GeneratorData>(plans[0]);
+    const draft = plans.length === 1 ? plan.director : undefined;
+    const failed = analysis.tasks.some(task => task.id === plan.analysisId && task.status === "failed");
+    const canReturn = plans.length <= 1 && !draft && !analysis.running && !analysis.creating && !plan.pendingKey &&
+        (!plan.analysisId || failed) && !plan.jobId;
     const currentDraft = draft && draft.context === directorContext(generationInput(ctx, plans[0].id));
     async function generate() {
         setError("");
@@ -102,6 +114,13 @@ function GeneratorContent({ ctx }: CanvasNodeContentProps) {
     return <NodeFrame ctx={ctx} icon={<Sparkles className="size-3.5" />} label="创作设置">
         <NodeEditor title="创作设置" theme={theme} locked={busy}>
         <fieldset disabled={busy} className={quick ? "grid min-w-0 gap-3" : "thin-scrollbar flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain text-xs"} data-canvas-no-zoom data-canvas-shortcuts-ignore>
+            {canReturn && <Button type="button" variant="ghost" onClick={() => {
+                if (!failed) return patch({ useDirector: false });
+                void ctx.transact([
+                    { type: "update_node", id: node.id, metadata: write<GeneratorData>(node, { useDirector: false }) },
+                    { type: "update_node", id: plans[0].id, metadata: write<GeneratorData>(plans[0], { analysisId: undefined }) },
+                ]).catch(e => setError(errorMessage(e)));
+            }}>返回直接生成</Button>}
             <div className={quick ? "grid grid-cols-2 gap-3 [&>label]:grid [&>label]:grid-cols-1 [&_select]:w-full [&_select]:max-w-full [&_select]:border [&_select]:py-2" : "contents"}>
             {dropdown("目标市场", market, options?.markets ?? [], market => patch({ market }))}
             {dropdown("默认语言", language, options?.languages ?? [], language => patch({ language }))}
@@ -163,7 +182,7 @@ export const generator: CanvasNodeDefinition = {
     type: TYPES.generator,
     title: "创作设置",
     icon: <Sparkles className="size-4" />,
-    description: "选择市场、语言、清晰度与画幅，生成导演提示词",
+    description: "输入提示词直接生成视频，或由 AI 导演设计分镜",
     defaultSize: { width: 340, height: 680 },
     defaultMetadata: { yumu: { ...DEFAULT_VIDEO_OPTIONS, brief: "", history: [] } },
     minimapColor: "#7c3aed",

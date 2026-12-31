@@ -12,11 +12,11 @@ from app.api.videos import JOB_DELAY
 from app.api.relays import catalog
 from app.billing.wallets import lock_wallet, record_movement
 from app.database.models import (
-    CostRecord, Order, Quote, Project, ProviderAttempt, User, VideoJob, VideoOutput, VideoSegment, WalletTransaction,
+    CanvasRun, CostRecord, Order, Quote, Project, ProviderAttempt, User, VideoJob, VideoOutput, VideoSegment, WalletTransaction,
 )
 from app.database.session import DatabaseSession
 from app.director.limits import today_director_cost
-from app.jobs.policy import ChannelSettings, GenerationLimits, read_setting, today_model_cost
+from app.jobs.policy import ChannelSettings, GenerationLimits, read_setting, today_direct_cost, today_model_cost
 from app.providers.privacy import channel_label
 
 router = APIRouter()
@@ -140,6 +140,7 @@ class Overview(BaseModel):
     today_consume_fen: int
     today_refund_fen: int
     today_cost_fen: int
+    today_direct_video_fen: int
     today_director_fen: int
     director_daily_budget_fen: int
     budget_reached: bool
@@ -161,6 +162,9 @@ def overview(database: DatabaseSession) -> Overview:
         .where(WalletTransaction.created_at >= start).group_by(WalletTransaction.type)
     ).all())
     jobs = dict(database.execute(select(VideoJob.status, func.count()).group_by(VideoJob.status)).all())
+    direct_jobs, direct_outputs = database.execute(select(
+        func.count(CanvasRun.id), func.count().filter(CanvasRun.status == "completed"),
+    ).where(CanvasRun.config["yumu"].as_boolean().is_(True))).one()
     # 费用归入订单结束日，补录和更正不改变成本归属。
     closed, delivered, known, overhead = database.execute(
         select(func.count(Order.id), func.count().filter(Order.status == "settled"), func.count(CostRecord.order_id),
@@ -168,6 +172,7 @@ def overview(database: DatabaseSession) -> Overview:
         .outerjoin(CostRecord, CostRecord.order_id == Order.id).where(Order.finished_at >= start)
     ).one()
     model_cost = today_model_cost(database)
+    direct_cost = today_direct_cost(database)
     limits = GenerationLimits(**read_setting(database, "limits"))
     budget = limits.daily_budget_fen
     channels = ChannelSettings(**read_setting(database, "channels"))
@@ -183,11 +188,12 @@ def overview(database: DatabaseSession) -> Overview:
     )) or 0
     return Overview(
         today_director_fen=today_director_cost(database), director_daily_budget_fen=limits.director_daily_budget_fen,
-        budget_reached=budget is not None and model_cost >= budget,
+        today_direct_video_fen=direct_cost, budget_reached=budget is not None and model_cost + direct_cost >= budget,
         low_balance_channels=[names[name] for name, item in channels.balances.items() if name in names and item.balance_fen <= item.alert_fen],
         user_count=database.scalar(select(func.count()).select_from(User)),
         project_count=database.scalar(select(func.count()).select_from(Project)),
-        job_count=sum(jobs.values()), output_count=database.scalar(select(func.count()).select_from(VideoOutput)),
+        job_count=sum(jobs.values()) + direct_jobs,
+        output_count=database.scalar(select(func.count()).select_from(VideoOutput)) + direct_outputs,
         today_recharge_fen=amounts.get("recharge", 0), today_consume_fen=amounts.get("consume", 0),
         today_refund_fen=amounts.get("refund", 0), today_cost_fen=model_cost, today_unreconciled_count=closed - known,
         today_gross_profit_fen=net - model_cost - (overhead or 0) if known == closed else None,

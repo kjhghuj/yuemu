@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -15,23 +16,27 @@ from app.auth.session import CurrentUser
 from app.billing.memberships import member_price
 from app.billing.prices import purchase_cost
 from app.billing.wallets import canvas_movement, lock_wallet
-from app.jobs.policy import lock_catalog, read_setting
+from app.jobs.policy import GenerationLimits, lock_catalog, read_setting, video_resolutions
 from app.config import DEVELOPMENT
-from app.database.models import CanvasRun, ProductSubmission, ProductUpload, Project
+from app.database.models import CanvasRun, ProductSubmission, ProductUpload, Project, ProjectVersion
 from app.database.session import DatabaseSession
 from app.jobs.settings import WorkerSettings
-from app.providers.wan3 import TASK_ID
+from app.providers.wan3 import RATIOS, TASK_ID
 from app.providers.relay import check_duration
 from app.storage.oss import get_oss_storage
 
 router = APIRouter()
 PRODUCT_IMAGE_LIMIT = 10
+VIDEO_GENERATOR = "yumu-ecommerce:video-generator"
 
 
-class Target(BaseModel):
-    page: Literal["canvas"]
+class VideoTarget(BaseModel):
     projectId: UUID
     nodeId: str
+
+
+class Target(VideoTarget):
+    page: Literal["canvas"]
     slotId: str | None = None
 
 
@@ -103,8 +108,49 @@ def owned(database, owner, task_id, *, lock=False):
     return run
 
 
+def check_saved_video(database, project, body):
+    version = database.get(ProjectVersion, (project.id, project.version))
+    document = version.document if version and version.document else {}
+    node_id = body.target.nodeId
+    nodes = document.get("nodes", [])
+    settings = next((n for n in nodes if n.get("id") == node_id and n.get("type") == VIDEO_GENERATOR), None)
+    data = node_settings(settings or {})
+    model = json.dumps([body.group, body.model], ensure_ascii=False, separators=(",", ":"))
+    if (data.get("pendingRunId") != str(body.taskId) or str(data.get("brief", "")).strip() != body.prompt.strip()
+            or data.get("directModel") and data["directModel"] != model
+            or str(data.get("seconds")) != str(body.options.get("seconds"))
+            or any(data.get(k) != body.options[k] for k in ("resolution", "ratio"))):
+        raise ApiError(409, "MODEL_TASK_CONFLICT", "画布设置已变化，请重新保存并确认。")
+    targets = [edge.get("toNodeId") for edge in document["connections"] if edge.get("fromNodeId") == node_id]
+    reviews = [n for n in nodes if n.get("type") == "yumu-ecommerce:review" and n.get("id") and n["id"] in targets]
+    if (data.get("useDirector") or len(reviews) > 1
+            or reviews and sum(e.get("toNodeId") == reviews[0]["id"] for e in document["connections"]) != 1
+            or any(node_settings(n).get(k) for n in reviews for k in ("director", "analysisId", "pendingKey", "jobId"))):
+        raise ApiError(409, "REVIEW_REQUIRED", "请回到 AI 导演核对当前方案。")
+
+
+def node_settings(node):
+    metadata = node.get("metadata")
+    values = metadata.get("yumu") if isinstance(metadata, dict) else None
+    return values if isinstance(values, dict) else {}
+
+
 def price_for(body, database, user):
     product = body.target.page == "image"
+    yumu = body.options.get("yumu") is True
+    if yumu:
+        if (product or body.action != "video" or not body.target.nodeId.strip() or body.target.slotId is not None or body.messages
+                or body.images or body.videos or body.audios or body.options.get("ratio") not in RATIOS):
+            raise ApiError(422, "MODEL_INPUT", "请检查视频生成设置及输入素材。")
+        review = select(CanvasRun.id).where(
+            CanvasRun.owner_id == user.id, CanvasRun.config["yumu"].as_boolean().is_(True),
+            CanvasRun.target == body.target.model_dump(mode="json", exclude_none=True), CanvasRun.status == "review",
+        )
+        if database.scalar(select(review.exists())):
+            raise ApiError(409, "REVIEW_REQUIRED", "当前创作组仍有任务待核查，请勿重复提交。")
+        limits = GenerationLimits(**read_setting(database, "limits"))
+        if body.options.get("resolution") not in video_resolutions(database, limits):
+            raise ApiError(409, "GENERATION_PAUSED", "当前清晰度已暂停接单，请稍后再试。")
     if product:
         if (body.action != "image" or body.messages or body.options.get("count") != 1
                 or body.options.get("ratio") not in ("1:1", "3:4", "9:16")
@@ -114,9 +160,16 @@ def price_for(body, database, user):
         check_product_keys(body.images)
         route = read_setting(database, "relay-routing")
     if body.target.page == "canvas":
-        project = database.get(Project, body.target.projectId)
+        submitting_video = body.action == "video" and isinstance(body, Submission)
+        project = database.get(Project, body.target.projectId, with_for_update={"read": True} if submitting_video else None)
         if not project or project.owner_id != user.id:
             raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在。")
+        if submitting_video and yumu:
+            check_saved_video(database, project, body)
+        elif submitting_video and database.scalar(select(ProjectVersion.document.contains(
+            {"nodes": [{"id": body.target.nodeId, "type": VIDEO_GENERATOR}]}
+        )).where(ProjectVersion.project_id == project.id, ProjectVersion.version == project.version)):
+            raise ApiError(409, "MODEL_TASK_CONFLICT", "请从创作设置提交视频。")
     catalog = list(offerings(database, user.id))
     for provider, channel, item in catalog:
         match = (opaque_id(provider) if DEVELOPMENT else "platform", item["public_id"])
@@ -161,6 +214,8 @@ def price_for(body, database, user):
               "endpoint": channel["endpoint"], "display": body.model, "units": units}
     config["cost"] = purchase_cost(item, resolution)
     config["price"] = price
+    if yumu:
+        config["yumu"] = True
     if product:
         # 两个模型各自应用会员权益，只给本次成图生成一份可复核的总报价。
         for group, source, model in catalog:
@@ -212,22 +267,39 @@ def prepare_product(task_id: UUID, keys: list[str], database: DatabaseSession, u
     return {"taskId": task_id}
 
 
+def close_submission(database, user, task_id, *, video=False):
+    # 两种电商任务共用已关闭编号。持有钱包锁，核实先到时阻止迟到的提交再冻结余额。
+    pending = database.get(ProductSubmission, (user.id, task_id))
+    if pending is None:
+        database.add(ProductSubmission(owner_id=user.id, task_id=task_id))
+    elif video and pending.images is not None:
+        raise ApiError(409, "MODEL_TASK_CONFLICT", "任务编号与本次生成不匹配。")
+    else:
+        pending.images = None
+    database.commit()
+
+
 @router.post("/product-images/{task_id}/resolve")
 def resolve_product(task_id: UUID, database: DatabaseSession, user: CurrentUser):
-    # 与建单串行，核实先到时关闭编号，避免迟到的 POST 再冻结余额。
     lock_wallet(database, user.id)
     run = database.get(CanvasRun, task_id)
     if run:
         if run.owner_id != user.id or run.target["page"] != "image":
             raise ApiError(404, "MODEL_TASK_MISSING", "未找到此作图任务。")
         return snapshot(run)
-    pending = database.get(ProductSubmission, (user.id, task_id))
-    if pending is None:
-        database.add(ProductSubmission(owner_id=user.id, task_id=task_id))
-    else:
-        pending.images = None
-    database.commit()
-    return None
+    close_submission(database, user, task_id)
+
+
+@router.post("/videos/runs/{task_id}/resolve")
+def resolve_video(task_id: UUID, body: VideoTarget, database: DatabaseSession, user: CurrentUser):
+    lock_wallet(database, user.id)
+    run = database.get(CanvasRun, task_id)
+    if run:
+        if (run.owner_id != user.id or not run.config.get("yumu")
+                or run.target != {"page": "canvas", **body.model_dump(mode="json")}):
+            raise ApiError(409, "MODEL_TASK_CONFLICT", "任务编号与本次生成不匹配。")
+        return snapshot(run)
+    close_submission(database, user, task_id, video=True)
 
 
 @router.post("/canvas-runs")
@@ -241,6 +313,8 @@ def submit(body: Submission, database: DatabaseSession, user: CurrentUser):
         if prior.owner_id != user.id or prior.target != target or prior.payload != payload:
             raise ApiError(409, "MODEL_TASK_CONFLICT", "任务编号与本次生成不匹配。")
         return snapshot(prior)
+    if body.options.get("yumu") is True and database.get(ProductSubmission, (user.id, body.taskId)):
+        raise ApiError(409, "SUBMISSION_CLOSED", "提交已关闭，请重新报价。")
     config, total = price_for(body, database, user)
     if total != body.confirmed or body.pricing != config["pricing"]:
         if body.target.page == "image":

@@ -11,7 +11,7 @@ from app.api.errors import ApiError
 from app.config import DEVELOPMENT
 from app.billing.prices import purchase_cost
 from app.editing.timeline import VideoMode
-from app.database.models import CostRecord, Order, ProviderAttempt, SystemSetting, VideoJob, VideoSegment
+from app.database.models import CanvasRun, CostRecord, Order, ProviderAttempt, SystemSetting, VideoJob, VideoSegment
 from app.providers.glm import MODEL as GLM_MODEL
 from app.providers.privacy import exposes_channel
 from app.providers.wan3 import RESOLUTIONS
@@ -130,6 +130,21 @@ def today_model_cost(database: Session) -> int:
     )))
 
 
+def today_direct_cost(database: Session) -> int:
+    # 画布任务单独结算。只把电商直接生成的采购估算计入接单预算。
+    start = func.date_trunc("day", func.now(), "Asia/Shanghai")
+    cost = CanvasRun.config["cost"].as_integer() * CanvasRun.config["units"].as_integer()
+    return database.scalar(select(func.sum(cost)).where(
+        CanvasRun.config["yumu"].as_boolean().is_(True), CanvasRun.status == "completed", CanvasRun.updated_at >= start,
+    )) or 0
+
+
+def video_resolutions(database: Session, limits: GenerationLimits) -> list[str]:
+    if limits.daily_budget_fen is not None and today_model_cost(database) + today_direct_cost(database) >= limits.daily_budget_fen:
+        return []
+    return [r for r in RESOLUTIONS if r not in limits.paused_resolutions]
+
+
 def generation_options(database: Session, selection=None) -> tuple[Director, list[str], dict]:
     settings = dict(database.execute(
         select(SystemSetting.key, SystemSetting.value)
@@ -156,10 +171,7 @@ def generation_options(database: Session, selection=None) -> tuple[Director, lis
             "endpoint": channel["endpoint"], "encrypted_key": channel["encrypted_key"],
             "revision": item["revision"],
         }
-    enabled = director.enabled
-    if limits.daily_budget_fen is not None and today_model_cost(database) >= limits.daily_budget_fen:
-        enabled = False
-    resolutions = [r for r in RESOLUTIONS if enabled and r not in limits.paused_resolutions]
+    resolutions = video_resolutions(database, limits) if director.enabled else []
     return director, resolutions, models
 
 

@@ -294,6 +294,8 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             const { model, video_mode } = state.models[0];
             return { model_id: model, video_mode: video_mode ?? "happywan", min_duration_ms: 2000,
                 max_duration_ms: video_mode === "wan3" ? 44997 : 45000,
+                prices: Object.fromEntries(state.prices.flatMap(p => p.model_id === model && p.unit_price_fen != null
+                    ? [[p.resolution, p.unit_price_fen]] : [])),
                 priced_resolutions: state.prices.filter((p) => p.model_id === model && p.unit_price_fen != null).map((p) => p.resolution),
                 markets: VIDEO_MARKETS, languages: VIDEO_LANGUAGES, resolutions: VIDEO_RESOLUTIONS, ratios: VIDEO_RATIOS };
         },

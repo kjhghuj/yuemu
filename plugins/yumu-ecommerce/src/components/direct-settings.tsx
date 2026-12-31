@@ -1,0 +1,110 @@
+import { Bot, Video } from "lucide-react";
+import { useContext, useEffect, useState } from "react";
+import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
+import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
+import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
+import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
+import { directVideoModels, formatFen, useAuthStore, type DirectVideoModel } from "@infinite-canvas/yumu-client";
+import { directIssue, durationIssue, startDirect } from "../lib/direct-video";
+import { errorMessage, read, save, type GeneratorData } from "../lib/node-data";
+import { TYPES } from "../lib/types";
+import { NodeEditor, NodeFrame, primaryAction, QuickView } from "./node-frame";
+import { PromptPresets } from "./prompt-presets";
+
+export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
+    const quick = useContext(QuickView);
+    const userId = useAuthStore(s => s.user?.id);
+    const data = read<GeneratorData>(ctx.node);
+    const [models, setModels] = useState<DirectVideoModel[]>();
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+    const pending = !!data.pendingRunId;
+    const review = ctx.getDownstream().find(node => node.type === TYPES.review);
+    const patch = (values: Partial<GeneratorData>) => {
+        setError("");
+        void save<GeneratorData>(ctx, values).catch(e => setError(errorMessage(e)));
+    };
+    useEffect(() => {
+        let active = true;
+        const refresh = () => void directVideoModels().then(list => {
+            if (active) setModels(list);
+        }).catch(e => { if (active) setError(errorMessage(e)); });
+        refresh();
+        window.addEventListener("yumu:models-changed", refresh);
+        window.addEventListener("yumu-routing", refresh);
+        return () => {
+            active = false;
+            window.removeEventListener("yumu:models-changed", refresh);
+            window.removeEventListener("yumu-routing", refresh);
+        };
+    }, [userId]);
+    const model = data.directModel ? models?.find(m => m.value === data.directModel) : models?.[0];
+    const resolution = data.resolution ?? "";
+    const ratio = data.ratio ?? "";
+    const range = model?.seconds_by_resolution[resolution] ?? model?.seconds;
+    const price = model?.prices[model.unit === "call" ? "call" : resolution];
+    const issue = directIssue(ctx) || (!model ? models && "暂无可用视频模型，请检查模型配置或重新选择。" :
+        !model.resolutions.includes(resolution) || !model.ratios.includes(ratio) ? "请选择模型支持的分辨率和比例。" :
+        data.seconds != null ? durationIssue(model, resolution, data.seconds) : "");
+    async function generate() {
+        setBusy(true);
+        setError("");
+        try {
+            await startDirect(ctx, model);
+        } catch (e) {
+            if (!(e instanceof ModelExecutionError && e.code === "MODEL_TASK_CANCELLED")) setError(errorMessage(e));
+        } finally { setBusy(false); }
+    }
+    const style = { background: ctx.theme.node.panel, color: ctx.theme.node.text, borderColor: ctx.theme.node.stroke };
+    const action = <Button type="button" className={`w-full shrink-0 ${primaryAction}`}
+        disabled={busy || (!pending && (!model || !data.brief?.trim() || !data.seconds || !!issue || price == null))}
+        onClick={() => void generate()}><Video />{busy ? "正在核对…" : pending ? "核对上次提交" : "生成视频"}</Button>;
+    return <NodeFrame ctx={ctx} icon={<Video className="size-4" />} label="创作设置">
+        <NodeEditor theme={ctx.theme} title="创作设置" locked={busy}>
+            <fieldset className="thin-scrollbar grid min-h-0 min-w-0 content-start gap-3 overflow-y-auto overscroll-contain [&_select]:min-w-0 [&_select]:rounded-md [&_select]:border [&_select]:px-2 [&_select]:py-2"
+                disabled={busy || pending} data-canvas-no-zoom data-canvas-shortcuts-ignore>
+                <div className="flex items-center justify-between">
+                    <label className="font-semibold" htmlFor={ctx.node.id + "-brief"}>视频提示词</label>
+                    {userId && <PromptPresets key={userId} userId={userId} storage={ctx.storage} brief={data.brief ?? ""} onChange={brief => patch({ brief })} />}
+                </div>
+                <Textarea id={ctx.node.id + "-brief"} className="min-h-28" placeholder="描述画面、主体动作和镜头变化…" value={data.brief ?? ""} onChange={e => patch({ brief: e.target.value })} />
+                <label className="grid gap-1.5">视频模型
+                    <select style={style} value={model?.value ?? ""} onChange={e => {
+                        const next = models?.find(m => m.value === e.target.value);
+                        if (next) patch({ directModel: next.value, resolution: next.resolutions.includes(resolution) ? resolution : next.resolutions[0],
+                            ratio: next.ratios.includes(ratio) ? ratio : next.ratios[0] });
+                    }}>
+                        {!model && <option disabled value="">{models ? "请选择模型" : "正在读取…"}</option>}
+                        {models?.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                    </select>
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                    <label className="grid gap-1.5">分辨率
+                        <select style={style} value={resolution} onChange={e => patch({ resolution: e.target.value })}>
+                            {!model?.resolutions.includes(resolution) && <option disabled value={resolution}>请选择</option>}
+                            {model?.resolutions.map(r => <option key={r} value={r}>{r.toUpperCase()}</option>)}
+                        </select>
+                    </label>
+                    <label className="grid gap-1.5">比例
+                        <select style={style} value={ratio} onChange={e => patch({ ratio: e.target.value })}>
+                            {!model?.ratios.includes(ratio) && <option disabled value={ratio}>请选择</option>}
+                            {model?.ratios.map(r => <option key={r}>{r}</option>)}
+                        </select>
+                    </label>
+                </div>
+                <label className="grid gap-1.5">成片时长（秒）
+                    <Input type="number" min={range?.[0] ?? 1} max={range?.[1]} step={1} placeholder={range ? `${range[0]}～${range[1]} 秒` : "输入时长"}
+                        value={data.seconds ?? ""} onChange={e => patch({ seconds: e.target.value ? Number(e.target.value) : undefined })} />
+                </label>
+                {price != null && <span className="text-muted-foreground">单价 {formatFen(price)} / {model?.unit === "second" ? "秒" : "次"} · 确认前查看本次报价</span>}
+                {issue && !pending && <p role="alert">{issue}</p>}
+                {review && <Button variant="ghost" type="button" onClick={() => patch({ useDirector: true })}><Bot />使用 AI 导演</Button>}
+            </fieldset>
+        </NodeEditor>
+        {error && <p role="alert" className="text-destructive">{error}</p>}
+        {!pending && !issue && (!data.brief?.trim() || !data.seconds) && <p className="text-muted-foreground">填写视频提示词和成片时长即可查看报价。</p>}
+        {pending && !busy && <p role="status">上次提交结果待确认，请按原任务编号查询。</p>}
+        {quick ? quick(action) : action}
+    </NodeFrame>;
+}

@@ -7,7 +7,8 @@ import { DirectorConversation, DirectorPopover } from "../components/director-pa
 import { NodeFrame, QuickView } from "../components/node-frame";
 import { directorContext, generationInput } from "../lib/generation";
 import { useJob } from "../lib/jobs";
-import { save, errorMessage, read, type GeneratorData } from "../lib/node-data";
+import { save, saveNode, errorMessage, read, usesDirector, type GeneratorData } from "../lib/node-data";
+import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { TYPES } from "../lib/types";
 
 function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
@@ -41,6 +42,17 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
         });
     }, [task, node.id, ctx]);
     if (node.type === TYPES.review) {
+        const settings = ctx.getUpstream().find(n => n.type === TYPES.generator);
+        if (settings && !usesDirector(settings, node)) {
+            return <NodeFrame ctx={ctx} icon={<Bot className="size-4" />} label="AI 导演">
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center leading-relaxed">
+                    <p style={{ color: theme.node.muted }}>当前为直接生成模式。需要设计分镜时，可以启用 AI 导演。</p>
+                    <Button variant="ghost" disabled={!!read<GeneratorData>(settings).pendingRunId}
+                        onClick={() => void saveNode<GeneratorData>(ctx, settings.id, { useDirector: true }).catch(e => setWriteError(errorMessage(e)))}>启用 AI 导演</Button>
+                    {writeError && <p role="alert" className="text-destructive">{writeError}</p>}
+                </div>
+            </NodeFrame>;
+        }
         const context = directorContext(request);
         const conversation = <>
             {writeError && <p role="alert" className="text-destructive">{writeError}</p>}

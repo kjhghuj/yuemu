@@ -4,6 +4,7 @@ export type { YumuApi, YumuAdminApi } from "./api";
 export type * from "./api/types";
 export type * from "./api/admin";
 export * from "./constants";
+export * from "./direct-video";
 export { useAuthStore, getToken } from "./stores/auth";
 export { useWalletStore } from "./stores/wallet";
 export { useSiteStore } from "./stores/site";

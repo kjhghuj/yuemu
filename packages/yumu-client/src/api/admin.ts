@@ -10,6 +10,7 @@ export type AdminOverview = {
     today_consume_fen: number;
     /** 今日生成任务消耗的模型调用成本。 */
     today_cost_fen: number;
+    today_direct_video_fen?: number;
     today_director_fen?: number;
     director_daily_budget_fen?: number;
     today_gross_profit_fen?: number | null;

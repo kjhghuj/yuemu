@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import type { CanvasDocumentOp, CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
-import { ApiError, initializeYumu, type VideoJob, type VideoQuote, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
+import { ApiError, initializeYumu, type DirectVideoModel, type VideoJob, type VideoQuote, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput, startJob } from "../src/lib/generation";
+import { directIssue, durationIssue, startDirect } from "../src/lib/direct-video";
 import { isWatchedJob, watchJob } from "../src/lib/jobs";
 import { TYPES } from "../src/lib/types";
 import { read, type GeneratorData, type ResultData } from "../src/lib/node-data";
@@ -14,6 +15,54 @@ const api = {
     createJob: mock.fn<YumuApi["createJob"]>(async () => { throw new Error("模拟提交"); }),
 };
 initializeYumu({ api: api as unknown as YumuApi, admin: {} as YumuAdminApi, mock: true });
+
+test("直接生成按分辨率校验时长，已有导演稿或待核查订单不能绕过审核", () => {
+    const model = { seconds: [1, 15], seconds_by_resolution: { "1080p": [5, 10] } } as unknown as DirectVideoModel;
+    assert.equal(durationIssue(model, "720p", 3), "");
+    assert.equal(durationIssue(model, "1080p", 10), "");
+    assert.match(durationIssue(model, "1080p", 3), /5～10/);
+    assert.match(durationIssue(model, "720p", 2.5), /整数/);
+    const { nodes, connections } = buildWorkflow({ x: 0, y: 0 });
+    const [, , settings, review] = nodes;
+    const ctx = {
+        node: settings, getNode: () => settings, getDownstream: () => [review],
+        getUpstream: () => nodes.slice(0, 2), getConnections: () => connections,
+    } as unknown as CanvasNodeContext;
+    assert.equal(directIssue(ctx), "");
+    for (const yumu of [{ director: { edits: ["待确认"] } }, { pendingKey: "key" }, { analysisId: "analysis" }]) {
+        review.metadata = { yumu };
+        assert.match(directIssue(ctx), /导演/);
+    }
+});
+
+test("直接生成丢失回执时仅核实原编号，断网保留状态，连续点击只写入一个结果", async t => {
+    Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });
+    t.after(() => Reflect.deleteProperty(globalThis, "window"));
+    const { nodes, connections } = buildWorkflow({ x: 0, y: 0 });
+    const [, , settings, review, output] = nodes;
+    const run = { projectId: "project", nodeId: settings.id, taskId: "once" };
+    settings.metadata = { yumu: { pendingRunId: run.taskId } };
+    const ctx = {
+        node: settings, getNode: (id: string) => nodes.find(n => n.id === id),
+        getNodes: () => nodes, getDownstream: () => [review], getConnections: () => connections,
+        getSnapshot: () => ({ projectId: run.projectId }), plugin: { canvas: () => new AbortController() },
+        transact: async (ops: CanvasDocumentOp[]) => {
+            for (const op of ops) if (op.type === "update_node") nodes.find(n => n.id === op.id)!.metadata = op.metadata;
+        },
+    } as unknown as CanvasNodeContext;
+    const fetch = t.mock.method(globalThis, "fetch", async (path, options) => {
+        assert.equal(path, "/api/v1/videos/runs/once/resolve");
+        assert.deepEqual(JSON.parse(String(options?.body)), { projectId: run.projectId, nodeId: run.nodeId });
+        return Response.json({ taskId: run.taskId, action: "video", target: { page: "canvas", projectId: run.projectId, nodeId: run.nodeId } });
+    });
+    fetch.mock.mockImplementationOnce(async () => { throw new Error("断网"); });
+    await assert.rejects(startDirect(ctx), /断网/);
+    assert.equal(read<GeneratorData>(settings).pendingRunId, "once");
+    await Promise.all([startDirect(ctx), startDirect(ctx)]);
+    assert.equal(fetch.mock.callCount(), 2);
+    assert.equal(read<GeneratorData>(settings).pendingRunId, null);
+    assert.deepEqual(read<ResultData>(output).run, run);
+});
 
 test("轮询发现渠道拒绝后只提示一次并停止跟踪，不自动重提", async t => {
     Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });

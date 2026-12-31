@@ -18,6 +18,10 @@ function SummaryView({ overview }: { overview: AdminOverview }) {
     const pending = overview.today_unreconciled_count ?? 0;
     const director = overview.today_director_fen;
     const budget = overview.director_daily_budget_fen;
+    const estimates = [
+        overview.today_direct_video_fen != null && `另计直接生成预估 ${formatFen(overview.today_direct_video_fen)}`,
+        director != null && budget != null && `另计免费导演预估 ${formatFen(director)} / ${formatFen(budget)}`,
+    ].filter(Boolean).join("，");
     const alerts = [
         director != null && budget != null && director >= budget && "免费导演今日预算已用尽，已暂停新调用",
         overview.budget_reached && "今日预算已用尽，已暂停接单",
@@ -32,8 +36,7 @@ function SummaryView({ overview }: { overview: AdminOverview }) {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 <StatCard label="今日充值收入" value={formatFen(overview.today_recharge_fen)} />
                 <StatCard label="今日消费" value={formatFen(overview.today_consume_fen)} hint={`今日退款 ${formatFen(overview.today_refund_fen ?? 0)}`} />
-                <StatCard label="模型成本" value={formatFen(overview.today_cost_fen)}
-                    hint={director != null && budget != null ? `另计免费导演预估 ${formatFen(director)} / ${formatFen(budget)}` : undefined} />
+                <StatCard label="模型成本" value={formatFen(overview.today_cost_fen)} hint={estimates} />
                 <StatCard label="视频订单毛利" value={profit == null ? "待核算" : formatFen(profit)} hint={pending ? `${pending} 笔订单待对账` : "按已核对视频订单计算"} />
                 <StatCard label="任务成功率" value={rate} hint="按今日结束的任务统计" />
             </div>

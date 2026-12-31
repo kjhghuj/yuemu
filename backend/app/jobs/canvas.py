@@ -3,7 +3,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.billing.wallets import canvas_movement
@@ -11,6 +11,7 @@ from app.database.models import CanvasRun
 from app.api.errors import ApiError
 from app.jobs import heavy
 from app.jobs.policy import canvas_routes_active, channel_token, lock_catalog, model_cipher
+from app.jobs.queue import video_capacity
 from app.api.canvas_media import object_key, save_output
 from app.providers.relay import Relay
 from app.providers.privacy import private_markers
@@ -171,6 +172,8 @@ def run_canvas(engine, services):
         lock_catalog(db)
         run = db.scalar(select(CanvasRun).where(
             CanvasRun.status.in_(("queued", "waiting")), CanvasRun.available_at <= func.now(),
+            or_(CanvasRun.status == "waiting", CanvasRun.config["yumu"].as_boolean().is_not(True),
+                video_capacity(db, CanvasRun.owner_id)),
         ).order_by(CanvasRun.available_at).with_for_update(skip_locked=True))
         if run is None or not claim_execution(execution, run.id):
             return False
