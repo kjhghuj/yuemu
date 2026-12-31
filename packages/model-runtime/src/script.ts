@@ -60,6 +60,19 @@ function pluginHeaders(extra?: Record<string, string>, hasJsonBody = false): Rec
 
 const secretName = /authorization|api[-_]?key|token|secret|password|cookie|signature|credential|accesskeyid|^key$|^sig$/i;
 
+// 恢复中的视频任务沿用提交时的脚本，也要检查脚本手动附加的鉴权头。
+function checkChannelHeaders(config: ModelExecutionConfig, url: string, headers?: AxiosRequestConfig["headers"]) {
+    const sameOrigin = new URL(url).origin === new URL(config.baseUrl).origin;
+    if (sameOrigin || !config.apiKey) return sameOrigin;
+    for (const [name, value] of Object.entries(headers ?? {})) {
+        if (!secretName.test(name) || typeof value !== "string") continue;
+        if (value === config.apiKey || value.trim().replace(/^Bearer\s+/i, "") === config.apiKey.trim()) {
+            throw new ModelExecutionError("MODEL_AUTH");
+        }
+    }
+    return false;
+}
+
 function kilobytes(bytes: number) {
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
@@ -128,7 +141,7 @@ function createPluginHttp(config: ModelExecutionConfig, host: ScriptHost, option
     const endpoint = (path: string) => /^https?:/i.test(path) ? path : buildModelApiUrl(config.baseUrl, path.startsWith("/") ? path : `/${path}`);
     const run = async (method: "get" | "post", path: string, body: unknown, opts?: PluginHttpOptions) => {
         const url = endpoint(path);
-        const sameOrigin = new URL(url).origin === new URL(config.baseUrl).origin;
+        const sameOrigin = checkChannelHeaders(config, url, opts?.headers);
         const isForm = typeof FormData !== "undefined" && body instanceof FormData;
         const response = await traceRequest({
             method,
@@ -153,12 +166,7 @@ function createPluginHttp(config: ModelExecutionConfig, host: ScriptHost, option
 function createPluginRequest(config: ModelExecutionConfig, host: ScriptHost, options?: RequestOptions) {
     return async (requestConfig: AxiosRequestConfig & { url: string }) => {
         const url = /^https?:/i.test(requestConfig.url) ? requestConfig.url : config.baseUrl.replace(/\/+$/, "") + "/" + requestConfig.url.replace(/^\//, "");
-        // 恢复中的视频任务沿用提交时的脚本，也不能把渠道密钥带到其他站点。
-        if (config.apiKey && new URL(url).origin !== new URL(config.baseUrl).origin &&
-            Object.entries(requestConfig.headers ?? {}).some(([name, value]) =>
-                secretName.test(name) && (value === config.apiKey || value === `Bearer ${config.apiKey}`))) {
-            throw new ModelExecutionError("MODEL_AUTH");
-        }
+        checkChannelHeaders(config, url, requestConfig.headers);
         const response = await traceRequest({ ...requestConfig, responseType: requestConfig.responseType === "blob" ? "arraybuffer" : requestConfig.responseType, url: host.mapUrl(url), signal: options?.signal }, options?.onUpstream);
         if (response.data?.error) throw new axios.AxiosError("Model request failed", undefined, response.config, response.request, response);
         return requestConfig.responseType === "blob" && !(response.data instanceof Blob) ? new Blob([response.data], { type: response.headers["content-type"] as string }) : response.data;
@@ -169,6 +177,7 @@ type ScriptStreamOptions = { url: string; headers?: Record<string, string>; data
 
 async function streamModelEvents(config: ModelExecutionConfig, host: ScriptHost, options: ScriptStreamOptions, onEvent: (event: Record<string, unknown>) => void, { signal, onUpstream }: RequestOptions) {
     const url = /^https?:/i.test(options.url) ? options.url : config.baseUrl.replace(/\/+$/, "") + "/" + options.url.replace(/^\//, "");
+    checkChannelHeaders(config, url, options.headers);
     const headers = { "Content-Type": "application/json", Accept: "text/event-stream", ...options.headers };
     const entry: ModelCallUpstream = { method: "POST", url: traceUrl(host.mapUrl(url)), headers: traceHeaders(headers), body: traceValue(options.data) };
     let response: Response;

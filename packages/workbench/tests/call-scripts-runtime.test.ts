@@ -48,6 +48,8 @@ test("调用脚本只为渠道同源地址自动鉴权，跨源下载不继承�
     assert.deepEqual(requests, ["Bearer fixture-key", "Bearer fixture-key", undefined, undefined]);
     await assert.rejects(run(channel, 'await utils.request({ url: "/v1/download", headers: { "x-api-key": apiKey } });'));
     await assert.rejects(run(channel, `await utils.request({ method: "get", url: "${media}/file", headers: { "x-goog-api-key": apiKey }, responseType: "blob" });`), { code: "MODEL_AUTH" });
+    await assert.rejects(run(channel, `await utils.http.get("${media}/file", { headers: { Authorization: "bearer " + apiKey } });`), { code: "MODEL_AUTH" });
+    await assert.rejects(run(channel, `await utils.stream({ url: "${media}/chat", headers: { "x-api-key": apiKey }, data: {} }, () => {});`), { code: "MODEL_AUTH" });
     assert.equal(requests.length, 5);
 });
 
