@@ -36,7 +36,7 @@ export type GeneratorData = {
     directModel?: string;
     story?: Story | null;
     storyTask?: string | null;
-    directorKind?: "original" | null;
+    directorKind?: "original" | "remix" | null;
     audioId?: string | null;
     soundtrack?: boolean;
     audioStart?: number;

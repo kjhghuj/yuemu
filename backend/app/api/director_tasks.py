@@ -109,9 +109,10 @@ def start(body: Start, db: DatabaseSession, user: CurrentUser, storage: Director
 
 @router.post("/storyboard")
 def storyboard(body: Generation, db: DatabaseSession, user: CurrentUser):
-    if (body.options.get("yumu") is not True or body.options.get("directorKind") != "original"
-            or body.target.page != "canvas" or body.videos):
-        raise ApiError(422, "DIRECTOR_INPUT", "原创导演可使用提示词和图片，请移除参考视频。")
+    kind = body.options.get("directorKind")
+    if (body.options.get("yumu") is not True or body.target.page != "canvas" or kind not in ("original", "remix")
+            or len(body.videos) != int(kind == "remix")):
+        raise ApiError(422, "DIRECTOR_INPUT", "复刻导演需要一条参考视频，原创导演请移除参考视频。")
     check_text(body.prompt, body.options)
     lock_catalog(db)
     video, _ = price_for(body, db, user, drafting=True)

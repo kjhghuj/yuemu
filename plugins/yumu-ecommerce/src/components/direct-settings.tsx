@@ -228,9 +228,16 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
                 {issue && !pending && <p role="alert">{issue}</p>}
                 {!data.directorKind ? <>
                     <Button variant="ghost" type="button" onClick={() => patch({ directorKind: "original" })}><Bot />原创导演</Button>
+                    <Button variant="ghost" type="button" onClick={() => patch({ directorKind: "remix" })}><Bot />复刻导演 · 按目标时长重编</Button>
                     {review && !data.audioId && <Button variant="ghost" type="button" onClick={() => patch({ useDirector: true })}><Bot />原片分段复刻</Button>}
                 </> : <>
-                    <strong>原创导演</strong>
+                    <strong>{data.directorKind === "remix" ? "复刻导演" : "原创导演"}</strong>
+                    {data.directorKind === "remix" && durationMs && data.seconds && durationMs !== data.seconds * 1000 ?
+                        <p>原片 {durationMs / 1000} 秒，成片 {data.seconds} 秒。将重排动作和口播，不保留完整原片音轨，请核对声音方案。</p> : null}
+                    {story?.source_scenes && <details>
+                        <summary className="cursor-pointer">查看原片镜头</summary>
+                        {story.source_scenes.map((s, i) => <p key={i}>{s.start_ms / 1000}～{s.end_ms / 1000} 秒 · {s.summary}</p>)}
+                    </details>}
                     {data.storyTask ? <Button type="button" variant="ghost" onClick={() => setWatch(n => n + 1)}>重新查询导演进度</Button> :
                         <Button type="button" variant="outline" disabled={!model || !data.seconds || !data.brief?.trim() || !!issue}
                             onClick={() => void draft()}>{story ? "按当前要求重新分镜" : "生成分镜"}</Button>}
@@ -249,7 +256,7 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
                     <Button type="button" variant="ghost" onClick={() => patch({ directorKind: null, story: null, storyTask: null })}>
                         {story || data.storyTask ? "放弃分镜并恢复直接生成" : "返回直接生成"}
                     </Button>
-                </>}}
+                </>}
             </fieldset>
         </NodeEditor>
         {error && <p role="alert" className="text-destructive">{error}</p>}

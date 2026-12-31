@@ -59,6 +59,21 @@ test("自动首尾帧保留图序，手选参考不被视频覆盖，上传中�
     assert.match(directMedia(ctx, model).issue, /上传/);
 });
 
+test("复刻导演允许仅视频并保留目标时长，原创导演不能忽略原片", () => {
+    const { nodes } = buildWorkflow({ x: 0, y: 0 });
+    const [video, , settings] = nodes;
+    const ctx = { node: settings, getNode: () => settings, getUpstream: () => [video] } as unknown as CanvasNodeContext;
+    const model = { referenceModes: ["reference"] } as DirectVideoModel;
+    settings.metadata = { yumu: { directorKind: "remix", seconds: 5 } };
+    assert.match(directMedia(ctx, model).issue, /参考视频/);
+    video.metadata = { yumu: { assetId: "clip", durationMs: 15000 } };
+    assert.equal(directMedia(ctx, model).issue, "");
+    assert.equal(directMedia(ctx, model).media.directorKind, "remix");
+    assert.equal(read<GeneratorData>(settings).seconds, 5);
+    settings.metadata = { yumu: { directorKind: "original" } };
+    assert.match(directMedia(ctx, model).issue, /移除参考视频/);
+});
+
 test("独立音频参与全能参考，不能被首帧模式忽略", () => {
     const { nodes } = buildWorkflow({ x: 0, y: 0 });
     const [, pictures, settings] = nodes;

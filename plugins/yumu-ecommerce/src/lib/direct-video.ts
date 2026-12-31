@@ -41,6 +41,7 @@ export function directMedia(ctx: CanvasNodeContext, model?: DirectVideoModel) {
         issue = "请只连接一个商品图片节点和一个参考视频节点，均可留空。";
     else if (clip.uploading || slots.some(i => i.uploading)) issue = "请等待参考素材上传完成。";
     else if (data.directorKind === "original" && videos.length) issue = "原创导演请移除参考视频，或选择复刻。";
+    else if (data.directorKind === "remix" && !videos.length && !clip.error) issue = "请为复刻导演添加参考视频。";
     else if (clip.error) issue = "参考视频不可用，请移除或重新上传。";
     else if (invalid >= 0) issue = "第 " + (invalid + 1) + " 张图片不可用，请移除或重新上传。";
     else if (audioStart < 0 || !Number.isFinite(audioStart)) issue = "请检查音频起点。";

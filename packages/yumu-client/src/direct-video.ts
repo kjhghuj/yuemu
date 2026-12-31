@@ -13,11 +13,12 @@ export type DirectVideoModel = {
 };
 export type Story = {
     preview_id: string;
+    source_scenes?: { start_ms: number; end_ms: number; summary: string }[];
     shots: { start_ms: number; end_ms: number; direction: string }[];
     edited?: boolean;
 };
 export type DirectVideoInput = {
-    directorKind?: "original"; previewId?: string;
+    directorKind?: "original" | "remix"; previewId?: string;
     soundtrack: string | null; audioStart: number; audioLoop: boolean;
     selection: string; images: string[]; videos: string[]; audios: string[]; mode: "frames" | "reference"; notes: string;
     model: DirectVideoModel; prompt: string; seconds: number; resolution: string; ratio: string;
