@@ -97,7 +97,8 @@ def snapshot(run):
     return {"taskId": run.id, "action": run.config["capability"], "model": model_label(run.config["public_id"]),
             "target": run.target, "revision": run.updated_at.isoformat(), "status": state,
             "createdAt": int(run.created_at.timestamp() * 1000), "updatedAt": int(run.updated_at.timestamp() * 1000),
-            "stage": ("generation" if "design" in run.config else "analysis") if product and state == "running" else None,
+            "stage": "soundtrack" if run.config.get("composing") and state in ("paused", "running") else
+                     ("generation" if "design" in run.config else "analysis") if product and state == "running" else None,
             "result": None if product and isinstance(run.result, str) else run.result,
             "message": "成片已过期。" if expired else public_message(run.message), "poll": WorkerSettings().poll_seconds,
             "code": "MODEL_TASK_PAUSED" if state == "paused" else "MODEL_TASK_FAILED"}
@@ -132,10 +133,14 @@ def check_saved_video(database, project, body):
     slots = pictures[0].get("images", []) if pictures else []
     clip = clips[0] if clips else {}
     notes = "，".join(f"<图片{i + 1}> 仅参考{image['purpose']}" for i, image in enumerate(slots) if i and image.get("purpose"))
+    soundtrack = data.get("audioId") if data.get("soundtrack") else None
     if (any(item.get("uploading") or item.get("error") for item in [clip, *slots])
             or body.images != ["asset:" + str(i.get("assetId")) for i in slots]
             or body.videos != (["asset:" + clip["assetId"]] if clip.get("assetId") else [])
-            or body.audios != (["asset:" + data["audioId"]] if data.get("audioId") else [])
+            or body.audios != (["asset:" + data["audioId"]] if data.get("audioId") and not soundtrack else [])
+            or body.options.get("soundtrack") != soundtrack
+            or soundtrack and (body.options.get("audioStart") != data.get("audioStart", 0)
+                               or body.options.get("audioLoop") != data.get("audioLoop", False))
             or body.options.get("imageNotes", "") != notes
             or body.options.get("selection", "auto") != data.get("inputMode", "auto")):
         raise ApiError(409, "MODEL_TASK_CONFLICT", "参考素材或用途已变化，请重新确认。")
@@ -166,8 +171,12 @@ def direct_assets(database, owner, body, config):
     expected = "frames" if actual in ("first", "frames") else "reference"
     if (selection not in ("auto", actual) or mode != expected or actual != "text" and mode not in modes):
         raise ApiError(422, "MODEL_INPUT", "当前模型不支持所选素材组合或用途。")
+    soundtrack = body.options.get("soundtrack")
+    if soundtrack and (not isinstance(soundtrack, str) or body.audios or body.options.get("generateAudio") is not False):
+        raise ApiError(422, "MODEL_INPUT", "成片原声将替换生成音轨，请检查声音方案。")
+    audio = ["asset:" + soundtrack] if soundtrack else body.audios
     keys = {}
-    for kind, values, label in (("image", body.images, "图片"), ("video", body.videos, "视频"), ("audio", body.audios, "音频")):
+    for kind, values, label in (("image", body.images, "图片"), ("video", body.videos, "视频"), ("audio", audio, "音频")):
         for index, key in enumerate(values, 1):
             try:
                 asset_id = UUID(key.removeprefix("asset:"))
@@ -177,7 +186,12 @@ def direct_assets(database, owner, body, config):
             if (key != f"asset:{asset_id}" or not asset or asset.owner_id != owner or asset.kind != kind
                     or asset.status != "ready" or asset.cleaned_at or asset.expires_at <= datetime.now(UTC)):
                 raise ApiError(422, "MODEL_INPUT", f"{label} {index} 不可用、未就绪或已过期，请检查素材。")
-            if kind == "audio" and config["provider"] == "savorheart" and (asset.size > 15_000_000 or asset.duration_ms > 15_000):
+            if kind == "audio" and soundtrack:
+                start = body.options.get("audioStart")
+                if (type(start) not in (int, float) or not 0 <= start * 1000 < asset.duration_ms
+                        or type(body.options.get("audioLoop")) is not bool):
+                    raise ApiError(422, "MODEL_INPUT", "请选择音频范围内的起点和补齐方式。")
+            elif kind == "audio" and config["provider"] == "savorheart" and (asset.size > 15_000_000 or asset.duration_ms > 15_000):
                 raise ApiError(422, "MODEL_INPUT", "当前模型的参考音频不能超过 15 MB 或 15 秒，请更换音频或调整用途。")
             keys[key] = asset.object_key
     return keys
@@ -446,6 +460,16 @@ def video_runs(database: DatabaseSession, user: CurrentUser, response: Response,
             "cover_url": cover, "expires_at": output.expires_at if output else None, "retention_days": OUTPUT_RETENTION.days,
         })
     return rows
+
+
+@router.post("/videos/runs/{task_id}/soundtrack")
+def retry_soundtrack(task_id: UUID, database: DatabaseSession, user: CurrentUser):
+    run = owned(database, user.id, task_id, lock=True)
+    if run.status != "review" or not run.config.get("composing"):
+        raise ApiError(409, "REVIEW_REQUIRED", "当前任务无需恢复合成，请刷新查看。")
+    run.status, run.message, run.available_at = "waiting", None, datetime.now(UTC)
+    database.commit()
+    return snapshot(run)
 
 
 @router.get("/videos/runs/{task_id}/download")

@@ -35,6 +35,9 @@ export type GeneratorData = {
     useDirector?: boolean;
     directModel?: string;
     audioId?: string | null;
+    soundtrack?: boolean;
+    audioStart?: number;
+    audioLoop?: boolean;
     inputMode?: "auto" | "text" | "first" | "frames" | "reference";
     seconds?: number;
     pendingRunId?: string | null;

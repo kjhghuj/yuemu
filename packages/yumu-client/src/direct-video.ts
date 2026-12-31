@@ -12,6 +12,7 @@ export type DirectVideoModel = {
     seconds_by_resolution: Record<string, [number, number]>;
 };
 export type DirectVideoInput = {
+    soundtrack: string | null; audioStart: number; audioLoop: boolean;
     selection: string; images: string[]; videos: string[]; audios: string[]; mode: "frames" | "reference"; notes: string;
     model: DirectVideoModel; prompt: string; seconds: number; resolution: string; ratio: string;
 };
@@ -65,7 +66,9 @@ export async function submitDirectVideo(input: DirectVideoInput, options: Direct
     if (!offer || offer.revision !== model.revision) throw new Error("视频模型或价格已变化，请刷新后重新选择。");
     const video = {
         yumu: true, seconds: String(seconds), size: null, resolution, ratio,
-        mode: input.mode, selection: input.selection, imageNotes: input.notes, generateAudio: true, watermark: false,
+        mode: input.mode, selection: input.selection, imageNotes: input.notes,
+        soundtrack: input.soundtrack, audioStart: input.audioStart, audioLoop: input.audioLoop,
+        generateAudio: !input.soundtrack, watermark: false,
     };
     const task = await models.createVideoTask({
         call: managedCall(offer), prompt: prompt.trim(), options: video,
@@ -74,6 +77,11 @@ export async function submitDirectVideo(input: DirectVideoInput, options: Direct
     }, { ...options, target: target(options) });
     if (!("id" in task) || task.id !== options.taskId) throw new ModelExecutionError("MODEL_TASK_CONFLICT");
     return task.id;
+}
+
+export async function retrySoundtrack(taskId: string) {
+    const { relayRequest } = await import("./api/relays");
+    await relayRequest("/videos/runs/" + encodeURIComponent(taskId) + "/soundtrack", {}, "POST");
 }
 
 export async function readDirectVideo(id: DirectVideoTarget, signal?: AbortSignal): Promise<ModelTask> {

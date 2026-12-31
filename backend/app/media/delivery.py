@@ -187,6 +187,23 @@ def assemble_delivery(
     return DeliveredVideo(destination, info, (*boundaries[:-1], info.duration_ms))
 
 
+def replace_soundtrack(root: Path, params: dict) -> Path:
+    target = root / "mixed.mp4"
+    loop = ["-stream_loop", "-1"] if params["audioLoop"] else []
+    heavy.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-xerror",
+        "-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm", "-i", str(root / "source"),
+        *loop, "-protocol_whitelist", "file", "-format_whitelist", "mov,mp3,wav", "-i", str(root / "audio"),
+        "-map", "0:V:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+        "-af", f"asetpts=N/SR/TB,atrim=start={params['audioStart']},asetpts=N/SR/TB,apad",
+        "-shortest", "-movflags", "+faststart", str(target),
+    ], capture_output=True, check=True)
+    info = validate_encoded_video(target)
+    if not info.has_audio or not info.video_end_ms or not info.audio_end_ms:
+        raise MediaValidationError("未能合成完整音轨。")
+    return target
+
+
 def validate_delivery(path: Path, *, duration_ms: int, ratio: str, resolution: str) -> VideoInfo:
     info = validate_encoded_video(path)
     frames = _frame_at(duration_ms)

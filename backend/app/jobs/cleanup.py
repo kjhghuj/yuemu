@@ -73,6 +73,8 @@ def cleanup(
                         keys = (item.id,)
                     elif isinstance(item, (VideoOutput, DirectVideoOutput)):
                         keys = item.video_key, item.cover_key
+                        if isinstance(item, DirectVideoOutput):
+                            keys += (f"outputs/direct/{item.id}/source",)
                     else:
                         keys = (item.object_key,)
                     if details is not None:

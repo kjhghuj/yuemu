@@ -15,6 +15,7 @@ from app.jobs.policy import canvas_routes_active, channel_token, lock_catalog, m
 from app.jobs.publication import OUTPUT_RETENTION, store_direct_video
 from app.jobs.queue import video_capacity
 from app.media.intake import MIB
+from app.media.delivery import replace_soundtrack
 from app.api.canvas_media import object_key, save_output
 from app.providers.relay import Relay
 from app.providers.privacy import private_markers
@@ -82,6 +83,14 @@ class KeyChanged(Exception):
 def execute(run, services, token, confirm_submission):
     cfg = run.config["analysis"] if analyzing(run) else run.config
     inputs = run.payload
+    if cfg.get("composing"):
+        with heavy.slot(heavy.PRIORITY_PAID), TemporaryDirectory(prefix="yumu-soundtrack-") as folder:
+            root = Path(folder)
+            params = inputs["options"]
+            services.storage.download_object(f"outputs/direct/{run.id}/source", root / "source", None)
+            services.storage.download_object(cfg["asset_keys"]["asset:" + params["soundtrack"]], root / "audio", None)
+            path = replace_soundtrack(root, params)
+            return store_direct_video(services.storage, run.id, path)
     key = model_cipher().decrypt(token).decode()
     relay = Relay(services.client, key, cfg)
     kind = cfg["capability"]
@@ -165,6 +174,9 @@ def execute(run, services, token, confirm_submission):
             with relay.download(outputs[0]) as response, path.open("wb") as file:
                 for chunk in response.iter_bytes(chunk_size=MIB):
                     file.write(chunk)
+            if params.get("soundtrack"):
+                storage.store_verified(f"outputs/direct/{run.id}/source", path, "application/octet-stream")
+                return "soundtrack"
             return store_direct_video(storage, run.id, path)
     results = []
     for item in outputs:
@@ -199,7 +211,7 @@ def run_canvas(engine, services):
             db.commit()
             return True
         try:
-            token = channel_token(db, cfg["group"], cfg["endpoint"])
+            token = None if cfg.get("composing") else channel_token(db, cfg["group"], cfg["endpoint"])
         except ApiError as error:
             if run.status == "queued" and "analysis" in run.config:
                 run.status, run.message = "failed", "作图配置已变更，未提交画图，已全额解冻。"
@@ -247,7 +259,12 @@ def run_canvas(engine, services):
                 row.upstream_id = upstream
                 db.commit()
             return True
-        if analysis and status == "completed":
+        if row.config.get("composing") and status == "review":
+            message = "视频已生成，原声合成或发布失败。可仅重试合成，无需重新生成。"
+        if row.config.get("yumu") and result == "soundtrack":
+            row.config = {**row.config, "composing": True}
+            status, result = "waiting", None
+        elif analysis and status == "completed":
             # 导演稿只写入内部配置。沿用原任务号和冻结金额，下一次领取时直接画图。
             row.config = {**row.config, "design": result}
             status, result = "queued", None

@@ -2,7 +2,7 @@ import { Download, Play, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import type { ModelTask } from "@infinite-canvas/shared/model-http";
-import { waitDirectVideo } from "@infinite-canvas/yumu-client";
+import { retrySoundtrack, waitDirectVideo } from "@infinite-canvas/yumu-client";
 import { downloadOutput, useOutputUrl } from "../lib/outputs";
 import { errorMessage, type VideoRun } from "../lib/node-data";
 import { Spinner } from "./asset-picker";
@@ -37,6 +37,13 @@ export function DirectPreview({ run }: { run: VideoRun }) {
                     try { await downloadOutput(run); } catch (e) { setError(errorMessage(e)); } finally { setDownloading(false); }
                 }}><Download />下载成片</Button>
             </>}
+        {task?.status === "paused" && task.stage === "soundtrack" && <Button variant="ghost" onClick={async () => {
+            try {
+                await retrySoundtrack(taskId);
+                setRefresh(n => n + 1);
+                window.dispatchEvent(new Event("yumu:jobs-changed"));
+            } catch (e) { setError(errorMessage(e)); }
+        }}>仅重试原声合成</Button>}
         {(error || url === null || task?.status === "paused") && <Button variant="ghost" onClick={() => setRefresh(n => n + 1)}><RefreshCw />重新查询</Button>}
     </div>;
 }

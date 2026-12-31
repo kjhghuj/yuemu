@@ -25,6 +25,7 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
     const [error, setError] = useState("");
     const pending = !!data.pendingRunId;
     const audio = useAsset(data.audioId);
+    const [audition, setAudition] = useState(false);
     const player = useRef<HTMLAudioElement>(null);
     useEffect(() => {
         const element = player.current;
@@ -33,6 +34,20 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
         observer.observe(element);
         return () => { observer.disconnect(); element.pause(); };
     }, [audio?.url]);
+    useEffect(() => {
+        const element = player.current;
+        if (!audition || !element || !data.seconds || !data.soundtrack) return;
+        element.currentTime = data.audioStart ?? 0;
+        element.loop = !!data.audioLoop;
+        const stop = () => setAudition(false);
+        const timer = window.setTimeout(stop, data.seconds * 1000);
+        void element.play().catch(stop);
+        return () => {
+            window.clearTimeout(timer);
+            element.pause();
+            element.loop = false;
+        };
+    }, [audition, data.seconds, data.audioStart, data.audioLoop, data.soundtrack, audio?.url]);
     const audioInput = useRef<HTMLInputElement>(null);
     const audioIssue = data.audioId && audio?.status !== "ready" ?
         audio === null ? "音频不存在或已过期，请重新选择。" : audio?.reject_reason || audio?.failure_reason || "音频正在读取或校验中。" : "";
@@ -61,7 +76,8 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
     const range = model?.seconds_by_resolution[resolution] ?? model?.seconds;
     const price = model?.prices[model.unit === "call" ? "call" : resolution];
     const { selection, media, durationMs, issue: mediaIssue } = directMedia(ctx, model);
-    const issue = audioIssue || directIssue(ctx) || mediaIssue || (!model ? models && "暂无可用视频模型，请检查模型配置或重新选择。" :
+    const startInvalid = data.soundtrack && audio?.duration_ms && (data.audioStart ?? 0) * 1000 >= audio.duration_ms;
+    const issue = (startInvalid ? "音频起点须早于音频结束时间。" : "") || audioIssue || directIssue(ctx) || mediaIssue || (!model ? models && "暂无可用视频模型，请检查模型配置或重新选择。" :
         !model.resolutions.includes(resolution) || !model.ratios.includes(ratio) ? "请选择模型支持的分辨率和比例。" :
         data.seconds != null ? durationIssue(model, resolution, data.seconds) : "");
     async function generate() {
@@ -111,13 +127,35 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
                     </label>
                 </div>
                 <div className="grid min-w-0 gap-1.5">
-                    <span>音频参考（可选）</span>
+                    <span>音频（可选）</span>
                     {data.audioId ? <>
                         <div className="flex items-center justify-between gap-2">
                             <span className="truncate">{audio?.filename}</span>
-                            <Button type="button" variant="ghost" size="sm" onClick={() => patch({ audioId: null })}>移除音频</Button>
+                            <Button type="button" variant="ghost" size="sm" onClick={() => patch({ audioId: null, soundtrack: false, audioLoop: false, audioStart: 0 })}>移除音频</Button>
                         </div>
-                        {audio?.url && <audio ref={player} controls className="w-full" src={audio.url} />}
+                        <label className="grid gap-1">音频用途
+                            <select style={style} value={data.soundtrack ? "replace" : "reference"}
+                                onChange={e => { setAudition(false); patch({ soundtrack: e.target.value === "replace" }); }}>
+                                <option value="reference">音频参考 · 交给视频模型</option>
+                                <option value="replace">成片原声 · 替换生成音轨</option>
+                            </select>
+                        </label>
+                        {audio?.url && <audio ref={player} controls={!audition} className="w-full" src={audio.url} onPause={() => {
+                            if (audition && !player.current?.ended) setAudition(false);
+                        }} />}
+                        {data.soundtrack && <>
+                            <label>起点（秒）
+                                <Input type="number" min={0} step="any" value={data.audioStart ?? 0}
+                                    onChange={e => { setAudition(false); patch({ audioStart: Number(e.target.value) }); }} />
+                            </label>
+                            <label className="flex items-center gap-2">
+                                <input type="checkbox" checked={!!data.audioLoop} onChange={e => patch({ audioLoop: e.target.checked })} />
+                                不足时从头循环，关闭则补静音
+                            </label>
+                            <Button type="button" variant="ghost" disabled={!audio?.url || !data.seconds || !!startInvalid}
+                                onClick={() => setAudition(!audition)}>{audition ? "停止试听" : "按成片时长试听"}</Button>
+                            <span>仅保留所选录音，模型生成的口播和配乐会被替换。</span>
+                        </>}
                     </> : <div className="flex flex-wrap gap-1">
                         <input type="file" hidden ref={audioInput} accept="audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a" onChange={async e => {
                             const file = e.target.files?.[0];

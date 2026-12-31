@@ -65,6 +65,13 @@ test("独立音频参与全能参考，不能被首帧模式忽略", () => {
     assert.deepEqual(directMedia(ctx, model).media.audios, ["sound"]);
     settings.metadata = { yumu: { audioId: "sound", inputMode: "first" } };
     assert.match(directMedia(ctx, model).issue, /音频参考/);
+    settings.metadata = { yumu: { audioId: "sound", soundtrack: true, audioStart: 3, audioLoop: true } };
+    const original = directMedia(ctx, model);
+    assert.equal(original.selection, "first");
+    assert.deepEqual(original.media.audios, []);
+    assert.equal(original.media.audioStart, 3);
+    assert.equal(original.media.soundtrack, "sound");
+    assert.equal(original.media.audioLoop, true);
 });
 
 test("直接生成丢失回执时仅核实原编号，断网保留状态，连续点击只写入一个结果", async t => {

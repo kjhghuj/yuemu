@@ -23,7 +23,10 @@ export function directMedia(ctx: CanvasNodeContext, model?: DirectVideoModel) {
     const clip = read<ReferenceVideoData>(clips[0]);
     const images = slots.map(i => i.assetId ?? "");
     const videos = clip.assetId ? [clip.assetId] : [];
-    const audios = data.audioId ? [data.audioId] : [];
+    const soundtrack = data.audioId && data.soundtrack ? data.audioId : null;
+    const audioStart = soundtrack ? data.audioStart ?? 0 : 0;
+    const audioLoop = !!soundtrack && !!data.audioLoop;
+    const audios = data.audioId && !soundtrack ? [data.audioId] : [];
     const automatic = audios.length ? "reference" : !videos.length && !images.length ? "text" :
         !videos.length && images.length <= 2 && model?.referenceModes.includes("frames") ?
             images.length === 1 ? "first" : "frames" : "reference";
@@ -37,6 +40,7 @@ export function directMedia(ctx: CanvasNodeContext, model?: DirectVideoModel) {
     else if (clip.uploading || slots.some(i => i.uploading)) issue = "请等待参考素材上传完成。";
     else if (clip.error) issue = "参考视频不可用，请移除或重新上传。";
     else if (invalid >= 0) issue = "第 " + (invalid + 1) + " 张图片不可用，请移除或重新上传。";
+    else if (audioStart < 0 || !Number.isFinite(audioStart)) issue = "请检查音频起点。";
     else if (audios.length && selection !== "reference") issue = "音频参考需要全能参考模式。";
     else if (audios.length && model && !model.referenceModes.includes("audio")) issue = "当前模型不支持音频参考，请更换模型或移除音频。";
     else if (selection === "text" && (images.length || videos.length)) issue = "已接入素材，请切换模式或移除素材。";
@@ -44,7 +48,7 @@ export function directMedia(ctx: CanvasNodeContext, model?: DirectVideoModel) {
         issue = selection === "first" ? "首帧模式只接受一张图片。" : "首尾帧模式需要按顺序提供两张图片，不接入视频。";
     else if (selection === "reference" && !images.length && !videos.length) issue = "请添加参考素材或切换到自动模式。";
     else if (model && selection !== "text" && !model.referenceModes.includes(mode)) issue = "当前模型不支持所选素材用途，请调整模式或更换模型。";
-    return { issue, selection, durationMs: clip.durationMs, media: { selection: data.inputMode ?? "auto", images, videos, audios, mode, notes: imageNotes(slots) } };
+    return { issue, selection, durationMs: clip.durationMs, media: { selection: data.inputMode ?? "auto", images, videos, audios, soundtrack, audioStart, audioLoop, mode, notes: imageNotes(slots) } };
 }
 
 export function durationIssue(model: DirectVideoModel, resolution: string, seconds?: number) {

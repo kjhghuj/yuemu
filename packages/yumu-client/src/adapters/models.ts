@@ -100,8 +100,8 @@ async function submit(action: ModelTask["action"], call: ModelCall, input: Recor
     };
     const { total: confirmed, pricing } = await relayRequest<{ total: number; pricing: {base:number; saving:number} }>("/canvas-runs/quote", request, "POST", options.signal);
     const studio = options.target.page === "image";
-    const video = action === "video" ? input.options as VideoModelRequest["options"] & { yumu?: boolean } : undefined;
-    const description = development ? "开发环境不扣平台余额，调用模型仍可能产生费用。" : "确认后将按本次报价提交任务。";
+    const video = action === "video" ? input.options as VideoModelRequest["options"] & { yumu?: boolean; soundtrack?: string } : undefined;
+    const description = (video?.soundtrack ? "成片原声将替换生成音轨。" : "") + (development ? "开发环境不扣平台余额，调用模型仍可能产生费用。" : "确认后将按本次报价提交任务。");
     const accepted = await confirmAction({
         title: studio ? "生成商品图"
             : { text: "生成文本", image: "生成图片", audio: "生成音频", video: "生成视频" }[action],
