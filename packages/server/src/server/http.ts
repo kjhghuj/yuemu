@@ -19,11 +19,13 @@ import { logger } from "../utils/logger.js";
 import { createCanvasMcpServer } from "./mcp.js";
 import { canvasToolError } from "@infinite-canvas/shared/canvas/tools/errors";
 
+const localHosts = ["127.0.0.1", "localhost", "[::1]"];
+
 export function createCanvasHttpApp(config: ServerConfig, session: CanvasSession, options?: { storage: FsStorage; tasks?: ModelTasks; web?: RequestHandler; plugins?: PluginManager }) {
     const app = express();
     app.disable("x-powered-by");
     app.use((req, res, next) => {
-        if (!["127.0.0.1", "localhost", "[::1]"].includes(req.hostname)) return void res.sendStatus(403);
+        if (!localHosts.includes(req.hostname)) return void res.sendStatus(403);
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");
         next();
@@ -99,11 +101,18 @@ export function createCanvasHttpApp(config: ServerConfig, session: CanvasSession
 export function mountEventSockets(http: Server, session: CanvasSession, storage: FsStorage) {
     const sockets = new WebSocketServer({ noServer: true });
     http.on("upgrade", (req, socket, head) => {
-        const url = new URL(req.url!, "http://127.0.0.1");
-        if (url.pathname !== "/events" && url.pathname !== "/api/storage/events") return;
+        const origin = `http://${req.headers.host}`;
+        if (!req.url || !URL.canParse(req.url, origin)) return void socket.destroy();
+        const url = new URL(req.url, origin);
+        if (url.pathname !== "/events" && url.pathname !== "/api/storage/events") {
+            // 开发模式下 Vite 热更新与事件推送共用 HTTP 服务。
+            if (http.listenerCount("upgrade") === 1) socket.destroy();
+            return;
+        }
         // WebSocket 不受浏览器跨域限制，必须只接受本机地址和同源页面。
-        if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(`http://${req.headers.host}`).hostname) || req.headers.origin !== `http://${req.headers.host}`) return void socket.destroy();
+        if (!localHosts.includes(url.hostname) || url.origin !== origin || req.headers.origin !== origin) return void socket.destroy();
         sockets.handleUpgrade(req, socket, head, (client) => {
+            client.on("error", () => client.terminate());
             if (url.pathname === "/api/storage/events") return watchStorage(client, storage);
             const clientId = url.searchParams.get("clientId");
             if (!clientId) return void client.close(1008);
