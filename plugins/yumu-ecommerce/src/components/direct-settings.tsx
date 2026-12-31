@@ -5,7 +5,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
-import { api, startStory, reviseStory, type Story, directVideoModels, formatFen, useAuthStore, type DirectVideoModel } from "@infinite-canvas/yumu-client";
+import { api, ApiError, mockMode, startStory, reviseStory, type Story, directVideoModels, formatFen, useAuthStore, type DirectVideoModel } from "@infinite-canvas/yumu-client";
 import { directIssue, directMedia, durationIssue, startDirect } from "../lib/direct-video";
 import { errorMessage, read, save, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
@@ -82,39 +82,57 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
         data.seconds != null ? durationIssue(model, resolution, data.seconds) : "");
     const story = data.story;
     const [watch, setWatch] = useState(0);
+    const [sending, setSending] = useState(false);
+    const [uncertain, setUncertain] = useState<{ id: string; version: number }>();
     useEffect(() => {
         const id = data.storyTask;
-        if (!id) return;
+        if (!id || sending) return;
+        setUncertain(undefined);
         const controller = new AbortController();
         const signal = controller.signal;
         const follow = async () => {
             let result: Story | undefined;
             let problem = "";
+            let reviewVersion = 0;
             await api.watchAnalysis(id, task => {
-                if (task.status === "completed") result = task.result as unknown as Story;
+                if (task.status === "review") reviewVersion = task.version;
+                if (task.status === "completed" && task.result && "shots" in task.result) result = task.result as unknown as Story;
                 else if (task.status === "failed" || task.status === "review") problem = task.message || "分镜未完成，请核对。";
             }, signal);
             if (signal.aborted || read<GeneratorData>(ctx.getNode(ctx.node.id)).storyTask !== id) return;
+            if (reviewVersion) {
+                setUncertain({ id, version: reviewVersion });
+                setError(problem);
+                return;
+            }
             if (!result && !problem) throw new Error("导演连接已断开，请重新查询。");
             await save<GeneratorData>(ctx, { storyTask: null, ...(result ? { story: result } : {}) }, signal);
             setError(problem);
         };
         void follow().catch(e => { if (!signal.aborted) setError(errorMessage(e)); });
         return () => controller.abort();
-    }, [data.storyTask, watch, ctx.node.id]);
+    }, [data.storyTask, watch, ctx.node.id, sending]);
     async function draft() {
         if (!model || !data.seconds || !data.brief || !resolution || !ratio) return;
+        if (mockMode) return setError("演示模式无法调用导演。");
         setBusy(true);
+        setSending(true);
         setError("");
+        const taskId = crypto.randomUUID();
+        const canvas = ctx.plugin.canvas();
         try {
-            const taskId = crypto.randomUUID();
-            const canvas = ctx.plugin.canvas();
+            await save<GeneratorData>(ctx, { storyTask: taskId });
+            await canvas.flush();
             const submission = await startStory({ ...media, previewId: undefined, model, prompt: data.brief, seconds: data.seconds, resolution, ratio },
                 { projectId: ctx.getSnapshot().projectId, nodeId: ctx.node.id, taskId }, canvas.signal);
-            await save<GeneratorData>(ctx, { storyTask: submission.id });
-            await canvas.flush();
-        } catch (e) { setError(errorMessage(e)); }
-        finally { setBusy(false); }
+            if (submission.id !== taskId) {
+                await save<GeneratorData>(ctx, { storyTask: submission.id });
+                await canvas.flush();
+            }
+        } catch (e) {
+            if (e instanceof ApiError && e.status < 500 && !canvas.signal.aborted) patch({ storyTask: null });
+            setError(errorMessage(e));
+        } finally { setBusy(false); setSending(false); }
     }
     async function generate() {
         setBusy(true);
@@ -241,6 +259,15 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
                     {data.storyTask ? <Button type="button" variant="ghost" onClick={() => setWatch(n => n + 1)}>重新查询导演进度</Button> :
                         <Button type="button" variant="outline" disabled={!model || !data.seconds || !data.brief?.trim() || !!issue}
                             onClick={() => void draft()}>{story ? "按当前要求重新分镜" : "生成分镜"}</Button>}
+                    {uncertain && uncertain.id === data.storyTask && <Button type="button" variant="outline" onClick={async () => {
+                        setBusy(true);
+                        try {
+                            await api.resumeAnalysis(uncertain.id, uncertain.version);
+                            setError("");
+                            setWatch(n => n + 1);
+                        } catch (e) { setError(errorMessage(e)); }
+                        finally { setBusy(false); }
+                    }}>回执不明，确认消耗导演额度重做</Button>}
                     {story?.shots.map((shot, i) => <label key={i} className="grid gap-1">
                         镜头 {i + 1} · {shot.start_ms / 1000}～{shot.end_ms / 1000} 秒
                         <Textarea value={shot.direction} disabled={!!data.storyTask} onChange={e => patch({ story: {

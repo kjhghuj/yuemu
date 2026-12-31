@@ -52,7 +52,8 @@ def owned(owner):
 
 def snapshot(task):
     return {
-        "id": task.id, "node_id": task.node_id, "request": public_routes(task.inputs["request"]),
+        "id": task.id, "node_id": task.node_id,
+        "request": {} if task.inputs.get("storyboard") else public_routes(task.inputs["request"]),
         "source": public_routes(task.inputs["source"]),
         "single_pass": task.config.get("single_pass", False),
         "status": task.status, "stage": task.stage, "version": task.version, "parts": task.parts,
@@ -115,6 +116,10 @@ def storyboard(body: Generation, db: DatabaseSession, user: CurrentUser):
         raise ApiError(422, "DIRECTOR_INPUT", "复刻导演需要一条参考视频，原创导演请移除参考视频。")
     check_text(body.prompt, body.options)
     lock_catalog(db)
+    if not db.scalar(select(Project.id).where(
+        Project.id == body.target.projectId, Project.owner_id == user.id,
+    ).with_for_update()):
+        raise ApiError(404, "PROJECT_NOT_FOUND", "画布不存在或已删除。")
     video, _ = price_for(body, db, user, drafting=True)
     inputs = {"request": story_inputs(body, video), "source": {}, "storyboard": True,
               "assets": [key.removeprefix("asset:") for key in video["asset_keys"]]}
@@ -136,10 +141,11 @@ def storyboard(body: Generation, db: DatabaseSession, user: CurrentUser):
     apply_model_channel(config, "glm", models["glm"])
     config.pop("keys")
     reserve_request(db, user.id, config)
-    task = DirectorTask(id=body.taskId, project_id=body.target.projectId, node_id=body.target.nodeId,
-                        inputs=inputs, config=config)
-    db.add(task)
-    db.flush()
+    task = db.scalar(insert(DirectorTask).values(
+        id=body.taskId, project_id=body.target.projectId, node_id=body.target.nodeId, inputs=inputs, config=config,
+    ).on_conflict_do_nothing().returning(DirectorTask))
+    if not task:
+        raise ApiError(409, "TASK_CONFLICT", "分析编号已使用，请核对原任务。")
     result = snapshot(task)
     db.commit()
     return result
