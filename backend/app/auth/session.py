@@ -29,19 +29,19 @@ def supplied_digest(credentials: SessionCredentials) -> str | None:
 SessionDigest = Annotated[str | None, Depends(supplied_digest)]
 
 
+def session_user(digest: str | None):
+    return select(User).join(UserSession, UserSession.user_id == User.id).where(
+        UserSession.token_digest == digest,
+        UserSession.expires_at > func.now(),
+        User.is_disabled.is_(False),
+    )
+
+
 def get_current_user(database: DatabaseSession, digest: SessionDigest, request: Request) -> User:
     if DEVELOPMENT:
         return database.get(User, request.app.state.developer)
     if digest is not None:
-        user = database.scalar(
-            select(User)
-            .join(UserSession, UserSession.user_id == User.id)
-            .where(
-                UserSession.token_digest == digest,
-                UserSession.expires_at > func.now(),
-                User.is_disabled.is_(False),
-            )
-        )
+        user = database.scalar(session_user(digest))
         if user is not None:
             return user
     raise ApiError(401, "AUTH_REQUIRED", "请重新登录。", headers={"WWW-Authenticate": "Bearer"})

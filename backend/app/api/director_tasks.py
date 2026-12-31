@@ -15,9 +15,10 @@ from app.api.canvas_runs import Generation, price_for, story_inputs
 from app.api.director import DirectorStorage
 from app.api.errors import ApiError
 from app.api.videos import VideoQuoteInput
-from app.auth.session import CurrentUser
+from app.auth.session import CurrentUser, SessionDigest, session_user
 from app.billing.generation import generation_inputs
-from app.database.models import DirectorPreview, DirectorTask, Project
+from app.config import DEVELOPMENT
+from app.database.models import DirectorPreview, DirectorTask, Project, User
 from app.database.session import DatabaseSession
 from app.director.limits import DIRECTOR_BODY_BYTES, check_text, reserve_request
 from app.director.outline import single_pass_allowed
@@ -195,12 +196,15 @@ def resume(task_id: UUID, version: int, db: DatabaseSession, user: CurrentUser):
 
 
 @router.get("/{task_id}/events")
-def events(task_id: UUID, request: Request, db: DatabaseSession, user: CurrentUser):
+def events(task_id: UUID, request: Request, db: DatabaseSession, user: CurrentUser, digest: SessionDigest):
     owner = user.id
     query = owned(owner).where(DirectorTask.id == task_id)
     if db.scalar(query) is None:
         raise ApiError(404, "TASK_MISSING", "找不到分析任务。")
     db.commit()
+    # 订阅可能比登录会话更长，每次读取快照时一并核对建立连接的会话。
+    if not DEVELOPMENT:
+        query = query.where(session_user(digest).where(User.id == owner).exists())
     engine = request.app.state.database
     poll = WorkerSettings().poll_seconds
 
