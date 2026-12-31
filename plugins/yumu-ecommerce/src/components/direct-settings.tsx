@@ -5,7 +5,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
-import { directVideoModels, formatFen, useAuthStore, type DirectVideoModel } from "@infinite-canvas/yumu-client";
+import { api, startStory, reviseStory, type Story, directVideoModels, formatFen, useAuthStore, type DirectVideoModel } from "@infinite-canvas/yumu-client";
 import { directIssue, directMedia, durationIssue, startDirect } from "../lib/direct-video";
 import { errorMessage, read, save, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
@@ -80,6 +80,42 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
     const issue = (startInvalid ? "音频起点须早于音频结束时间。" : "") || audioIssue || directIssue(ctx) || mediaIssue || (!model ? models && "暂无可用视频模型，请检查模型配置或重新选择。" :
         !model.resolutions.includes(resolution) || !model.ratios.includes(ratio) ? "请选择模型支持的分辨率和比例。" :
         data.seconds != null ? durationIssue(model, resolution, data.seconds) : "");
+    const story = data.story;
+    const [watch, setWatch] = useState(0);
+    useEffect(() => {
+        const id = data.storyTask;
+        if (!id) return;
+        const controller = new AbortController();
+        const signal = controller.signal;
+        const follow = async () => {
+            let result: Story | undefined;
+            let problem = "";
+            await api.watchAnalysis(id, task => {
+                if (task.status === "completed") result = task.result as unknown as Story;
+                else if (task.status === "failed" || task.status === "review") problem = task.message || "分镜未完成，请核对。";
+            }, signal);
+            if (signal.aborted || read<GeneratorData>(ctx.getNode(ctx.node.id)).storyTask !== id) return;
+            if (!result && !problem) throw new Error("导演连接已断开，请重新查询。");
+            await save<GeneratorData>(ctx, { storyTask: null, ...(result ? { story: result } : {}) }, signal);
+            setError(problem);
+        };
+        void follow().catch(e => { if (!signal.aborted) setError(errorMessage(e)); });
+        return () => controller.abort();
+    }, [data.storyTask, watch, ctx.node.id]);
+    async function draft() {
+        if (!model || !data.seconds || !data.brief || !resolution || !ratio) return;
+        setBusy(true);
+        setError("");
+        try {
+            const taskId = crypto.randomUUID();
+            const canvas = ctx.plugin.canvas();
+            const submission = await startStory({ ...media, previewId: undefined, model, prompt: data.brief, seconds: data.seconds, resolution, ratio },
+                { projectId: ctx.getSnapshot().projectId, nodeId: ctx.node.id, taskId }, canvas.signal);
+            await save<GeneratorData>(ctx, { storyTask: submission.id });
+            await canvas.flush();
+        } catch (e) { setError(errorMessage(e)); }
+        finally { setBusy(false); }
+    }
     async function generate() {
         setBusy(true);
         setError("");
@@ -91,8 +127,8 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
     }
     const style = { background: ctx.theme.node.panel, color: ctx.theme.node.text, borderColor: ctx.theme.node.stroke };
     const action = <Button type="button" className={`w-full shrink-0 ${primaryAction}`}
-        disabled={busy || (!pending && (!model || !data.brief?.trim() || !data.seconds || !!issue || price == null))}
-        onClick={() => void generate()}><Video />{busy ? "正在核对…" : pending ? "核对上次提交" : "生成视频"}</Button>;
+        disabled={busy || (!pending && (!model || !data.brief?.trim() || !data.seconds || (data.directorKind && !story) || !!issue || price == null))}
+        onClick={() => void generate()}><Video />{busy ? "正在核对…" : pending ? "核对上次提交" : story ? "按定稿生成视频" : "生成视频"}</Button>;
     return <NodeFrame ctx={ctx} icon={<Video className="size-4" />} label="创作设置">
         <NodeEditor theme={ctx.theme} title="创作设置" locked={busy}>
             <fieldset className="thin-scrollbar grid min-h-0 min-w-0 content-start gap-3 overflow-y-auto overscroll-contain [&_select]:min-w-0 [&_select]:rounded-md [&_select]:border [&_select]:px-2 [&_select]:py-2"
@@ -190,8 +226,30 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
                 </Button>}
                 {price != null && <span className="text-muted-foreground">单价 {formatFen(price)} / {model?.unit === "second" ? "秒" : "次"} · 确认前查看本次报价</span>}
                 {issue && !pending && <p role="alert">{issue}</p>}
-                {review && data.audioId && <p>当前导演流程不支持独立音频，移除音频后可使用。</p>}
-                {review && !data.audioId && <Button variant="ghost" type="button" onClick={() => patch({ useDirector: true })}><Bot />使用 AI 导演</Button>}
+                {!data.directorKind ? <>
+                    <Button variant="ghost" type="button" onClick={() => patch({ directorKind: "original" })}><Bot />原创导演</Button>
+                    {review && !data.audioId && <Button variant="ghost" type="button" onClick={() => patch({ useDirector: true })}><Bot />原片分段复刻</Button>}
+                </> : <>
+                    <strong>原创导演</strong>
+                    {data.storyTask ? <Button type="button" variant="ghost" onClick={() => setWatch(n => n + 1)}>重新查询导演进度</Button> :
+                        <Button type="button" variant="outline" disabled={!model || !data.seconds || !data.brief?.trim() || !!issue}
+                            onClick={() => void draft()}>{story ? "按当前要求重新分镜" : "生成分镜"}</Button>}
+                    {story?.shots.map((shot, i) => <label key={i} className="grid gap-1">
+                        镜头 {i + 1} · {shot.start_ms / 1000}～{shot.end_ms / 1000} 秒
+                        <Textarea value={shot.direction} disabled={!!data.storyTask} onChange={e => patch({ story: {
+                            ...story, edited: true, shots: story.shots.map((row, j) => j === i ? { ...row, direction: e.target.value } : row),
+                        } })} />
+                    </label>)}
+                    {story?.edited && <Button type="button" variant="outline" onClick={async () => {
+                        setBusy(true);
+                        try { patch({ story: await reviseStory(story, ctx.plugin.canvas().signal) }); }
+                        catch (e) { setError(errorMessage(e)); }
+                        finally { setBusy(false); }
+                    }}>确认修改并更新预览</Button>}
+                    <Button type="button" variant="ghost" onClick={() => patch({ directorKind: null, story: null, storyTask: null })}>
+                        {story || data.storyTask ? "放弃分镜并恢复直接生成" : "返回直接生成"}
+                    </Button>
+                </>}}
             </fieldset>
         </NodeEditor>
         {error && <p role="alert" className="text-destructive">{error}</p>}

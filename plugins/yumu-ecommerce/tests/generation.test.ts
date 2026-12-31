@@ -29,6 +29,11 @@ test("直接生成按分辨率校验时长，已有导演稿或待核查订单�
         getUpstream: () => nodes.slice(0, 2), getConnections: () => connections,
     } as unknown as CanvasNodeContext;
     assert.equal(directIssue(ctx), "");
+    settings.metadata = { yumu: { directorKind: "original", storyTask: "task" } };
+    assert.match(directIssue(ctx), /分镜/);
+    settings.metadata = { yumu: { directorKind: "original", story: { edited: true } } };
+    assert.match(directIssue(ctx), /确认/);
+    settings.metadata = {};
     for (const yumu of [{ director: { edits: ["待确认"] } }, { pendingKey: "key" }, { analysisId: "analysis" }]) {
         review.metadata = { yumu };
         assert.match(directIssue(ctx), /导演/);

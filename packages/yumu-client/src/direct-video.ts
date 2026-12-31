@@ -11,7 +11,13 @@ export type DirectVideoModel = {
     seconds: [number, number] | null;
     seconds_by_resolution: Record<string, [number, number]>;
 };
+export type Story = {
+    preview_id: string;
+    shots: { start_ms: number; end_ms: number; direction: string }[];
+    edited?: boolean;
+};
 export type DirectVideoInput = {
+    directorKind?: "original"; previewId?: string;
     soundtrack: string | null; audioStart: number; audioLoop: boolean;
     selection: string; images: string[]; videos: string[]; audios: string[]; mode: "frames" | "reference"; notes: string;
     model: DirectVideoModel; prompt: string; seconds: number; resolution: string; ratio: string;
@@ -49,8 +55,36 @@ export async function directVideoModels(): Promise<DirectVideoModel[]> {
     return rows;
 }
 
+function videoOptions(input: DirectVideoInput) {
+    const { seconds, resolution, ratio } = input;
+    return {
+        yumu: true, directorKind: input.directorKind, previewId: input.previewId, seconds: String(seconds), size: null, resolution, ratio,
+        mode: input.mode, selection: input.selection, imageNotes: input.notes,
+        soundtrack: input.soundtrack, audioStart: input.audioStart, audioLoop: input.audioLoop,
+        generateAudio: !input.soundtrack, watermark: false,
+    };
+}
+
+export async function startStory(input: DirectVideoInput, run: DirectVideoTarget, signal: AbortSignal) {
+    if (mockMode) throw new Error("演示模式无法调用导演。");
+    const { relayRequest } = await import("./api/relays");
+    const [group, model] = JSON.parse(input.model.value);
+    const key = (id: string) => "asset:" + id;
+    return relayRequest<{ id: string }>("/videos/director/tasks/storyboard", {
+        taskId: run.taskId, target: target(run), group, model, revision: input.model.revision,
+        action: "video", prompt: input.prompt.trim(), options: videoOptions(input),
+        images: input.images.map(key), videos: input.videos.map(key), audios: input.audios.map(key),
+    }, "POST", signal);
+}
+
+export async function reviseStory(story: Story, signal: AbortSignal) {
+    const { relayRequest } = await import("./api/relays");
+    return relayRequest<Story>("/videos/director/tasks/storyboard/" + encodeURIComponent(story.preview_id) + "/revision",
+        story.shots.map(s => s.direction), "POST", signal);
+}
+
 export async function submitDirectVideo(input: DirectVideoInput, options: DirectVideoTarget & ModelRequestOptions): Promise<string> {
-    const { model, prompt, seconds, resolution, ratio } = input;
+    const { model, prompt, seconds, resolution } = input;
     if (mockMode) {
         const { confirmAction } = await import("@infinite-canvas/workbench/services/confirmation");
         await confirmAction({
@@ -64,12 +98,7 @@ export async function submitDirectVideo(input: DirectVideoInput, options: Direct
     ]);
     const offer = (await videoOffers()).find(m => modelValue(m) === model.value);
     if (!offer || offer.revision !== model.revision) throw new Error("视频模型或价格已变化，请刷新后重新选择。");
-    const video = {
-        yumu: true, seconds: String(seconds), size: null, resolution, ratio,
-        mode: input.mode, selection: input.selection, imageNotes: input.notes,
-        soundtrack: input.soundtrack, audioStart: input.audioStart, audioLoop: input.audioLoop,
-        generateAudio: !input.soundtrack, watermark: false,
-    };
+    const video = videoOptions(input);
     const task = await models.createVideoTask({
         call: managedCall(offer), prompt: prompt.trim(), options: video,
         audios: input.audios.map(assetId => ({ assetId })),

@@ -43,12 +43,24 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
     }, [task, node.id, ctx]);
     if (node.type === TYPES.review) {
         const settings = ctx.getUpstream().find(n => n.type === TYPES.generator);
+        const creation = read<GeneratorData>(settings);
         if (settings && !usesDirector(settings, node)) {
+            if (creation.directorKind || creation.story || creation.storyTask) return (
+                <NodeFrame ctx={ctx} icon={<Bot className="size-4" />} label="导演分镜">
+                    <div className="thin-scrollbar min-h-0 space-y-3 overflow-auto">
+                        <p>在创作设置中编辑分镜并确认生成。</p>
+                        {creation.storyTask && <p>导演正在分镜…</p>}
+                        {creation.story?.shots.map((s, i) => <p key={i} className="whitespace-pre-wrap">
+                            <strong>{s.start_ms / 1000}～{s.end_ms / 1000} 秒</strong> {s.direction}
+                        </p>)}
+                    </div>
+                </NodeFrame>
+            );
             return <NodeFrame ctx={ctx} icon={<Bot className="size-4" />} label="AI 导演">
                 <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center leading-relaxed">
-                    <p style={{ color: theme.node.muted }}>当前为直接生成模式。需要设计分镜时，可以启用 AI 导演。</p>
-                    <Button variant="ghost" disabled={!!read<GeneratorData>(settings).pendingRunId}
-                        onClick={() => void saveNode<GeneratorData>(ctx, settings.id, { useDirector: true }).catch(e => setWriteError(errorMessage(e)))}>启用 AI 导演</Button>
+                    <p style={{ color: theme.node.muted }}>当前为直接生成模式。可在创作设置中选择导演。</p>
+                    <Button variant="ghost" disabled={!!creation.pendingRunId}
+                        onClick={() => void saveNode<GeneratorData>(ctx, settings.id, { directorKind: "original" }).catch(e => setWriteError(errorMessage(e)))}>启用原创导演</Button>
                     {writeError && <p role="alert" className="text-destructive">{writeError}</p>}
                 </div>
             </NodeFrame>;

@@ -223,6 +223,6 @@ def _copy_node(node: dict) -> dict:
             key: value for key, value in metadata["yumu"].items()
             if key not in ("jobId", "pendingKey", "pendingQuoteId", "pendingPreviewId", "approvedPreviewId", "director",
                            "analysisId", "appliedAnalysisId", "submittedPreviewId", "openReview",
-                           "directJobId", "pendingRunId", "runId", "run")
+                           "story", "storyTask", "directJobId", "pendingRunId", "runId", "run")
         }
     return {**node, "metadata": metadata}

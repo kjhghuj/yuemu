@@ -123,6 +123,8 @@ def execute(run, services, token, confirm_submission):
     if not storage:
         raise Rejected("请先配置素材存储。")
     params, prompt = dict(inputs["options"]), inputs["prompt"]
+    if cfg.get("story_prompt"):
+        prompt = cfg["story_prompt"]
     if cfg.get("yumu") and params.get("imageNotes"):
         prompt += "\n" + params["imageNotes"]
     if "design" in run.config:

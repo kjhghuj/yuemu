@@ -1,6 +1,6 @@
 // 节点业务数据统一放在 metadata.yumu 下，随画布文档保存；刷新或换设备后依据其中的编号向后端取回内容。
 import type { CanvasNodeContext, CanvasNodeMetadata, ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
-import { DEFAULT_VIDEO_OPTIONS, type DirectorPreview, type DirectorTurn } from "@infinite-canvas/yumu-client";
+import { DEFAULT_VIDEO_OPTIONS, type Story, type DirectorPreview, type DirectorTurn } from "@infinite-canvas/yumu-client";
 
 export type ReferenceVideoData = {
     assetId?: string;
@@ -34,6 +34,9 @@ export type DirectorSession = {
 export type GeneratorData = {
     useDirector?: boolean;
     directModel?: string;
+    story?: Story | null;
+    storyTask?: string | null;
+    directorKind?: "original" | null;
     audioId?: string | null;
     soundtrack?: boolean;
     audioStart?: number;

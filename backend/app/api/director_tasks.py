@@ -11,17 +11,18 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, defer
 
+from app.api.canvas_runs import Generation, price_for, story_inputs
 from app.api.director import DirectorStorage
 from app.api.errors import ApiError
 from app.api.videos import VideoQuoteInput
 from app.auth.session import CurrentUser
 from app.billing.generation import generation_inputs
-from app.database.models import DirectorTask, Project
+from app.database.models import DirectorPreview, DirectorTask, Project
 from app.database.session import DatabaseSession
 from app.director.limits import DIRECTOR_BODY_BYTES, check_text, reserve_request
 from app.director.outline import single_pass_allowed
 from app.jobs.director import changed
-from app.jobs.policy import lock_catalog
+from app.jobs.policy import apply_model_channel, generation_options, lock_catalog
 from app.jobs.settings import WorkerSettings
 from app.providers.privacy import public_message, public_routes
 
@@ -106,10 +107,68 @@ def start(body: Start, db: DatabaseSession, user: CurrentUser, storage: Director
     return result
 
 
+@router.post("/storyboard")
+def storyboard(body: Generation, db: DatabaseSession, user: CurrentUser):
+    if (body.options.get("yumu") is not True or body.options.get("directorKind") != "original"
+            or body.target.page != "canvas" or body.videos):
+        raise ApiError(422, "DIRECTOR_INPUT", "原创导演可使用提示词和图片，请移除参考视频。")
+    check_text(body.prompt, body.options)
+    lock_catalog(db)
+    video, _ = price_for(body, db, user, drafting=True)
+    inputs = {"request": story_inputs(body, video), "source": {}, "storyboard": True,
+              "assets": [key.removeprefix("asset:") for key in video["asset_keys"]]}
+    existing = db.scalar(owned(user.id).where(DirectorTask.id == body.taskId))
+    if existing:
+        if existing.inputs != inputs:
+            raise ApiError(409, "TASK_CONFLICT", "创作要求已变化，请核对原任务。")
+        return snapshot(existing)
+    active = db.scalar(owned(user.id).where(
+        DirectorTask.project_id == body.target.projectId, DirectorTask.node_id == body.target.nodeId,
+        DirectorTask.status.in_(("queued", "running", "review")), DirectorTask.inputs == inputs,
+    ))
+    if active:
+        return snapshot(active)
+    director, resolutions, models = generation_options(db)
+    if not models["glm"].get("group") or body.options["resolution"] not in resolutions:
+        raise ApiError(409, "DIRECTOR_UNAVAILABLE", "请先配置并启用默认导演模型。")
+    config = {"keys": {}, "routes": {}, "instruction": director.edit_rules, "single_pass": True}
+    apply_model_channel(config, "glm", models["glm"])
+    config.pop("keys")
+    reserve_request(db, user.id, config)
+    task = DirectorTask(id=body.taskId, project_id=body.target.projectId, node_id=body.target.nodeId,
+                        inputs=inputs, config=config)
+    db.add(task)
+    db.flush()
+    result = snapshot(task)
+    db.commit()
+    return result
+
+
+@router.post("/storyboard/{preview_id}/revision")
+def revise_story(preview_id: UUID, prompts: list[str], db: DatabaseSession, user: CurrentUser):
+    check_text(prompts)
+    preview = db.scalar(select(DirectorPreview).join(Project).where(
+        DirectorPreview.id == preview_id, Project.owner_id == user.id,
+    ))
+    if not preview or "story" not in preview.inputs:
+        raise ApiError(404, "PREVIEW_MISSING", "无法找到导演预览。")
+    shots = preview.plan["shots"]
+    if len(prompts) != len(shots) or any(not text.strip() or "\x00" in text for text in prompts):
+        raise ApiError(422, "PREVIEW_STRUCTURE", "请保留全部镜头并填写分镜内容。")
+    plan = {**preview.plan, "shots": [{**row, "direction": text.strip()} for row, text in zip(shots, prompts)]}
+    revised = DirectorPreview(project_id=preview.project_id, inputs=preview.inputs, plan=plan)
+    db.add(revised)
+    db.flush()
+    result = {"preview_id": revised.id, **plan}
+    db.commit()
+    return result
+
+
 @router.get("")
 def history(project_id: UUID, node_id: str, db: DatabaseSession, user: CurrentUser):
     tasks = db.scalars(owned(user.id).where(
         DirectorTask.project_id == project_id, DirectorTask.node_id == node_id,
+        DirectorTask.inputs["storyboard"].as_boolean().is_not(True),
     ).order_by(DirectorTask.created_at.desc()))
     return [snapshot(task) for task in tasks]
 

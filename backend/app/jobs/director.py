@@ -1,5 +1,8 @@
 """导演任务与视频订单分开领取。流式快照可覆盖，已返回的调用结果按步骤复用。"""
+import json
 import logging
+
+import httpx
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from datetime import timedelta
@@ -13,11 +16,11 @@ from sqlalchemy.orm import Session, defer
 from app.api.director import director_session, save_preview
 from app.api.errors import ApiError
 from app.api.videos import VideoQuoteInput
-from app.database.models import Asset, DirectorCall, DirectorTask, Project
+from app.database.models import Asset, DirectorCall, DirectorPreview, DirectorTask, Project
 from app.director.timing import DirectorTiming
 from app.director.drafts import DirectorSettings
 from app.director.limits import reserve_call
-from app.jobs.generate import prepare_plan_media
+from app.jobs.generate import DirectorServices, director_url, prepare_plan_media
 from app.jobs.heavy import HeavySlotLost
 from app.jobs.policy import channel_token, lock_catalog, model_key, route_active
 from app.providers.privacy import private_markers
@@ -25,7 +28,7 @@ from app.jobs.queue import LeaseLost
 from app.jobs.segments import plan_data
 from app.providers.director_channel import DirectorChannel
 from app.providers.glm import (
-    DirectorRejected, DirectorResponse, DirectorResponseError, DirectorTransportError, visible_fields,
+    DirectorRejected, DirectorResponse, DirectorResponseError, DirectorTransportError, request_director_json, visible_fields,
 )
 
 logger = logging.getLogger(__name__)
@@ -168,16 +171,55 @@ class AnalysisProgress:
             changed(db, current)
         return result
 
+    def storyboard(self, storage, settings, config, assets, request):
+        options = request["options"]
+        duration = int(options["seconds"]) * 1000
+        instruction = {
+            "创作要求": request["prompt"], "目标毫秒": duration, "画幅": options["ratio"],
+            "素材用途": options["mode"], "图片标注": options["imageNotes"],
+            "声音": "独立原声替换全部音轨，不安排口播" if options.get("soundtrack") else "按创作要求安排声音和口播",
+        }
+        with httpx.Client(timeout=settings.request_timeout_seconds, trust_env=False) as client:
+            services = DirectorServices(settings, storage, client, keys=config["keys"],
+                channel={**config["director_channel"], "progress": self}, upload_provider=config.get("director_upload"))
+            images = [director_url(services, a.object_key, a.expires_at) for a in assets if a.kind == "image"]
+            result = request_director_json(
+                client, services.director_key, stage="draft", stream=True, video_url=None, image_urls=images,
+                system_prompt="你是原创视频导演。根据要求创作可直接提交视频模型的分镜。"
+                    "返回 JSON，segments 数组只有一项，其中 shots 数组每项含整数 start_ms、end_ms 和字符串 direction。"
+                    "从 0 连续覆盖目标毫秒。每镜 direction 写明主体、动作、运镜、字幕和口播，遵循指定语言。"
+                    "不得虚构参考素材。平台编辑要求：" + config["instruction"],
+                instruction=json.dumps(instruction, ensure_ascii=False),
+            )
+        shots = visible_fields(result.document, (), partial=False)["shots"]
+        cursor = 0
+        for shot in shots:
+            if shot.get("start_ms") != cursor or shot.get("end_ms", 0) <= cursor or not shot["direction"].strip():
+                raise ApiError(422, "DIRECTOR_STRUCTURE", "分镜时间不连续或内容不完整，请重新分镜。")
+            cursor = shot["end_ms"]
+        if cursor != duration:
+            raise ApiError(422, "DIRECTOR_STRUCTURE", "分镜未完整覆盖目标时长，请重新分镜。")
+        with self.locked() as (db, task):
+            preview = DirectorPreview(id=uuid4(), project_id=task.project_id, inputs=task.inputs["request"], plan={"shots": shots})
+            db.add(preview)
+            task.result = {"preview_id": str(preview.id), **preview.plan}
+            finish(task, "completed")
+            changed(db, task)
+
     def process(self, storage, settings):
         with self.locked(catalog=True) as (db, task):
             config = dict(task.config)
             config["keys"] = {"glm": self.token_for(db, config)}
-            body = VideoQuoteInput.model_validate(task.inputs["request"])
+            story = task.inputs["request"].get("story")
+            if not story:
+                body = VideoQuoteInput.model_validate(task.inputs["request"])
             owner_id = db.get(Project, task.project_id).owner_id
             assets = tuple(db.get(Asset, UUID(asset_id)) for asset_id in task.inputs["assets"])
             now = db.scalar(select(func.clock_timestamp()))
             if any(not a or a.owner_id != owner_id or a.status != "ready" or a.expires_at <= now for a in assets):
                 raise ApiError(422, "ASSET_EXPIRED", "分析素材已失效，请补齐素材后重新预览。")
+        if story:
+            return self.storyboard(storage, settings, config, assets, story)
         with director_session(body, storage, (config, assets, settings)) as context:
             services, assets, folder, prefix, deadline, _ = context
             services = replace(services, channel={**services.channel, "progress": self})

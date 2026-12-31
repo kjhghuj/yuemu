@@ -11,6 +11,8 @@ export function directIssue(ctx: CanvasNodeContext) {
     if (reviews.length && ctx.getConnections().filter(c => c.toNodeId === reviews[0].id).length !== 1) {
         return "请检查提示词审核节点的输入连线。";
     }
+    if (read<GeneratorData>(settings).storyTask) return "请等待分镜完成或核对导演任务。";
+    if (read<GeneratorData>(settings).story?.edited) return "请先确认修改后的分镜。";
     return directMedia(ctx).issue;
 }
 
@@ -38,6 +40,7 @@ export function directMedia(ctx: CanvasNodeContext, model?: DirectVideoModel) {
     if (pictures.length > 1 || clips.length > 1 || sources.length !== pictures.length + clips.length)
         issue = "请只连接一个商品图片节点和一个参考视频节点，均可留空。";
     else if (clip.uploading || slots.some(i => i.uploading)) issue = "请等待参考素材上传完成。";
+    else if (data.directorKind === "original" && videos.length) issue = "原创导演请移除参考视频，或选择复刻。";
     else if (clip.error) issue = "参考视频不可用，请移除或重新上传。";
     else if (invalid >= 0) issue = "第 " + (invalid + 1) + " 张图片不可用，请移除或重新上传。";
     else if (audioStart < 0 || !Number.isFinite(audioStart)) issue = "请检查音频起点。";
@@ -48,7 +51,9 @@ export function directMedia(ctx: CanvasNodeContext, model?: DirectVideoModel) {
         issue = selection === "first" ? "首帧模式只接受一张图片。" : "首尾帧模式需要按顺序提供两张图片，不接入视频。";
     else if (selection === "reference" && !images.length && !videos.length) issue = "请添加参考素材或切换到自动模式。";
     else if (model && selection !== "text" && !model.referenceModes.includes(mode)) issue = "当前模型不支持所选素材用途，请调整模式或更换模型。";
-    return { issue, selection, durationMs: clip.durationMs, media: { selection: data.inputMode ?? "auto", images, videos, audios, soundtrack, audioStart, audioLoop, mode, notes: imageNotes(slots) } };
+    const directorKind = data.directorKind ?? undefined;
+    const previewId = data.story?.preview_id;
+    return { issue, selection, durationMs: clip.durationMs, media: { directorKind, previewId, selection: data.inputMode ?? "auto", images, videos, audios, soundtrack, audioStart, audioLoop, mode, notes: imageNotes(slots) } };
 }
 
 export function durationIssue(model: DirectVideoModel, resolution: string, seconds?: number) {
@@ -88,6 +93,7 @@ async function submit(ctx: CanvasNodeContext, model?: DirectVideoModel) {
         const { seconds, ratio, resolution } = data;
         const prompt = data.brief?.trim();
         if (!prompt || !seconds || !ratio || !resolution) throw new Error("请填写提示词并核对视频参数。");
+        if (data.directorKind && !data.story) throw new Error("请先生成并审核分镜。");
         const { media } = directMedia(ctx, model);
         const check = () => {
             const latest = current();

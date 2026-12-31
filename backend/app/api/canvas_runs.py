@@ -18,7 +18,7 @@ from app.billing.prices import purchase_cost
 from app.billing.wallets import canvas_movement, lock_wallet
 from app.jobs.policy import GenerationLimits, lock_catalog, read_setting, video_resolutions
 from app.config import DEVELOPMENT
-from app.database.models import Asset, CanvasRun, DirectVideoOutput, ProductSubmission, ProductUpload, Project, ProjectVersion
+from app.database.models import Asset, CanvasRun, DirectorPreview, DirectVideoOutput, ProductSubmission, ProductUpload, Project, ProjectVersion
 from app.database.session import DatabaseSession
 from app.jobs.publication import OUTPUT_RETENTION
 from app.jobs.settings import WorkerSettings
@@ -144,6 +144,11 @@ def check_saved_video(database, project, body):
             or body.options.get("imageNotes", "") != notes
             or body.options.get("selection", "auto") != data.get("inputMode", "auto")):
         raise ApiError(409, "MODEL_TASK_CONFLICT", "参考素材或用途已变化，请重新确认。")
+    story = data.get("story") or {}
+    if (data.get("directorKind") != body.options.get("directorKind") or data.get("storyTask")
+            or story.get("preview_id") != body.options.get("previewId")
+            or bool(story) != bool(body.options.get("previewId")) or story.get("edited")):
+        raise ApiError(409, "REVIEW_REQUIRED", "请先确认当前导演定稿。")
     targets = [edge.get("toNodeId") for edge in document["connections"] if edge.get("fromNodeId") == node_id]
     reviews = [n for n in nodes if n.get("type") == "yumu-ecommerce:review" and n.get("id") and n["id"] in targets]
     if (data.get("useDirector") or len(reviews) > 1
@@ -197,7 +202,13 @@ def direct_assets(database, owner, body, config):
     return keys
 
 
-def price_for(body, database, user):
+def story_inputs(body, config):
+    request = body.model_dump(mode="json", exclude={"taskId", "revision", "confirmed", "pricing", "messages"})
+    request["options"].pop("previewId", None)
+    return {"story": request, "route": [config["group"], config["model"]]}
+
+
+def price_for(body, database, user, *, drafting=False):
     product = body.target.page == "image"
     yumu = body.options.get("yumu") is True
     if yumu:
@@ -279,6 +290,22 @@ def price_for(body, database, user):
     if yumu:
         config["yumu"] = True
         config["asset_keys"] = direct_assets(database, user.id, body, config)
+        if not drafting and (body.options.get("directorKind") or body.options.get("previewId")):
+            try:
+                preview = database.get(DirectorPreview, UUID(str(body.options.get("previewId"))))
+            except ValueError:
+                preview = None
+            if not preview or preview.project_id != body.target.projectId or preview.inputs != story_inputs(body, config):
+                raise ApiError(409, "REVIEW_REQUIRED", "素材、模型或创作要求已改变，请重新分镜或恢复原设置。")
+            shots = preview.plan["shots"]
+            if isinstance(body, Submission):
+                version = database.get(ProjectVersion, (project.id, project.version))
+                node = next(n for n in version.document["nodes"] if n["id"] == body.target.nodeId)
+                if node_settings(node)["story"]["shots"] != shots:
+                    raise ApiError(409, "REVIEW_REQUIRED", "分镜内容已变化，请重新定稿。")
+            config["story_prompt"] = "\n".join(
+                f"{s['start_ms'] / 1000:g}–{s['end_ms'] / 1000:g}秒：{s['direction']}" for s in shots
+            )
     if product:
         # 两个模型各自应用会员权益，只给本次成图生成一份可复核的总报价。
         for group, source, model in catalog:
