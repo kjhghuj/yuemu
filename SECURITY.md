@@ -44,8 +44,10 @@ shared database. Verify source-based limits behind the actual TLS endpoint.
 Keep the CLI and desktop service on loopback. Stop any older standalone
 proxy still running on the machine. The local workbench checks browser
 origins and restricts private network access through its resource proxy to
-configured sync and object storage targets. Native MCP clients can call the
-tool endpoints without browser headers.
+configured sync and object storage targets. The local model service checks
+remote media addresses on connection and redirect. Only the configured model
+origin can serve media from a private or loopback address. Native MCP clients
+can call the tool endpoints without browser headers.
 
 Model scripts run without a sandbox and have access to the selected key.
 Use trusted scripts only. The HTTP helper adds the channel credential only

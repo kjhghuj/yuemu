@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
+import axios from "axios";
 import { executeModel as runModel, type SavedCallScripts } from "@infinite-canvas/model-runtime/execute";
 import type { ScriptHost } from "@infinite-canvas/model-runtime/script";
 import { uploadPublicMedia } from "@infinite-canvas/model-runtime/object-storage";
@@ -8,6 +9,7 @@ import { ModelExecutionError, type LocalModelRequest, type ModelAsset, type Mode
 import type { WorkspaceConfig } from "@infinite-canvas/shared/workspace-config";
 import type { ModelCallUpstream } from "@infinite-canvas/shared/model-calls";
 import type { FsStorage } from "../storage/fs-storage.js";
+import { networkTarget } from "../utils/network.js";
 import { findChannelGroup } from "./channels.js";
 
 export type RemoteVideo = { upstreamId: string; channelFingerprint: string; call: LocalModelRequest["call"] };
@@ -35,9 +37,17 @@ export async function executeModel(storage: FsStorage, request: LocalModelReques
             try { return new Blob([await asset.handle.readFile({ signal })], { type: asset.mime }); }
             finally { await asset.handle.close(); }
         }
-        const response = await fetch(source, { signal });
-        if (!response.ok) throw new ModelExecutionError("MODEL_REFERENCE_MISSING");
-        return response.blob();
+        if (source.startsWith("data:")) return (await fetch(source, { signal })).blob();
+        try {
+            const url = new URL(source);
+            const target = networkTarget(url, url.origin === new URL(channel.baseUrl).origin ? "channel" : "public");
+            if (!target) throw new ModelExecutionError("MODEL_REFERENCE_MISSING");
+            const response = await axios.request<ArrayBuffer>({ ...target, responseType: "arraybuffer", signal });
+            return new Blob([response.data], { type: String(response.headers["content-type"] ?? "") });
+        } catch {
+            signal.throwIfAborted();
+            throw new ModelExecutionError("MODEL_REFERENCE_MISSING");
+        }
     };
     const toDataUrl = async (source: string | Blob) => {
         if (typeof source === "string" && source.startsWith("data:")) return source;
@@ -60,6 +70,8 @@ export async function executeModel(storage: FsStorage, request: LocalModelReques
         signal.throwIfAborted();
         const files = sources.map(() => ({ collection, key: `${prefix}:${randomUUID()}` }));
         const results = await Promise.allSettled(sources.map(async (source, index) => {
+            // 本地素材编号只作为用户输入，不接受渠道用它指定生成结果。
+            if (typeof source === "string" && source.startsWith("asset:")) throw new ModelExecutionError("MODEL_RESULT_MISSING");
             let blob: Blob;
             try { blob = await toBlob(source); }
             catch { signal.throwIfAborted(); throw new ModelExecutionError("MODEL_RESULT_MISSING"); }
