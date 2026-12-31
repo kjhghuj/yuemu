@@ -35,6 +35,7 @@ class VideoOption(BaseModel):
 class ModelChoice(VideoOption):
     series: str = ""
     variant: str = ""
+    reference_modes: list[str] = []
     seconds_by_resolution: dict[str, tuple[int, int]] = {}
     model_id: str
     prices: dict[str, int]

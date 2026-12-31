@@ -34,6 +34,7 @@ export type DirectorSession = {
 export type GeneratorData = {
     useDirector?: boolean;
     directModel?: string;
+    inputMode?: "auto" | "text" | "first" | "frames" | "reference";
     seconds?: number;
     pendingRunId?: string | null;
     runId?: string;

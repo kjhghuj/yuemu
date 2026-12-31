@@ -51,7 +51,7 @@ export class ModelExecutionError extends Error {
     constructor(public code: ModelErrorCode, public detail?: string) { super(detail ?? modelErrorMessages[code]); }
 }
 
-export type ModelMediaInput = { url?: string; storageKey?: string };
+export type ModelMediaInput = { assetId?: string; url?: string; storageKey?: string };
 export const modelResourceSchema = z.object({ collection: z.enum(["images", "media"]), key: z.string() });
 export type ModelResource = z.infer<typeof modelResourceSchema>;
 export type ModelAsset = ModelResource & { mimeType: string };

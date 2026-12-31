@@ -6,11 +6,13 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
 import { directVideoModels, formatFen, useAuthStore, type DirectVideoModel } from "@infinite-canvas/yumu-client";
-import { directIssue, durationIssue, startDirect } from "../lib/direct-video";
+import { directIssue, directMedia, durationIssue, startDirect } from "../lib/direct-video";
 import { errorMessage, read, save, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { NodeEditor, NodeFrame, primaryAction, QuickView } from "./node-frame";
 import { PromptPresets } from "./prompt-presets";
+
+const modes = { auto: "自动", text: "文生视频", first: "单图首帧", frames: "首尾帧", reference: "全能参考" };
 
 export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
     const quick = useContext(QuickView);
@@ -44,7 +46,8 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
     const ratio = data.ratio ?? "";
     const range = model?.seconds_by_resolution[resolution] ?? model?.seconds;
     const price = model?.prices[model.unit === "call" ? "call" : resolution];
-    const issue = directIssue(ctx) || (!model ? models && "暂无可用视频模型，请检查模型配置或重新选择。" :
+    const { selection, media, durationMs, issue: mediaIssue } = directMedia(ctx, model);
+    const issue = directIssue(ctx) || mediaIssue || (!model ? models && "暂无可用视频模型，请检查模型配置或重新选择。" :
         !model.resolutions.includes(resolution) || !model.ratios.includes(ratio) ? "请选择模型支持的分辨率和比例。" :
         data.seconds != null ? durationIssue(model, resolution, data.seconds) : "");
     async function generate() {
@@ -93,10 +96,20 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
                         </select>
                     </label>
                 </div>
+                <label className="grid gap-1.5">素材用途
+                    <select style={style} value={data.inputMode ?? "auto"} onChange={e => patch({ inputMode: e.target.value as GeneratorData["inputMode"] })}>
+                        {Object.entries(modes).map(([key, name]) => <option key={key} value={key}>{key === "auto" ? name + " · " + modes[selection] : name}</option>)}
+                    </select>
+                </label>
+                {selection === "frames" && <span>图片 1 为首帧，图片 2 为尾帧。可在商品图片中调整顺序。</span>}
+                {selection === "reference" && <span>参考图片 {media.images.length} 张 · 视频 {media.videos.length} 条</span>}
                 <label className="grid gap-1.5">成片时长（秒）
                     <Input type="number" min={range?.[0] ?? 1} max={range?.[1]} step={1} placeholder={range ? `${range[0]}～${range[1]} 秒` : "输入时长"}
                         value={data.seconds ?? ""} onChange={e => patch({ seconds: e.target.value ? Number(e.target.value) : undefined })} />
                 </label>
+                {!!durationMs && <Button type="button" variant="ghost" onClick={() => patch({ seconds: Math.ceil(durationMs / 1000) })}>
+                    跟随参考视频（{Math.ceil(durationMs / 1000)} 秒）
+                </Button>}
                 {price != null && <span className="text-muted-foreground">单价 {formatFen(price)} / {model?.unit === "second" ? "秒" : "次"} · 确认前查看本次报价</span>}
                 {issue && !pending && <p role="alert">{issue}</p>}
                 {review && <Button variant="ghost" type="button" onClick={() => patch({ useDirector: true })}><Bot />使用 AI 导演</Button>}

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ApiError
 from app.config import Settings
 from app.database.models import (
-    Asset, DirectorPreview, DirectorProxy, DirectorTask, DirectVideoOutput, Order, ProductSubmission, ProductUpload,
+    Asset, CanvasRun, DirectorPreview, DirectorProxy, DirectorTask, DirectVideoOutput, Order, ProductSubmission, ProductUpload,
     QuoteAsset, VideoExport, VideoJob, VideoOutput, VideoSegment,
 )
 from app.database.session import create_database_engine
@@ -56,7 +56,11 @@ def cleanup(
                             DirectorTask.status.in_(("queued", "running")),
                             DirectorTask.inputs["assets"].contains([str(item.id)]),
                         )
-                        if database.scalar(select(active.exists() | analyzing.exists())):
+                        generating = select(CanvasRun.id).where(
+                            CanvasRun.owner_id == item.owner_id, CanvasRun.status.not_in(("completed", "failed")),
+                            CanvasRun.config["asset_keys"].has_key(f"asset:{item.id}"),
+                        )
+                        if database.scalar(select(active.exists() | analyzing.exists() | generating.exists())):
                             continue
                         keys = item.staging_key, item.object_key
                     elif isinstance(item, ProductUpload):

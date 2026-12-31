@@ -13,6 +13,7 @@ type Offer = Pick<RelayModel, "model" | "unit" | "resolutions" | "ratios"> & {
     capability: ModelTask["action"]; group: string; channel: string; revision: string; studio?: "image" | "text";
     prices: Record<string, number>;
     seconds?: [number, number] | null;
+    reference_modes?: string[];
     seconds_by_resolution?: Record<string, [number, number]>;
 };
 type Snapshot = ModelTask & { poll: number };
@@ -134,6 +135,7 @@ async function result(action: ModelTask["action"], call: ModelCall, input: Recor
 }
 
 function reference(media: ModelMediaInput) {
+    if (media.assetId) return "asset:" + media.assetId;
     if (!media.storageKey) throw new ModelExecutionError("MODEL_REFERENCE_MISSING", "请将参考素材上传到画布后再生成。");
     return media.storageKey;
 }

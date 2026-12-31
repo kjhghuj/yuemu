@@ -18,12 +18,12 @@ from app.billing.prices import purchase_cost
 from app.billing.wallets import canvas_movement, lock_wallet
 from app.jobs.policy import GenerationLimits, lock_catalog, read_setting, video_resolutions
 from app.config import DEVELOPMENT
-from app.database.models import CanvasRun, DirectVideoOutput, ProductSubmission, ProductUpload, Project, ProjectVersion
+from app.database.models import Asset, CanvasRun, DirectVideoOutput, ProductSubmission, ProductUpload, Project, ProjectVersion
 from app.database.session import DatabaseSession
 from app.jobs.publication import OUTPUT_RETENTION
 from app.jobs.settings import WorkerSettings
 from app.providers.wan3 import RATIOS, TASK_ID
-from app.providers.relay import check_duration
+from app.providers.relay import check_duration, reference_modes
 from app.storage.oss import get_oss_storage
 
 router = APIRouter()
@@ -123,6 +123,21 @@ def check_saved_video(database, project, body):
             or str(data.get("seconds")) != str(body.options.get("seconds"))
             or any(data.get(k) != body.options[k] for k in ("resolution", "ratio"))):
         raise ApiError(409, "MODEL_TASK_CONFLICT", "画布设置已变化，请重新保存并确认。")
+    sources = [e["fromNodeId"] for e in document["connections"] if e.get("toNodeId") == node_id]
+    inputs = [n for n in nodes if n.get("id") in sources]
+    pictures = [node_settings(n) for n in inputs if n.get("type") == "yumu-ecommerce:product-images"]
+    clips = [node_settings(n) for n in inputs if n.get("type") == "yumu-ecommerce:reference-video"]
+    if len(pictures) > 1 or len(clips) > 1 or len(pictures) + len(clips) != len(sources):
+        raise ApiError(409, "MODEL_INPUT", "请检查创作组的素材连线。")
+    slots = pictures[0].get("images", []) if pictures else []
+    clip = clips[0] if clips else {}
+    notes = "，".join(f"<图片{i + 1}> 仅参考{image['purpose']}" for i, image in enumerate(slots) if i and image.get("purpose"))
+    if (any(item.get("uploading") or item.get("error") for item in [clip, *slots])
+            or body.images != ["asset:" + str(i.get("assetId")) for i in slots]
+            or body.videos != (["asset:" + clip["assetId"]] if clip.get("assetId") else [])
+            or body.options.get("imageNotes", "") != notes
+            or body.options.get("selection", "auto") != data.get("inputMode", "auto")):
+        raise ApiError(409, "MODEL_TASK_CONFLICT", "参考素材或用途已变化，请重新确认。")
     targets = [edge.get("toNodeId") for edge in document["connections"] if edge.get("fromNodeId") == node_id]
     reviews = [n for n in nodes if n.get("type") == "yumu-ecommerce:review" and n.get("id") and n["id"] in targets]
     if (data.get("useDirector") or len(reviews) > 1
@@ -137,12 +152,38 @@ def node_settings(node):
     return values if isinstance(values, dict) else {}
 
 
+def direct_assets(database, owner, body, config):
+    modes = reference_modes(config["provider"], config["model"])
+    mode = body.options.get("mode")
+    selection = body.options.get("selection", "auto")
+    frames = len(body.images) in (1, 2) and not body.videos and "frames" in modes
+    actual = "text" if not (body.images or body.videos) else "reference"
+    if frames and selection != "reference":
+        actual = "first" if len(body.images) == 1 else "frames"
+    expected = "frames" if actual in ("first", "frames") else "reference"
+    if (selection not in ("auto", actual) or mode != expected or actual != "text" and mode not in modes):
+        raise ApiError(422, "MODEL_INPUT", "当前模型不支持所选素材组合或用途。")
+    keys = {}
+    for kind, values, label in (("image", body.images, "图片"), ("video", body.videos, "视频")):
+        for index, key in enumerate(values, 1):
+            try:
+                asset_id = UUID(key.removeprefix("asset:"))
+            except ValueError:
+                raise ApiError(422, "MODEL_INPUT", "参考素材编号无效。") from None
+            asset = database.get(Asset, asset_id, with_for_update={"read": True})
+            if (key != f"asset:{asset_id}" or not asset or asset.owner_id != owner or asset.kind != kind
+                    or asset.status != "ready" or asset.cleaned_at or asset.expires_at <= datetime.now(UTC)):
+                raise ApiError(422, "MODEL_INPUT", f"{label} {index} 不可用、未就绪或已过期，请检查素材。")
+            keys[key] = asset.object_key
+    return keys
+
+
 def price_for(body, database, user):
     product = body.target.page == "image"
     yumu = body.options.get("yumu") is True
     if yumu:
         if (product or body.action != "video" or not body.target.nodeId.strip() or body.target.slotId is not None or body.messages
-                or body.images or body.videos or body.audios or body.options.get("ratio") not in RATIOS):
+                or body.audios or body.options.get("ratio") not in RATIOS):
             raise ApiError(422, "MODEL_INPUT", "请检查视频生成设置及输入素材。")
         review = select(CanvasRun.id).where(
             CanvasRun.owner_id == user.id, CanvasRun.config["yumu"].as_boolean().is_(True),
@@ -218,6 +259,7 @@ def price_for(body, database, user):
     config["price"] = price
     if yumu:
         config["yumu"] = True
+        config["asset_keys"] = direct_assets(database, user.id, body, config)
     if product:
         # 两个模型各自应用会员权益，只给本次成图生成一份可复核的总报价。
         for group, source, model in catalog:

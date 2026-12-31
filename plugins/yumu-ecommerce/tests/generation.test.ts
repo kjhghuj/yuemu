@@ -3,7 +3,7 @@ import { mock, test } from "node:test";
 import type { CanvasDocumentOp, CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import { ApiError, initializeYumu, type DirectVideoModel, type VideoJob, type VideoQuote, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
 import { directorContext, generationInput, startJob } from "../src/lib/generation";
-import { directIssue, durationIssue, startDirect } from "../src/lib/direct-video";
+import { directIssue, directMedia, durationIssue, startDirect } from "../src/lib/direct-video";
 import { isWatchedJob, watchJob } from "../src/lib/jobs";
 import { TYPES } from "../src/lib/types";
 import { read, type GeneratorData, type ResultData } from "../src/lib/node-data";
@@ -33,6 +33,25 @@ test("直接生成按分辨率校验时长，已有导演稿或待核查订单�
         review.metadata = { yumu };
         assert.match(directIssue(ctx), /导演/);
     }
+});
+
+test("自动首尾帧保留图序，手选参考不被视频覆盖，上传中不提交", () => {
+    const { nodes } = buildWorkflow({ x: 0, y: 0 });
+    const [video, pictures, settings] = nodes;
+    const model = { referenceModes: ["frames", "reference"] } as DirectVideoModel;
+    const ctx = { node: settings, getNode: () => settings, getUpstream: () => [video, pictures] } as unknown as CanvasNodeContext;
+    pictures.metadata = { yumu: { images: [{ assetId: "b" }, { assetId: "a" }] } };
+    assert.equal(directMedia(ctx, model).selection, "frames");
+    assert.deepEqual(directMedia(ctx, model).media.images, ["b", "a"]);
+    settings.metadata = { yumu: { inputMode: "reference", seconds: 5 } };
+    assert.equal(directMedia(ctx, model).media.mode, "reference");
+    video.metadata = { yumu: { assetId: "v", durationMs: 15000 } };
+    assert.deepEqual(directMedia(ctx, model).media.videos, ["v"]);
+    assert.equal(read<GeneratorData>(settings).seconds, 5);
+    settings.metadata = { yumu: { inputMode: "frames" } };
+    assert.match(directMedia(ctx, model).issue, /首尾帧/);
+    video.metadata = { yumu: { uploading: true } };
+    assert.match(directMedia(ctx, model).issue, /上传/);
 });
 
 test("直接生成丢失回执时仅核实原编号，断网保留状态，连续点击只写入一个结果", async t => {

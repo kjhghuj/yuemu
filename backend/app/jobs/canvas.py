@@ -50,7 +50,8 @@ def recover(engine):
 
 def reference(run, storage, key, kind):
     try:
-        data, mime = storage.read(object_key(run.owner_id, key))
+        path = run.config["asset_keys"][key] if run.config.get("yumu") else object_key(run.owner_id, key)
+        data, mime = storage.read(path)
         if mime.startswith(kind + "/"):
             return data, mime
     except Exception:
@@ -113,6 +114,8 @@ def execute(run, services, token, confirm_submission):
     if not storage:
         raise Rejected("请先配置素材存储。")
     params, prompt = dict(inputs["options"]), inputs["prompt"]
+    if cfg.get("yumu") and params.get("imageNotes"):
+        prompt += "\n" + params["imageNotes"]
     if "design" in run.config:
         scene = params.pop("scene")
         prompt = f"根据参考图生成一张 {params['ratio']} {scene}，保持实物结构与颜色，只排入定稿指定的上图文字。"

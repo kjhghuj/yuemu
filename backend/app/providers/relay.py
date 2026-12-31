@@ -23,9 +23,24 @@ def duration_range(channel, resolution=None):
     spans = {
         ("savorheart", "wan-3.0"): (3, 15),
         ("beeftv", "happywan"): (2, 45),
+        ("beeftv", "magi-2"): (4, 30),
+        ("beeftv", "seedance-2.5-flash"): (4, 30),
+        ("g7zy", "seedance_v2.5"): (4, 30),
+        ("g7zy", "seedance_v2.6_flash"): (4, 30),
+        ("g7zy", "seedance_v2.0_fast"): (4, 15),
         ("g7zy", "jw-happywan"): (4, 45),
     }
     return spans.get((channel.get("provider"), channel.get("model")))
+
+
+def reference_modes(provider, model):
+    if provider == "beeftv" and model in {"happywan", "happywan-prime"}:
+        return ["frames", "reference"]
+    if (provider == "savorheart" and model in VIDEOS
+            or provider == "g7zy" and model in {"jw-happywan", "seedance_v2.5", "seedance_v2.6_flash"}
+            or provider == "beeftv" and model in {"magi-2", "seedance-2.5-flash"}):
+        return ["reference"]
+    return []
 
 
 def check_duration(channel, seconds, resolution=None):

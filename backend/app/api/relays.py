@@ -27,7 +27,7 @@ from app.providers.endpoint import ChannelError
 from app.providers.privacy import channel_label, exposes_channel, opaque_id, private_markers
 from app.providers.wan3 import BASE_URL, RESOLUTIONS
 from app.providers.savor_video import VIDEOS
-from app.providers.relay import SAVOR_IMAGE, duration_range
+from app.providers.relay import SAVOR_IMAGE, duration_range, reference_modes
 
 router = APIRouter()
 CAPABILITIES = ("text", "image", "video", "audio")
@@ -381,6 +381,7 @@ def video_specs(channel, item):
     seconds = duration_range(video)
     sizes = item.get("resolutions", [])
     return {
+        "reference_modes": reference_modes(channel["provider"], item["model"]),
         "resolutions": sizes, "ratios": item.get("ratios", []), "seconds": seconds,
         "seconds_by_resolution": {
             size: span for size in (sizes or RESOLUTIONS) if (span := duration_range(video, size)) != seconds
