@@ -96,6 +96,17 @@ def video_artifact_path(destination: Path) -> Path:
     return destination
 
 
+def media_streams(metadata: dict) -> list[dict]:
+    # MOV 解复用器也能识别静态图片，封面图也会被报告为视频轨。
+    brand = metadata["format"].get("tags", {}).get("major_brand", "").strip().lower()
+    if brand.startswith(("3gp", "3g2")) or brand in {"mjp2", "mj2s", "avif", "avis", "heic", "mif1"}:
+        raise MediaValidationError("原片须为 MP4 或 MOV 视频。")
+    return [
+        stream for stream in metadata["streams"]
+        if stream["codec_type"] in ("video", "audio") and not stream.get("disposition", {}).get("attached_pic")
+    ]
+
+
 def _validate_video(path: Path, *, source: bool, video_mode: VideoMode = "wan3", expected_ms: int | None = None) -> VideoInfo:
     path = path.resolve(strict=True)
     if not 0 < path.stat().st_size <= MAX_VIDEO_BYTES:
@@ -115,14 +126,7 @@ def _validate_video(path: Path, *, source: bool, video_mode: VideoMode = "wan3",
         )
         metadata = json.loads(result.stdout)
         container = metadata["format"]
-        brand = container.get("tags", {}).get("major_brand", "").strip().lower()
-        if brand.startswith(("3gp", "3g2")) or brand in {"mjp2", "mj2s", "avif", "avis", "heic", "mif1"}:
-            raise MediaValidationError("原片须为 MP4 或 MOV 视频。")
-
-        streams = [
-            stream for stream in metadata["streams"]
-            if stream["codec_type"] in ("video", "audio") and not stream.get("disposition", {}).get("attached_pic")
-        ]
+        streams = media_streams(metadata)
 
         def preferred_track(kind: str) -> dict | None:
             return max(
