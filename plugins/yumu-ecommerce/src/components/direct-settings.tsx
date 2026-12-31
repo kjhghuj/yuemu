@@ -1,5 +1,5 @@
 import { Bot, Video } from "lucide-react";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
@@ -10,6 +10,8 @@ import { directIssue, directMedia, durationIssue, startDirect } from "../lib/dir
 import { errorMessage, read, save, type GeneratorData } from "../lib/node-data";
 import { TYPES } from "../lib/types";
 import { NodeEditor, NodeFrame, primaryAction, QuickView } from "./node-frame";
+import { AssetPicker } from "./asset-picker";
+import { uploadChecked, useAsset } from "../lib/assets";
 import { PromptPresets } from "./prompt-presets";
 
 const modes = { auto: "自动", text: "文生视频", first: "单图首帧", frames: "首尾帧", reference: "全能参考" };
@@ -22,6 +24,18 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const pending = !!data.pendingRunId;
+    const audio = useAsset(data.audioId);
+    const player = useRef<HTMLAudioElement>(null);
+    useEffect(() => {
+        const element = player.current;
+        if (!element) return;
+        const observer = new IntersectionObserver(([entry]) => { if (!entry.isIntersecting) element.pause(); });
+        observer.observe(element);
+        return () => { observer.disconnect(); element.pause(); };
+    }, [audio?.url]);
+    const audioInput = useRef<HTMLInputElement>(null);
+    const audioIssue = data.audioId && audio?.status !== "ready" ?
+        audio === null ? "音频不存在或已过期，请重新选择。" : audio?.reject_reason || audio?.failure_reason || "音频正在读取或校验中。" : "";
     const review = ctx.getDownstream().find(node => node.type === TYPES.review);
     const patch = (values: Partial<GeneratorData>) => {
         setError("");
@@ -47,7 +61,7 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
     const range = model?.seconds_by_resolution[resolution] ?? model?.seconds;
     const price = model?.prices[model.unit === "call" ? "call" : resolution];
     const { selection, media, durationMs, issue: mediaIssue } = directMedia(ctx, model);
-    const issue = directIssue(ctx) || mediaIssue || (!model ? models && "暂无可用视频模型，请检查模型配置或重新选择。" :
+    const issue = audioIssue || directIssue(ctx) || mediaIssue || (!model ? models && "暂无可用视频模型，请检查模型配置或重新选择。" :
         !model.resolutions.includes(resolution) || !model.ratios.includes(ratio) ? "请选择模型支持的分辨率和比例。" :
         data.seconds != null ? durationIssue(model, resolution, data.seconds) : "");
     async function generate() {
@@ -96,13 +110,39 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
                         </select>
                     </label>
                 </div>
+                <div className="grid min-w-0 gap-1.5">
+                    <span>音频参考（可选）</span>
+                    {data.audioId ? <>
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="truncate">{audio?.filename}</span>
+                            <Button type="button" variant="ghost" size="sm" onClick={() => patch({ audioId: null })}>移除音频</Button>
+                        </div>
+                        {audio?.url && <audio ref={player} controls className="w-full" src={audio.url} />}
+                    </> : <div className="flex flex-wrap gap-1">
+                        <input type="file" hidden ref={audioInput} accept="audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a" onChange={async e => {
+                            const file = e.target.files?.[0];
+                            e.target.value = "";
+                            if (!file) return;
+                            setBusy(true);
+                            try {
+                                if (!file.type.startsWith("audio/")) throw new Error("请选择音频文件。");
+                                const asset = await uploadChecked(file, ctx.plugin.canvas().signal);
+                                await save<GeneratorData>(ctx, { audioId: asset.id });
+                                setError("");
+                            } catch (error) { setError(errorMessage(error)); }
+                            finally { setBusy(false); }
+                        }} />
+                        <Button type="button" size="sm" variant="ghost" onClick={() => audioInput.current?.click()}>上传音频</Button>
+                        <AssetPicker kind="audio" onPick={a => patch({ audioId: a.id })} />
+                    </div>}
+                </div>
                 <label className="grid gap-1.5">素材用途
                     <select style={style} value={data.inputMode ?? "auto"} onChange={e => patch({ inputMode: e.target.value as GeneratorData["inputMode"] })}>
                         {Object.entries(modes).map(([key, name]) => <option key={key} value={key}>{key === "auto" ? name + " · " + modes[selection] : name}</option>)}
                     </select>
                 </label>
                 {selection === "frames" && <span>图片 1 为首帧，图片 2 为尾帧。可在商品图片中调整顺序。</span>}
-                {selection === "reference" && <span>参考图片 {media.images.length} 张 · 视频 {media.videos.length} 条</span>}
+                {selection === "reference" && <span>参考图片 {media.images.length} 张 · 视频 {media.videos.length} 条 · 音频 {media.audios.length} 条</span>}
                 <label className="grid gap-1.5">成片时长（秒）
                     <Input type="number" min={range?.[0] ?? 1} max={range?.[1]} step={1} placeholder={range ? `${range[0]}～${range[1]} 秒` : "输入时长"}
                         value={data.seconds ?? ""} onChange={e => patch({ seconds: e.target.value ? Number(e.target.value) : undefined })} />
@@ -112,7 +152,8 @@ export function DirectSettings({ ctx }: { ctx: CanvasNodeContext }) {
                 </Button>}
                 {price != null && <span className="text-muted-foreground">单价 {formatFen(price)} / {model?.unit === "second" ? "秒" : "次"} · 确认前查看本次报价</span>}
                 {issue && !pending && <p role="alert">{issue}</p>}
-                {review && <Button variant="ghost" type="button" onClick={() => patch({ useDirector: true })}><Bot />使用 AI 导演</Button>}
+                {review && data.audioId && <p>当前导演流程不支持独立音频，移除音频后可使用。</p>}
+                {review && !data.audioId && <Button variant="ghost" type="button" onClick={() => patch({ useDirector: true })}><Bot />使用 AI 导演</Button>}
             </fieldset>
         </NodeEditor>
         {error && <p role="alert" className="text-destructive">{error}</p>}

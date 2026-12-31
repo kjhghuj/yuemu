@@ -31,8 +31,8 @@ export function probeVideo(blob: Blob): Promise<{ width: number; height: number;
             else resolve({ width: video.videoWidth, height: video.videoHeight, durationMs: Math.round(video.duration * 1000) });
         };
         video.preload = "metadata";
-        video.onloadedmetadata = () => (Number.isFinite(video.duration) ? finish() : finish("无法读取视频时长，请更换文件"));
-        video.onerror = () => finish("无法读取这个视频，请确认文件未损坏");
+        video.onloadedmetadata = () => (Number.isFinite(video.duration) ? finish() : finish("无法读取媒体时长，请更换文件"));
+        video.onerror = () => finish("无法读取媒体文件，请确认文件未损坏");
         video.src = url;
     });
 }

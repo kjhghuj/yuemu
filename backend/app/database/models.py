@@ -119,7 +119,7 @@ class ProjectVersion(Base):
 class Asset(Base):
     __tablename__ = "assets"
     __table_args__ = (
-        CheckConstraint("kind IN ('video', 'image')", name="ck_assets_kind"),
+        CheckConstraint("kind IN ('video', 'image', 'audio')", name="ck_assets_kind"),
         CheckConstraint(
             "status IN ('pending', 'uploaded', 'checking', 'ready', 'rejected', 'failed')",
             name="ck_assets_status",

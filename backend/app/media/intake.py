@@ -54,6 +54,31 @@ class ProductImageInfo:
     sha256: str
 
 
+def validate_audio(path: Path, mime: str) -> int:
+    demuxer = {"audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav"}.get(mime, "mov")
+    inputs = MOV_INPUT if demuxer == "mov" else ("-protocol_whitelist", "file", "-f", demuxer)
+    try:
+        if demuxer == "mov":
+            probe = heavy.run([
+                "ffprobe", "-v", "error", *inputs, "-select_streams", "V", "-show_entries", "stream=index",
+                "-of", "csv=p=0", "-i", str(path),
+            ], capture_output=True, check=True)
+            if probe.stdout.strip():
+                raise MediaValidationError("请选择不含视频轨道的音频文件。")
+        # 完整解码并从实际输出时间读取长度，不信任客户端或容器声明的时长。
+        result = heavy.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-xerror", *inputs, "-i", str(path),
+            "-map", "0:a:0", "-af", "asetpts=N/SR/TB", "-progress", "pipe:1", "-f", "null", "-",
+        ], capture_output=True, check=True)
+        times = [int(line[12:]) for line in result.stdout.splitlines()
+                 if line.startswith(b"out_time_us=") and line[12:].isdigit()]
+        if times and times[-1] > 0:
+            return (times[-1] + 999) // 1000
+    except subprocess.CalledProcessError:
+        pass
+    raise MediaValidationError("音频无法解码或没有有效声音轨道，请更换文件。")
+
+
 def validate_source_video(path: Path, video_mode: VideoMode = "wan3") -> VideoInfo:
     return _validate_video(path, source=True, video_mode=video_mode)
 

@@ -264,19 +264,20 @@ export function createMockApi(getToken: () => string | null): { api: YumuApi; ad
             await ready;
             const user = await currentUser();
             const video = meta.content_type.startsWith("video/");
-            if (!(video ? videoTypes : imageTypes).includes(meta.content_type)) fail(422, video ? "只支持 MP4、MOV 格式的视频" : "只支持 JPG、PNG、WebP 格式的图片");
+            const audio = meta.content_type.startsWith("audio/");
+            if (!audio && !(video ? videoTypes : imageTypes).includes(meta.content_type)) fail(422, video ? "只支持 MP4、MOV 格式的视频" : "只支持 JPG、PNG、WebP 格式的图片");
             if (video && meta.size > 512 * 1024 * 1024) fail(422, "视频不能超过 512 MB");
-            if (!video && meta.size > 30 * 1024 * 1024) fail(422, "图片不能超过 30 MB");
+            if (!video && meta.size > 30 * 1024 * 1024) fail(422, "图片或音频不能超过 30 MiB");
             if (video && meta.duration_ms !== undefined && (meta.duration_ms < 2000 || meta.duration_ms > 45_000)) fail(422, "视频时长需在 2 秒到 45 秒之间");
             let { width, height } = meta;
-            if (!video && !width) {
+            if (!video && !audio && !width) {
                 const bitmap = await createImageBitmap(file).catch(() => null);
                 width = bitmap?.width ?? 0;
                 height = bitmap?.height ?? 0;
                 bitmap?.close();
             }
             const asset: MockAsset = {
-                id: `a_${nanoid(12)}`, owner: user.id, kind: video ? "video" : "image", filename: meta.filename, content_type: meta.content_type, size: meta.size,
+                id: `a_${nanoid(12)}`, owner: user.id, kind: video ? "video" : audio ? "audio" : "image", filename: meta.filename, content_type: meta.content_type, size: meta.size,
                 width: width ?? 0, height: height ?? 0, duration_ms: meta.duration_ms ?? null, status: "ready", reject_reason: null, url: "",
                 created_at: now(), expires_at: new Date(Date.now() + 7 * 86400_000).toISOString(),
             };

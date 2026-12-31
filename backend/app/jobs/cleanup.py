@@ -57,7 +57,7 @@ def cleanup(
                             DirectorTask.inputs["assets"].contains([str(item.id)]),
                         )
                         generating = select(CanvasRun.id).where(
-                            CanvasRun.owner_id == item.owner_id, CanvasRun.status.not_in(("completed", "failed")),
+                            CanvasRun.owner_id == item.owner_id, CanvasRun.status.in_(("queued", "submitting", "waiting", "review")),
                             CanvasRun.config["asset_keys"].has_key(f"asset:{item.id}"),
                         )
                         if database.scalar(select(active.exists() | analyzing.exists() | generating.exists())):

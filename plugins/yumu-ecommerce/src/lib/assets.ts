@@ -1,6 +1,6 @@
 // 云端素材读取与上传：素材地址是带有效期的签名链接，一分钟内复用同一次读取。
 import { useEffect, useSyncExternalStore } from "react";
-import { api, getToken, REFERENCE_VIDEO, useAuthStore, type Asset } from "@infinite-canvas/yumu-client";
+import { api, getToken, PRODUCT_IMAGES, REFERENCE_VIDEO, useAuthStore, type Asset } from "@infinite-canvas/yumu-client";
 import { createCachedList } from "./cached-list";
 import { checkImage, checkVideo, probeImage, probeVideo } from "./media";
 
@@ -54,6 +54,14 @@ export async function uploadChecked(file: File, signal?: AbortSignal, onProgress
         signal?.throwIfAborted();
         if (token !== getToken()) throw new Error("登录状态已变化，请重新上传素材。");
     };
+    if (file.type.startsWith("audio/")) {
+        if (!["audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a"].includes(file.type))
+            throw new Error("请选择 MP3、WAV 或 M4A 音频。");
+        if (file.size > PRODUCT_IMAGES.maxBytes) throw new Error("音频不能超过 30 MiB，请缩小文件。");
+        const media = await probeVideo(file);
+        checkSession();
+        return uploadAsset(file, { filename: file.name, content_type: file.type, duration_ms: media.durationMs }, signal, onProgress);
+    }
     if (file.type.startsWith("video/")) {
         const problem = checkVideo(file);
         if (problem) throw new Error(problem);

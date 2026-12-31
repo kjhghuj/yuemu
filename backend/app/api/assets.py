@@ -17,12 +17,13 @@ router = APIRouter(prefix="/assets", tags=["素材"], responses={
     401: {"model": ErrorResponse}, 503: {"model": ErrorResponse},
 })
 VideoType = Literal["video/mp4", "video/quicktime"]
+AudioType = Literal["audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a"]
 ImageType = Literal["image/jpeg", "image/png", "image/webp"]
 
 
 class UploadAssetInput(BaseModel):
     filename: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\x00-\x1f\x7f]+$")]
-    content_type: VideoType | ImageType
+    content_type: VideoType | ImageType | AudioType
     size: int = Field(strict=True, gt=0)
 
 
@@ -38,9 +39,9 @@ class CompleteAssetInput(BaseModel):
 
 class AssetResponse(BaseModel):
     id: UUID
-    kind: Literal["video", "image"]
+    kind: Literal["video", "image", "audio"]
     filename: str
-    content_type: VideoType | ImageType
+    content_type: VideoType | ImageType | AudioType
     size: int
     width: int
     height: int
@@ -59,12 +60,12 @@ def authorize_upload(
 ) -> UploadAssetResponse:
     video = body.content_type.startswith("video/")
     if body.size > (MAX_VIDEO_BYTES if video else MAX_IMAGE_BYTES):
-        message = "原片不能超过 512 MiB。" if video else "单张商品图片不能超过 30 MiB。"
+        message = "原片不能超过 512 MiB。" if video else "图片或音频不能超过 30 MiB。"
         raise ApiError(422, "ASSET_SIZE_INVALID", message)
 
     now = datetime.now(timezone.utc)
     asset = Asset(
-        id=uuid4(), owner_id=user.id, kind="video" if video else "image", filename=body.filename,
+        id=uuid4(), owner_id=user.id, kind=body.content_type.split("/")[0], filename=body.filename,
         content_type=body.content_type, size=body.size, status="pending",
         created_at=now, expires_at=now + ASSET_RETENTION,
     )

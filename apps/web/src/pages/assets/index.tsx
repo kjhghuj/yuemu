@@ -1,4 +1,4 @@
-import { CircleAlert, Clapperboard, Images, LoaderCircle, Play, Upload, X } from "lucide-react";
+import { AudioLines, CircleAlert, Clapperboard, Images, LoaderCircle, Play, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "@infinite-canvas/plugin-sdk/ui/badge";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -15,7 +15,7 @@ import { ErrorView, LoadingView, StateView } from "../../components/state-views"
 type Kind = "all" | Asset["kind"];
 type Upload = { key: number; filename: string; kind: Asset["kind"]; progress: number | null; error?: string };
 
-const kinds: { value: Kind; label: string }[] = [{ value: "all", label: "全部" }, { value: "video", label: "视频" }, { value: "image", label: "图片" }];
+const kinds: { value: Kind; label: string }[] = [{ value: "all", label: "全部" }, { value: "video", label: "视频" }, { value: "image", label: "图片" }, { value: "audio", label: "音频" }];
 
 export default function AssetsPage() {
     const { list: assets, refresh } = useAssetList();
@@ -40,7 +40,7 @@ export default function AssetsPage() {
             pending.current.set(key, controller);
             const update = (value: Partial<Upload>) => setUploads((items) => items.map((item) => (item.key === key ? { ...item, ...value } : item)));
             const remove = () => setUploads((items) => items.filter((item) => item.key !== key));
-            setUploads((items) => [...items, { key, filename: file.name, kind: file.type.startsWith("video/") ? "video" : "image", progress: null }]);
+            setUploads((items) => [...items, { key, filename: file.name, kind: file.type.startsWith("video/") ? "video" : file.type.startsWith("audio/") ? "audio" : "image", progress: null }]);
             void uploadChecked(file, controller.signal, (progress) => update({ progress })).then(
                 () => {
                     pending.current.delete(key);
@@ -85,17 +85,17 @@ export default function AssetsPage() {
                 ref={picker}
                 type="file"
                 multiple
-                accept="video/mp4,video/quicktime,image/jpeg,image/png,image/webp"
+                accept="video/mp4,video/quicktime,image/jpeg,image/png,image/webp,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a"
                 className="hidden"
                 onChange={(event) => {
                     add(Array.from(event.target.files ?? []));
                     event.target.value = "";
                 }}
             />
-            <PageHeader title="我的素材" description="上传的参考视频和商品图片保存在云端私人素材库，创作时可以直接选用。">
+            <PageHeader title="我的素材" description="上传的视频、图片和音频保存在云端私人素材库，创作时可以直接选用。">
                 <Button onClick={openPicker}><Upload className="size-4" />上传素材</Button>
             </PageHeader>
-            <p className="mb-4 text-xs text-muted-foreground">视频 MP4 / MOV，2～45 秒，不超过 512 MB；图片 JPG / PNG / WebP，不超过 30 MB。可以把文件直接拖进这个页面。</p>
+            <p className="mb-4 text-xs text-muted-foreground">视频 MP4 / MOV，2～45 秒，不超过 512 MB；图片 JPG / PNG / WebP，音频 MP3 / WAV / M4A，单个不超过 30 MiB。可以把文件直接拖进这个页面。</p>
             <Tabs value={kind} onValueChange={(value) => setKind(value as Kind)}>
                 <TabsList>
                     {kinds.map(({ value, label }) => (
@@ -112,7 +112,7 @@ export default function AssetsPage() {
                 <StateView className="mt-4">
                     <span className="grid size-12 place-items-center rounded-full bg-muted"><Images className="size-5" /></span>
                     <p className="text-base font-medium text-foreground">素材库还是空的</p>
-                    <p>上传参考视频和商品图片，创作时可以直接从素材库选择。</p>
+                    <p>上传视频、图片和音频，创作时可以直接从素材库选择。</p>
                     <Button className="mt-2" onClick={openPicker}><Upload className="size-4" />上传素材</Button>
                 </StateView>
             ) : (
@@ -136,7 +136,7 @@ export default function AssetsPage() {
                     ))}
                     {!shown.length ? (
                         <StateView className="col-span-full">
-                            <p className="text-base font-medium text-foreground">还没有{kind === "video" ? "视频" : "图片"}</p>
+                            <p className="text-base font-medium text-foreground">还没有{kind === "video" ? "视频" : kind === "audio" ? "音频" : "图片"}</p>
                             <p>把文件拖到这里，或点击「上传素材」添加。</p>
                         </StateView>
                     ) : null}
@@ -149,7 +149,7 @@ export default function AssetsPage() {
                     {preview ? (
                         <div className="flex flex-col gap-3">
                             <div className="overflow-hidden rounded-lg bg-black">
-                                {preview.kind === "video" ? (
+                                {preview.kind === "audio" ? <audio src={preview.url} controls className="w-full" /> : preview.kind === "video" ? (
                                     <video key={preview.id} src={preview.url} controls autoPlay playsInline className="mx-auto max-h-[min(70dvh,calc(100dvh-7rem))] object-contain w-full" />
                                 ) : (
                                     <img key={preview.id} src={preview.url} alt={preview.filename} className="mx-auto max-h-[min(70dvh,calc(100dvh-7rem))] object-contain w-auto" draggable={false} />
@@ -192,7 +192,9 @@ function AssetCard({ asset, onPreview }: { asset: Asset; onPreview: (asset: Asse
                 className="relative block aspect-video w-full cursor-pointer overflow-hidden bg-black outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default"
                 onClick={() => onPreview(asset)}
             >
-                {asset.url ? (
+                {asset.kind === "audio" ? <span className="grid h-full place-content-center justify-items-center gap-2 bg-muted text-muted-foreground">
+                    <AudioLines />{asset.duration_ms ? formatDuration(asset.duration_ms) : "音频"}
+                </span> : asset.url ? (
                     asset.kind === "video" ? (
                         <video src={asset.url} preload="metadata" muted playsInline className="h-full w-full object-cover" />
                     ) : (

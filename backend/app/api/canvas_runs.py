@@ -135,6 +135,7 @@ def check_saved_video(database, project, body):
     if (any(item.get("uploading") or item.get("error") for item in [clip, *slots])
             or body.images != ["asset:" + str(i.get("assetId")) for i in slots]
             or body.videos != (["asset:" + clip["assetId"]] if clip.get("assetId") else [])
+            or body.audios != (["asset:" + data["audioId"]] if data.get("audioId") else [])
             or body.options.get("imageNotes", "") != notes
             or body.options.get("selection", "auto") != data.get("inputMode", "auto")):
         raise ApiError(409, "MODEL_TASK_CONFLICT", "参考素材或用途已变化，请重新确认。")
@@ -156,15 +157,17 @@ def direct_assets(database, owner, body, config):
     modes = reference_modes(config["provider"], config["model"])
     mode = body.options.get("mode")
     selection = body.options.get("selection", "auto")
-    frames = len(body.images) in (1, 2) and not body.videos and "frames" in modes
-    actual = "text" if not (body.images or body.videos) else "reference"
+    frames = len(body.images) in (1, 2) and not body.videos and not body.audios and "frames" in modes
+    if body.audios and ("audio" not in modes or not (body.images or body.videos)):
+        raise ApiError(422, "MODEL_INPUT", "音频参考需要支持该用途的模型和图片或视频。")
+    actual = "text" if not (body.images or body.videos or body.audios) else "reference"
     if frames and selection != "reference":
         actual = "first" if len(body.images) == 1 else "frames"
     expected = "frames" if actual in ("first", "frames") else "reference"
     if (selection not in ("auto", actual) or mode != expected or actual != "text" and mode not in modes):
         raise ApiError(422, "MODEL_INPUT", "当前模型不支持所选素材组合或用途。")
     keys = {}
-    for kind, values, label in (("image", body.images, "图片"), ("video", body.videos, "视频")):
+    for kind, values, label in (("image", body.images, "图片"), ("video", body.videos, "视频"), ("audio", body.audios, "音频")):
         for index, key in enumerate(values, 1):
             try:
                 asset_id = UUID(key.removeprefix("asset:"))
@@ -174,6 +177,8 @@ def direct_assets(database, owner, body, config):
             if (key != f"asset:{asset_id}" or not asset or asset.owner_id != owner or asset.kind != kind
                     or asset.status != "ready" or asset.cleaned_at or asset.expires_at <= datetime.now(UTC)):
                 raise ApiError(422, "MODEL_INPUT", f"{label} {index} 不可用、未就绪或已过期，请检查素材。")
+            if kind == "audio" and config["provider"] == "savorheart" and (asset.size > 15_000_000 or asset.duration_ms > 15_000):
+                raise ApiError(422, "MODEL_INPUT", "当前模型的参考音频不能超过 15 MB 或 15 秒，请更换音频或调整用途。")
             keys[key] = asset.object_key
     return keys
 
@@ -183,7 +188,7 @@ def price_for(body, database, user):
     yumu = body.options.get("yumu") is True
     if yumu:
         if (product or body.action != "video" or not body.target.nodeId.strip() or body.target.slotId is not None or body.messages
-                or body.audios or body.options.get("ratio") not in RATIOS):
+                or body.options.get("ratio") not in RATIOS):
             raise ApiError(422, "MODEL_INPUT", "请检查视频生成设置及输入素材。")
         review = select(CanvasRun.id).where(
             CanvasRun.owner_id == user.id, CanvasRun.config["yumu"].as_boolean().is_(True),

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ApiError
 from app.database.models import Asset
 from app.jobs import heavy
-from app.media.intake import MediaValidationError, validate_product_images, validate_source_video
+from app.media.intake import MediaValidationError, validate_audio, validate_product_images, validate_source_video
 from app.storage.oss import OssStorage
 
 logger = logging.getLogger(__name__)
@@ -94,6 +94,9 @@ def validate_leased_asset(engine, lease: AssetLease, storage: OssStorage) -> Non
                             "width": video.width, "height": video.height, "duration_ms": video.duration_ms,
                         }
                         content_type = snapshot["content_type"]
+                    elif snapshot["kind"] == "audio":
+                        content_type = snapshot["content_type"]
+                        fields = {"duration_ms": validate_audio(path, content_type)}
                     else:
                         image, = validate_product_images((path,))
                         fields = {"width": image.width, "height": image.height, "sha256": image.sha256}

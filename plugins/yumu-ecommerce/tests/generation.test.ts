@@ -54,6 +54,19 @@ test("自动首尾帧保留图序，手选参考不被视频覆盖，上传中�
     assert.match(directMedia(ctx, model).issue, /上传/);
 });
 
+test("独立音频参与全能参考，不能被首帧模式忽略", () => {
+    const { nodes } = buildWorkflow({ x: 0, y: 0 });
+    const [, pictures, settings] = nodes;
+    const ctx = { node: settings, getNode: () => settings, getUpstream: () => [pictures] } as unknown as CanvasNodeContext;
+    const model = { referenceModes: ["frames", "reference", "audio"] } as DirectVideoModel;
+    pictures.metadata = { yumu: { images: [{ assetId: "a" }] } };
+    settings.metadata = { yumu: { audioId: "sound" } };
+    assert.equal(directMedia(ctx, model).selection, "reference");
+    assert.deepEqual(directMedia(ctx, model).media.audios, ["sound"]);
+    settings.metadata = { yumu: { audioId: "sound", inputMode: "first" } };
+    assert.match(directMedia(ctx, model).issue, /音频参考/);
+});
+
 test("直接生成丢失回执时仅核实原编号，断网保留状态，连续点击只写入一个结果", async t => {
     Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });
     t.after(() => Reflect.deleteProperty(globalThis, "window"));

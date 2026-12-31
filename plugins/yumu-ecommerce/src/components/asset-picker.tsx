@@ -6,7 +6,7 @@ import type { Asset } from "@infinite-canvas/yumu-client";
 import { useAssetList } from "../lib/assets";
 import { formatDuration } from "../lib/media";
 
-type Props = { kind: "video" | "image"; onPick: (asset: Asset) => void; children?: ReactNode };
+type Props = { kind: Asset["kind"]; onPick: (asset: Asset) => void; children?: ReactNode };
 
 /** 从云端私人素材库选择素材；节点只保存素材编号，地址每次按需读取。 */
 export function AssetPicker({ kind, onPick, children }: Props) {
@@ -40,13 +40,13 @@ function AssetList({ kind, onPick }: Props) {
             ) : !assets ? (
                 <p className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground"><Spinner />正在读取…</p>
             ) : !items.length ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">素材库还没有{kind === "video" ? "视频" : "图片"}，可以先上传，或到「我的素材」添加。</p>
-            ) : kind === "video" ? (
+                <p className="py-6 text-center text-xs text-muted-foreground">素材库还没有{kind === "video" ? "视频" : kind === "audio" ? "音频" : "图片"}，可以先上传，或到「我的素材」添加。</p>
+            ) : kind !== "image" ? (
                 <ul className="flex flex-col gap-1">
                     {items.map((asset) => (
                         <li key={asset.id}>
                             <button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent" onClick={() => onPick(asset)}>
-                                <video src={asset.url} preload="metadata" muted className="size-10 shrink-0 rounded bg-black object-contain" />
+                                {kind === "video" && <video src={asset.url} preload="metadata" muted className="size-10 shrink-0 rounded bg-black object-contain" />}
                                 <span className="min-w-0 flex-1 truncate">{asset.filename}</span>
                                 {asset.duration_ms ? <span className="shrink-0 text-muted-foreground">{formatDuration(asset.duration_ms)}</span> : null}
                             </button>

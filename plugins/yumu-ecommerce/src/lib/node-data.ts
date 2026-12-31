@@ -34,6 +34,7 @@ export type DirectorSession = {
 export type GeneratorData = {
     useDirector?: boolean;
     directModel?: string;
+    audioId?: string | null;
     inputMode?: "auto" | "text" | "first" | "frames" | "reference";
     seconds?: number;
     pendingRunId?: string | null;

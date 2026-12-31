@@ -10,7 +10,7 @@ export type Project = { id: string; title: string; version: number; document: Ca
 
 export type Asset = {
     id: string;
-    kind: "video" | "image";
+    kind: "video" | "image" | "audio";
     filename: string;
     content_type: string;
     size: number;

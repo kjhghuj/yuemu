@@ -12,7 +12,7 @@ export type DirectVideoModel = {
     seconds_by_resolution: Record<string, [number, number]>;
 };
 export type DirectVideoInput = {
-    selection: string; images: string[]; videos: string[]; mode: "frames" | "reference"; notes: string;
+    selection: string; images: string[]; videos: string[]; audios: string[]; mode: "frames" | "reference"; notes: string;
     model: DirectVideoModel; prompt: string; seconds: number; resolution: string; ratio: string;
 };
 export type DirectVideoTarget = { taskId: string; projectId: string; nodeId: string };
@@ -24,7 +24,7 @@ export async function directVideoModels(): Promise<DirectVideoModel[]> {
         const spec = await api.getVideoOptions();
         return [{
             value: spec.model_id, model_id: spec.model_id, label: spec.model_id + "（演示）", revision: "mock",
-            referenceModes: ["reference", "frames"], unit: "second", prices: spec.prices ?? {}, resolutions: spec.priced_resolutions, ratios: [...spec.ratios],
+            referenceModes: ["reference", "frames", "audio"], unit: "second", prices: spec.prices ?? {}, resolutions: spec.priced_resolutions, ratios: [...spec.ratios],
             seconds: [Math.ceil(spec.min_duration_ms / 1000), Math.floor(spec.max_duration_ms / 1000)], seconds_by_resolution: {},
         }];
     }
@@ -69,6 +69,7 @@ export async function submitDirectVideo(input: DirectVideoInput, options: Direct
     };
     const task = await models.createVideoTask({
         call: managedCall(offer), prompt: prompt.trim(), options: video,
+        audios: input.audios.map(assetId => ({ assetId })),
         images: input.images.map(assetId => ({ assetId })), videos: input.videos.map(assetId => ({ assetId })),
     }, { ...options, target: target(options) });
     if (!("id" in task) || task.id !== options.taskId) throw new ModelExecutionError("MODEL_TASK_CONFLICT");

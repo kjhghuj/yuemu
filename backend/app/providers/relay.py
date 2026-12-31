@@ -35,9 +35,11 @@ def duration_range(channel, resolution=None):
 
 def reference_modes(provider, model):
     if provider == "beeftv" and model in {"happywan", "happywan-prime"}:
-        return ["frames", "reference"]
-    if (provider == "savorheart" and model in VIDEOS
-            or provider == "g7zy" and model in {"jw-happywan", "seedance_v2.5", "seedance_v2.6_flash"}
+        return ["frames", "reference", "audio"]
+    if (provider == "savorheart" and model in VIDEOS and model.startswith(("seedance-", "happywan"))
+            or provider == "g7zy" and model in {"seedance_v2.5", "seedance_v2.6_flash"}):
+        return ["reference", "audio"]
+    if (provider == "savorheart" and model in VIDEOS or provider == "g7zy" and model == "jw-happywan"
             or provider == "beeftv" and model in {"magi-2", "seedance-2.5-flash"}):
         return ["reference"]
     return []
