@@ -6,7 +6,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@infinit
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import { Textarea } from "@infinite-canvas/plugin-sdk/ui/textarea";
 import { api, useAuthStore, development, loadRouting, formatFen, JOB_ACTIVE, type DirectorTurn, type VideoOptions } from "@infinite-canvas/yumu-client";
-import { directorContext, generationInput, startJob, withImageNotes } from "../lib/generation";
+import { directorContext, generationInput, reusableDraft, startJob, withImageNotes } from "../lib/generation";
 import { videoSpecs } from "../lib/video-choices";
 import { enableJobSound, type useJob } from "../lib/jobs";
 import { errorMessage, read, save, type DirectorSession, type GeneratorData } from "../lib/node-data";
@@ -84,8 +84,8 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
     const inline = ctx.node.type === TYPES.review;
     const [mobile] = useState(() => window.matchMedia("(max-width: 63.999rem), (pointer: coarse)").matches);
     const data = read<GeneratorData>(ctx.node);
-    const [draft, setDraft] = useState<DirectorSession>(() => data.director?.context === context
-        ? data.director : { context, messages: [], brief: request.brief });
+    const [draft, setDraft] = useState<DirectorSession>(() => reusableDraft(data.director, request)
+        ?? { context, messages: [], brief: request.brief });
     const analysis = useAnalysis(ctx, ctx.node.id);
     const creativeBrief = inline && !draft.messages.length && !draft.preview
         ? read<GeneratorData>(ctx.getUpstream().find(node => node.type === TYPES.generator)).brief?.trim() ?? ""
@@ -173,7 +173,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         };
     }, [request.video_choice]);
     const preview = draft.preview;
-    const modelChanged = !!preview && (preview.video_mode !== video?.video_mode
+    const modelChanged = !!preview && (draft.context !== context || preview.video_mode !== video?.video_mode
         || preview.segments.some(s => s.parameters?.model !== video?.model_id));
     const prompts = draft.edits ?? preview?.segments.map(s => s.prompt ?? "") ?? [];
     function editPrompt(index: number, value: string) {
@@ -339,7 +339,7 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
                     return;
                 }
                 const plan = await api.revisePreview(preview.preview_id, { ...body, prompts }, signal);
-                next = { ...draft, brief, edits: undefined, restored: false, revised, preview: plan };
+                next = { ...draft, context, brief, edits: undefined, restored: false, revised, preview: plan };
             }
             signal.throwIfAborted();
             if (directorContext(generationInput(ctx)) !== context) throw new Error("素材或参数已变化，本次结果未保存到项目。");
@@ -451,14 +451,14 @@ export function DirectorConversation({ ctx, openPlan, onClose, request, context,
         {analysis.task?.message && <p className="py-2 text-xs text-destructive" role="alert">{analysis.task.message}
             <Button size="xs" variant="ghost" onClick={() => setTab("history")}>查看历史</Button></p>}
     </>;
-    const originalPlan = (data.director?.restored || (quick && data.director?.preview)) && data.director && data.director.context !== context && <details className="text-xs">
+    const originalPlan = (data.director?.restored || (quick && data.director?.preview)) && data.director && !reusableDraft(data.director, request) && <details className="text-xs">
         <summary className="cursor-pointer">{quick ? "设置或素材已变化，查看原方案" : "素材失效或设置已变更，请补齐后重新分镜。查看恢复原稿"}</summary>
         <p className="whitespace-pre-wrap break-words">{(data.director.edits ?? data.director.preview?.segments.map(s => s.prompt))?.join("\n")}</p>
     </details>;
     const replan = inline && keepPrompts && <Button type="button" size="xs" variant="ghost" disabled={locked || analysis.running || !!message}
         onClick={() => void run("replan")}>重新分镜并替换原稿</Button>;
     const plan = <>
-        {modelChanged && <p role="status">视频模型已变化，以下为原稿。请重新核价，生成方式不兼容时可恢复原设置或重新分镜。</p>}
+        {modelChanged && <p role="status">模型或输出规格已变化。重新核价即可沿用以下提示词。</p>}
         {!quick && replan}
         {preview?.preview_id && <details className="break-all text-xs" style={{ color: theme.node.muted }}>
             <summary className="cursor-pointer">核对素材与参数 · 主图及辅图 {request.image_asset_ids.length} 张</summary>

@@ -8,7 +8,7 @@ import { api, mockMode, DEFAULT_VIDEO_OPTIONS, formatFen, useAuthStore, type Vid
 import { PromptPresets } from "../components/prompt-presets";
 import { openReview, startAnalysis, useAnalysis } from "../lib/analysis";
 import { AnalysisProgress } from "../components/analysis-progress";
-import { directorContext, generationInput } from "../lib/generation";
+import { generationInput, reusableDraft } from "../lib/generation";
 import { errorMessage, optionsOf, read, save, usesDirector, write, type GeneratorData, type ReferenceVideoData } from "../lib/node-data";
 import { DirectSettings } from "../components/direct-settings";
 import { TYPES } from "../lib/types";
@@ -78,7 +78,7 @@ function DirectorSettings({ ctx }: CanvasNodeContentProps) {
     const failed = analysis.tasks.some(task => task.id === plan.analysisId && task.status === "failed");
     const canReturn = plans.length <= 1 && !draft && !analysis.running && !analysis.creating && !plan.pendingKey &&
         (!plan.analysisId || failed) && !plan.jobId;
-    const currentDraft = draft && draft.context === directorContext(generationInput(ctx, plans[0].id));
+    const currentDraft = draft && reusableDraft(draft, generationInput(ctx, plans[0].id));
     async function generate() {
         setError("");
         setBusy(true);
@@ -90,8 +90,7 @@ function DirectorSettings({ ctx }: CanvasNodeContentProps) {
             const input = generationInput(ctx, plan.id);
             if (input.assetIssue) throw new Error(input.assetIssue);
             if (!input.video_asset_id || !input.image_asset_ids.length) throw new Error("请连接参考视频和商品图，并检查创作设置连线");
-            const context = directorContext(input);
-            if (before.director?.context === context || currentDraft) {
+            if (reusableDraft(before.director, input)) {
                 await openReview(ctx, plan.id);
                 return;
             }

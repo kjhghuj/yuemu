@@ -76,6 +76,19 @@ export function directorContext(input: VideoQuoteRequest & { imageNotes?: string
     return JSON.stringify(context);
 }
 
+// 只在打开草稿时忽略输出设置，报价和下单仍核对完整上下文。
+export function reusableDraft(draft: DirectorSession | undefined, input: ReturnType<typeof generationInput>) {
+    if (!draft) return;
+    if (draft.context === directorContext(input)) return draft;
+    if (!draft.preview?.preview_id || !draft.context) return;
+    try {
+        const [, , , , , resolution, ratio, director_choice, video_choice] = JSON.parse(draft.context);
+        if (draft.context === directorContext({ ...input, resolution, ratio, director_choice, video_choice })) return draft;
+    } catch {
+        return;
+    }
+}
+
 export function withImageNotes({ imageNotes, assetIssue, durationMs: _duration, ...input }: ReturnType<typeof generationInput>): VideoQuoteRequest {
     if (assetIssue) throw new Error(assetIssue);
     return imageNotes ? { ...input, brief: [input.brief, `辅助图用途：${imageNotes}。`].filter(Boolean).join("\n") } : input;

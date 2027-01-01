@@ -5,7 +5,7 @@ import { AnalysisProgress } from "../components/analysis-progress";
 import { consumeReview, matches, useAnalysis } from "../lib/analysis";
 import { DirectorConversation, DirectorPopover } from "../components/director-panel";
 import { NodeFrame, QuickView } from "../components/node-frame";
-import { directorContext, generationInput } from "../lib/generation";
+import { directorContext, generationInput, reusableDraft } from "../lib/generation";
 import { useJob } from "../lib/jobs";
 import { save, saveNode, errorMessage, read, usesDirector, type GeneratorData } from "../lib/node-data";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -79,7 +79,7 @@ function DirectorAgentContent({ ctx }: CanvasNodeContentProps) {
             </NodeFrame>
         );
     }
-    const current = session?.context === directorContext(request) ? session : undefined;
+    const current = reusableDraft(session, request);
     const ready = request.video_asset_id && request.image_asset_ids.length;
     return (
         <DirectorPopover ctx={ctx} openPlan={openPlan}>

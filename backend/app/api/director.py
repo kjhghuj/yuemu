@@ -26,7 +26,7 @@ from app.director.instructions import default_bgm, is_text_edit, preserve_voice_
 from app.director.limits import DIRECTOR_BODY_BYTES, chat_slot, check_text, reserve_call, reserve_request
 from app.director.timing import DirectorTiming
 from app.director.outline import SYSTEM_PROMPT
-from app.editing.timeline import Segment
+from app.editing.timeline import Segment, required_segment_count
 from app.jobs import director_proxy, heavy
 from app.jobs.generate import DirectorServices, director_url
 from app.jobs.policy import lock_catalog, missing_model_keys
@@ -422,9 +422,16 @@ def revise_preview(preview_id: UUID, body: Revision, database: DatabaseSession, 
         database, user.id, body.project_id, ids, body.resolution, body.market, body.language, body.selection(database),
     )
     current = preview_inputs(ids, body.market, body.language, body.resolution, body.ratio, body.brief, config)
-    if any(original.inputs.get(k) != v for k, v in current.items() if k not in ("channel", "routing")):
-        raise ApiError(409, "PREVIEW_INCOMPATIBLE", "素材、生成方式或创作设置已改变。原稿已保留，请恢复原设置或重新分镜。")
+    if any(original.inputs.get(k) != current[k] for k in ("assets", "market", "language", "brief", "instruction")):
+        raise ApiError(409, "PREVIEW_INCOMPATIBLE", "素材或创作设置已改变。原稿已保留，请恢复原设置或重新分镜。")
     segments = original.plan["segments"]
+    mode = current["video_mode"]
+    duration = assets[0].duration_ms
+    if mode != original.inputs["video_mode"] and (
+        len(segments) != required_segment_count(duration, mode)
+        or Segment(0, duration, mode).generation_seconds != Segment(0, duration, original.inputs["video_mode"]).generation_seconds
+    ):
+        raise ApiError(409, "PREVIEW_INCOMPATIBLE", "新模型要求的分段或时长与原稿不同，请换回兼容模型或重新分镜。")
     if len(segments) != len(body.prompts):
         raise ApiError(422, "PREVIEW_STRUCTURE", "不能改变分段数量。")
     revised = []
@@ -438,5 +445,14 @@ def revise_preview(preview_id: UUID, body: Revision, database: DatabaseSession, 
             raise ApiError(422, "PREVIEW_VOICE", "请保留口播标记，如需切换口播，请在导演对话中说明并重新分镜。")
         if bool(source_audio_request(segment["prompt"])) != bool(source_audio_request(prompt)):
             raise ApiError(422, "PREVIEW_AUDIO", "如需更改原片背景音的保留方式，请在导演对话中说明并重新分镜。")
+        prompt = prompt.replace(
+            f"输出 {original.inputs['ratio']}，{original.inputs['resolution']}，有效内容到 ",
+            f"输出 {body.ratio}，{body.resolution}，有效内容到 ",
+        )
+        if mode != original.inputs["video_mode"]:
+            if mode == "happywan":
+                prompt = re.sub(r"<图片(\d+)>", r"@图\1", prompt).replace("<视频1>", "@视频1")
+            else:
+                prompt = re.sub(r"@图(\d+)", r"<图片\1>", prompt).replace("@视频1", "<视频1>")
         revised.append({**segment, "prompt": prompt, "voiceover": voice[1] if voice else None})
     return save_preview(database, user.id, body, config, {**original.plan, "segments": revised}, assets[0].duration_ms)

@@ -208,6 +208,16 @@ def story_inputs(body, config):
     return {"story": request, "route": [config["group"], config["model"]]}
 
 
+def story_content(request):
+    # 保留导演任务完整输入，复用定稿时只比较创作条件和素材。
+    options = request["options"].copy()
+    for key in ("resolution", "ratio"):
+        options.pop(key, None)
+    if options.get("selection") == "auto":
+        options.pop("mode", None)
+    return {**{k: v for k, v in request.items() if k not in ("group", "model")}, "options": options}
+
+
 def price_for(body, database, user, *, drafting=False):
     product = body.target.page == "image"
     yumu = body.options.get("yumu") is True
@@ -295,8 +305,9 @@ def price_for(body, database, user, *, drafting=False):
                 preview = database.get(DirectorPreview, UUID(str(body.options.get("previewId"))))
             except ValueError:
                 preview = None
-            if not preview or preview.project_id != body.target.projectId or preview.inputs != story_inputs(body, config):
-                raise ApiError(409, "REVIEW_REQUIRED", "素材、模型或创作要求已改变，请重新分镜或恢复原设置。")
+            if (not preview or preview.project_id != body.target.projectId or "story" not in preview.inputs
+                    or story_content(preview.inputs["story"]) != story_content(story_inputs(body, config)["story"])):
+                raise ApiError(409, "REVIEW_REQUIRED", "素材、时长或创作要求已改变，请重新分镜或恢复原设置。")
             shots = preview.plan["shots"]
             if isinstance(body, Submission):
                 version = database.get(ProjectVersion, (project.id, project.version))

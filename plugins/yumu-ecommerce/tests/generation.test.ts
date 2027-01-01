@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import type { CanvasDocumentOp, CanvasNodeContext } from "@infinite-canvas/plugin-sdk";
 import { ApiError, initializeYumu, type DirectVideoModel, type VideoJob, type VideoQuote, type YumuApi, type YumuAdminApi } from "@infinite-canvas/yumu-client";
-import { directorContext, generationInput, startJob } from "../src/lib/generation";
+import { directorContext, generationInput, reusableDraft, startJob } from "../src/lib/generation";
 import { directIssue, directMedia, durationIssue, startDirect } from "../src/lib/direct-video";
 import { isWatchedJob, watchJob } from "../src/lib/jobs";
 import { TYPES } from "../src/lib/types";
@@ -154,6 +154,16 @@ test("结果节点等待报价时，旧定稿失效不得写入待提交状态�
     } as unknown as CanvasNodeContext;
     const preview = { preview_id: "p", video_mode: "happywan", segments: [{ parameters: { model: "happywan" } }] };
     const director = { context: directorContext(generationInput(ctx, "g")), messages: [], brief: "原稿", preview } as unknown as import("../src/lib/node-data").DirectorSession;
+    generator.metadata.yumu = { director };
+    const input = generationInput(ctx, "g");
+    const changedSpec = { ...input, video_choice: "other", resolution: "1080p", ratio: "1:1" };
+    const edited = { ...director, edits: ["保留手改"] };
+    assert.equal(reusableDraft(edited, changedSpec), edited);
+    assert.equal(reusableDraft(edited, { ...changedSpec, video_asset_id: "other" }), undefined);
+    assert.equal(reusableDraft(edited, { ...changedSpec, image_asset_ids: ["other"] }), undefined);
+    assert.equal(reusableDraft(edited, { ...changedSpec, imageNotes: "仅参考颜色" }), undefined);
+    generator.metadata.yumu = { director, videoChoice: "other" };
+    await assert.rejects(startJob(ctx, "g", quote as VideoQuote, director), /确认/);
     generator.metadata.yumu = { director };
     await assert.rejects(startJob(ctx, "g"), /确认/);
     for (const changed of [{ ...quote, model_id: "other" }, { ...quote, video_mode: "wan3" }]) {
