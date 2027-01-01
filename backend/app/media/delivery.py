@@ -74,10 +74,11 @@ def review_generated_clip(clip: GeneratedClip, *, ratio: str, resolution: str) -
     segment = clip.segment
     wanted = segment.generation_seconds * 1_000
     frames = _frame_at(segment.end_ms) - _frame_at(segment.start_ms)
-    duration = Fraction(frames * 1_000, FPS)
+    # 合片按帧起点采样，末帧持续到剪点，尾部由 tpad 复制最后一帧。
+    last_frame_ms = Fraction((frames - 1) * 1_000, FPS)
     tolerance = math.ceil(Fraction(1_000, FPS))
     blockers = []
-    if info.video_end_ms is None or info.video_end_ms + tolerance < duration or info.video_start_ms > tolerance:
+    if info.video_end_ms is None or info.video_end_ms + tolerance < last_frame_ms or info.video_start_ms > tolerance:
         blockers.append("候选画面未覆盖原片有效时段，请重新生成本段。")
     # A provider may include the endpoint frame. Bound the allowance to one 24 fps frame.
     try:

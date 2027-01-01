@@ -1,11 +1,15 @@
 import json
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
 
 from app.api.relays import discover, video_rates
+from app.editing.timeline import Segment
+from app.media.delivery import GeneratedClip, review_generated_clip
 from cryptography.fernet import Fernet
 from app.providers.director_channel import DirectorChannel
 from app.providers.endpoint import ChannelError, normalize_endpoint, public_address
@@ -15,6 +19,16 @@ from app.providers.wan3 import VideoRejected, Wan3Client, Wan3Error, Wan3Submiss
 
 
 class Wan3ProtocolTest(unittest.TestCase):
+    def test_candidate_must_cover_last_frame_start_within_one_output_frame(self):
+        clip = GeneratedClip(Path("candidate.mp4"), Segment(0, 16419, "happywan"))
+        for end, accepted in ((16375, True), (16366, True), (16365, False), (None, False)):
+            info = SimpleNamespace(video_start_ms=0, video_end_ms=end, frame_rate="24/1",
+                                   width=720, height=1280, has_audio=True, audio_end_ms=16384)
+            with self.subTest(end=end), patch("app.media.delivery.validate_encoded_video", return_value=info):
+                review = review_generated_clip(clip, ratio="9:16", resolution="720p")
+                self.assertEqual(review.frames, 493)
+                self.assertEqual(not review.blockers, accepted)
+
     def test_payment_required_rejects_submission_but_not_status_query(self):
         with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(402))) as client:
             wan = Wan3Client(client, "video-key")
