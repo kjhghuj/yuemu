@@ -46,7 +46,7 @@ export default function HistoryPage() {
     return (
         <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
             <PageHeader title="历史作品" description="查看生成进度，成片在保留期内可以随时预览和下载。" />
-            {failed && outputs && <Button variant="ghost" onClick={() => void refresh()}>更新失败，点击重试</Button>}
+            {failed && outputs && <Button variant="ghost" onClick={() => void refresh()}>部分记录未更新，点击重试</Button>}
             {!outputs ? (
                 failed ? <ErrorView message="成片暂时无法读取，请检查网络后重试。" onRetry={() => void refresh()} /> : <LoadingView label="正在加载成片…" />
             ) : outputs.length ? (

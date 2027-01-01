@@ -16,6 +16,23 @@ export function mergeRecords(jobs: VideoJob[], outputs: VideoOutput[], runs: Vid
     return [...items.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
+export async function loadHistory(project?: string) {
+    const [director, direct] = await Promise.allSettled([
+        // 先读未完成订单，再读成片。同一订单若恰好完成，由成片覆盖任务。
+        api.listOpenJobs(project).then(async jobs => ({ jobs, outputs: await api.listOutputs(project) })),
+        api.listVideoRuns(project),
+    ]);
+    if (director.status === "rejected" && direct.status === "rejected") throw director.reason;
+    return {
+        rows: mergeRecords(
+            director.status === "fulfilled" ? director.value.jobs : [],
+            director.status === "fulfilled" ? director.value.outputs : [],
+            direct.status === "fulfilled" ? direct.value : [], project,
+        ),
+        partial: director.status === "rejected" || direct.status === "rejected",
+    };
+}
+
 // 已被结果节点跟踪的导演任务由 useJob 刷新，其余任务按来源批量核对。
 export function batchJob(item: RecordItem) {
     if (!("status" in item)) return false;
@@ -33,12 +50,12 @@ export function useVideoHistory(project?: string) {
     const refresh = useCallback(async () => {
         const id = ++revision.current;
         try {
-            const [jobs, runs] = await Promise.all([api.listOpenJobs(project), api.listVideoRuns(project)]);
+            const { rows: next, partial } = await loadHistory(project);
             if (revision.current !== id) return;
-            // 先读未完成订单，再读成片。同一订单若恰好完成，由成片覆盖任务。
-            const outputs = await api.listOutputs(project);
-            if (revision.current !== id) return;
-            const next = mergeRecords(jobs, outputs, runs, project);
+            if (partial && !next.length) {
+                setFailed(true);
+                return;
+            }
             const finished: Pick<VideoJob, "status" | "message">[] = [];
             for (const row of next) {
                 if (!tracked.current.has(recordId(row))) continue;
@@ -48,7 +65,7 @@ export function useVideoHistory(project?: string) {
             tracked.current = new Set(next.filter(batchJob).map(recordId));
             notifyFinishedJobs(finished);
             setSnapshot({ owner, project, rows: next });
-            setFailed(false);
+            setFailed(partial);
         } catch { if (revision.current === id) setFailed(true); }
     }, [owner, project]);
     useEffect(() => {
@@ -83,7 +100,6 @@ export function useVideoHistory(project?: string) {
                     if (pending.some(row => !current.has(recordId(row)))) {
                         await refresh();
                     } else {
-                        setFailed(false);
                         setSnapshot({ owner, project, rows: rows.map(row => current.get(recordId(row)) ?? row) });
                         return;
                     }

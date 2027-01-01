@@ -47,7 +47,7 @@ export function HistoryRail({ project, inGroup, selected, select }: {
                     className="aria-pressed:bg-background aria-pressed:shadow-xs" onClick={() => { select(undefined); setLocal(!!i); }}>{label}</Button>)}
             </div>
         </div>
-        {failed ? <Button variant="ghost" onClick={() => void refresh()}>读取失败，点击重试</Button>
+        {failed ? <Button variant="ghost" onClick={() => void refresh()}>{rows ? "部分记录未更新" : "读取失败"}，点击重试</Button>
             : !rows ? <p role="status">正在读取…</p> : !rows.length && <p className="py-16 text-center text-sm text-muted-foreground">生成的作品会出现在这里</p>}
         <div className="grid grid-cols-2 gap-x-3 gap-y-4">
             {rows?.map((row, index) => {

@@ -5,16 +5,31 @@ import { ApiError, initializeYumu, type DirectVideoModel, type VideoJob, type Vi
 import { directorContext, generationInput, reusableDraft, startJob } from "../src/lib/generation";
 import { directIssue, directMedia, durationIssue, startDirect } from "../src/lib/direct-video";
 import { isWatchedJob, watchJob } from "../src/lib/jobs";
+import { loadHistory } from "../src/lib/video-history";
 import { TYPES } from "../src/lib/types";
 import { read, type GeneratorData, type ResultData } from "../src/lib/node-data";
 import { buildWorkflow } from "../src/workflow";
 
 const api = {
+    listVideoRuns: mock.fn<YumuApi["listVideoRuns"]>(),
+    listOpenJobs: mock.fn<YumuApi["listOpenJobs"]>(),
+    listOutputs: mock.fn<YumuApi["listOutputs"]>(),
     quoteVideo: mock.fn<YumuApi["quoteVideo"]>(),
     getJob: mock.fn<YumuApi["getJob"]>(),
     createJob: mock.fn<YumuApi["createJob"]>(async () => { throw new Error("模拟提交"); }),
 };
 initializeYumu({ api: api as unknown as YumuApi, admin: {} as YumuAdminApi, mock: true });
+
+test("直接生成接口缺失时仍显示当前项目的导演成片，重试成功后清除提示", async () => {
+    const job = { job_id: "one", project_id: "26" } as VideoJob;
+    const output = { ...job, output_id: "done" } as unknown as Awaited<ReturnType<YumuApi["listOutputs"]>>[number];
+    api.listOpenJobs.mock.mockImplementation(async () => [job, { ...job, project_id: "23", job_id: "other" }]);
+    api.listOutputs.mock.mockImplementation(async () => [output]);
+    api.listVideoRuns.mock.mockImplementation(async () => []);
+    api.listVideoRuns.mock.mockImplementationOnce(async () => { throw new ApiError(404, "接口不存在。"); });
+    assert.deepEqual(await loadHistory("26"), { rows: [output], partial: true });
+    assert.deepEqual(await loadHistory("26"), { rows: [output], partial: false });
+});
 
 test("直接生成按分辨率校验时长，已有导演稿或待核查订单不能绕过审核", () => {
     const model = { seconds: [1, 15], seconds_by_resolution: { "1080p": [5, 10] } } as unknown as DirectVideoModel;
